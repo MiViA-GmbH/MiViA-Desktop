@@ -13,7 +13,16 @@ fn generate() -> Result<String, Box<dyn std::error::Error>> {
     let mut settings = progenitor::GenerationSettings::default();
     settings
         .with_interface(progenitor::InterfaceStyle::Positional)
-        .with_inner_type("crate::Call".parse::<proc_macro2::TokenStream>()?);
+        .with_inner_type("crate::Call".parse::<proc_macro2::TokenStream>()?)
+        .with_conversion(
+            schemars::schema::SchemaObject {
+                instance_type: Some(schemars::schema::InstanceType::String.into()),
+                format: Some("date-time".to_owned()),
+                ..Default::default()
+            },
+            "::jiff::Timestamp",
+            [progenitor::TypeImpl::Display, progenitor::TypeImpl::FromStr].into_iter(),
+        );
     let tokens = progenitor::Generator::new(&settings).generate_tokens(&spec)?;
     let code = prettyplease::unparse(&syn::parse2(tokens)?);
     Ok(format!(

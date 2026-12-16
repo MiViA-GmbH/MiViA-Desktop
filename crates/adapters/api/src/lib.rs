@@ -3,7 +3,7 @@ mod generated {
 }
 mod hand;
 
-use chrono as _;
+use jiff as _;
 use regress as _;
 use uuid as _;
 
