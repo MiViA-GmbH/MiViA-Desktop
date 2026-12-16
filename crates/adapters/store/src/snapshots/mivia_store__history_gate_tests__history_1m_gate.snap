@@ -84,18 +84,18 @@ no-stats name desc folder+problems first: rows 2000 vm 58019
 no-stats name desc folder+problems next: rows 2000 vm 58030
 no-stats name desc folder+analysis first: rows 2000 vm 88020
 no-stats name desc folder+analysis next: rows 2000 vm 88031
-no-stats name desc search common first: rows 2000 vm 166626
-no-stats name desc search common next: rows 2000 vm 166590
-no-stats name desc search diacritics first: rows 2000 vm 530335
-no-stats name desc search diacritics next: rows 2000 vm 530301
-no-stats name desc search rare first: rows 2000 vm 77905
-no-stats name desc search rare next: rows 2000 vm 77891
-no-stats name desc search none first: rows 2000 vm 73870
-no-stats name desc search none next: rows 2000 vm 73836
-no-stats name desc search+folder first: rows 2000 vm 521772
-no-stats name desc search+folder next: rows 2000 vm 521795
-no-stats name desc search+manual+problems first: rows 2000 vm 521627
-no-stats name desc search+manual+problems next: rows 2000 vm 521593
+no-stats name desc search common first: rows 2000 vm 168626
+no-stats name desc search common next: rows 2000 vm 168590
+no-stats name desc search diacritics first: rows 2000 vm 532335
+no-stats name desc search diacritics next: rows 2000 vm 532301
+no-stats name desc search rare first: rows 2000 vm 79905
+no-stats name desc search rare next: rows 2000 vm 79891
+no-stats name desc search none first: rows 2000 vm 75870
+no-stats name desc search none next: rows 2000 vm 75836
+no-stats name desc search+folder first: rows 2000 vm 523772
+no-stats name desc search+folder next: rows 2000 vm 523795
+no-stats name desc search+manual+problems first: rows 2000 vm 523627
+no-stats name desc search+manual+problems next: rows 2000 vm 523593
 no-stats name asc all first: rows 101 vm 2936
 no-stats name asc all next: rows 101 vm 2947
 no-stats name asc folder first: rows 101 vm 2948
@@ -116,18 +116,18 @@ no-stats name asc folder+problems first: rows 2000 vm 58019
 no-stats name asc folder+problems next: rows 2000 vm 58030
 no-stats name asc folder+analysis first: rows 2000 vm 88020
 no-stats name asc folder+analysis next: rows 2000 vm 88031
-no-stats name asc search common first: rows 2000 vm 166579
-no-stats name asc search common next: rows 2000 vm 166590
-no-stats name asc search diacritics first: rows 2000 vm 530288
-no-stats name asc search diacritics next: rows 2000 vm 530303
-no-stats name asc search rare first: rows 2000 vm 77880
-no-stats name asc search rare next: rows 2000 vm 77891
-no-stats name asc search none first: rows 2000 vm 73825
-no-stats name asc search none next: rows 2000 vm 73836
-no-stats name asc search+folder first: rows 2000 vm 521782
-no-stats name asc search+folder next: rows 2000 vm 521789
-no-stats name asc search+manual+problems first: rows 2000 vm 521580
-no-stats name asc search+manual+problems next: rows 2000 vm 521591
+no-stats name asc search common first: rows 2000 vm 168579
+no-stats name asc search common next: rows 2000 vm 168590
+no-stats name asc search diacritics first: rows 2000 vm 532288
+no-stats name asc search diacritics next: rows 2000 vm 532303
+no-stats name asc search rare first: rows 2000 vm 79880
+no-stats name asc search rare next: rows 2000 vm 79891
+no-stats name asc search none first: rows 2000 vm 75825
+no-stats name asc search none next: rows 2000 vm 75836
+no-stats name asc search+folder first: rows 2000 vm 523782
+no-stats name asc search+folder next: rows 2000 vm 523789
+no-stats name asc search+manual+problems first: rows 2000 vm 523580
+no-stats name asc search+manual+problems next: rows 2000 vm 523591
 analyzed finished desc all first: rows 101 vm 2996
 analyzed finished desc all next: rows 101 vm 2947
 analyzed finished desc folder first: rows 101 vm 2948
@@ -210,18 +210,18 @@ analyzed name desc folder+problems first: rows 2000 vm 58019
 analyzed name desc folder+problems next: rows 2000 vm 58030
 analyzed name desc folder+analysis first: rows 2000 vm 88020
 analyzed name desc folder+analysis next: rows 2000 vm 88031
-analyzed name desc search common first: rows 2000 vm 166626
-analyzed name desc search common next: rows 2000 vm 166590
-analyzed name desc search diacritics first: rows 2000 vm 530335
-analyzed name desc search diacritics next: rows 2000 vm 530301
-analyzed name desc search rare first: rows 2000 vm 77905
-analyzed name desc search rare next: rows 2000 vm 77891
-analyzed name desc search none first: rows 2000 vm 73870
-analyzed name desc search none next: rows 2000 vm 73836
-analyzed name desc search+folder first: rows 2000 vm 521772
-analyzed name desc search+folder next: rows 2000 vm 521795
-analyzed name desc search+manual+problems first: rows 2000 vm 521627
-analyzed name desc search+manual+problems next: rows 2000 vm 521593
+analyzed name desc search common first: rows 2000 vm 168626
+analyzed name desc search common next: rows 2000 vm 168590
+analyzed name desc search diacritics first: rows 2000 vm 532335
+analyzed name desc search diacritics next: rows 2000 vm 532301
+analyzed name desc search rare first: rows 2000 vm 79905
+analyzed name desc search rare next: rows 2000 vm 79891
+analyzed name desc search none first: rows 2000 vm 75870
+analyzed name desc search none next: rows 2000 vm 75836
+analyzed name desc search+folder first: rows 2000 vm 523772
+analyzed name desc search+folder next: rows 2000 vm 523795
+analyzed name desc search+manual+problems first: rows 2000 vm 523627
+analyzed name desc search+manual+problems next: rows 2000 vm 523593
 analyzed name asc all first: rows 101 vm 2936
 analyzed name asc all next: rows 101 vm 2947
 analyzed name asc folder first: rows 101 vm 2948
@@ -242,15 +242,15 @@ analyzed name asc folder+problems first: rows 2000 vm 58019
 analyzed name asc folder+problems next: rows 2000 vm 58030
 analyzed name asc folder+analysis first: rows 2000 vm 88020
 analyzed name asc folder+analysis next: rows 2000 vm 88031
-analyzed name asc search common first: rows 2000 vm 166579
-analyzed name asc search common next: rows 2000 vm 166590
-analyzed name asc search diacritics first: rows 2000 vm 530288
-analyzed name asc search diacritics next: rows 2000 vm 530303
-analyzed name asc search rare first: rows 2000 vm 77880
-analyzed name asc search rare next: rows 2000 vm 77891
-analyzed name asc search none first: rows 2000 vm 73825
-analyzed name asc search none next: rows 2000 vm 73836
-analyzed name asc search+folder first: rows 2000 vm 521782
-analyzed name asc search+folder next: rows 2000 vm 521789
-analyzed name asc search+manual+problems first: rows 2000 vm 521580
-analyzed name asc search+manual+problems next: rows 2000 vm 521591
+analyzed name asc search common first: rows 2000 vm 168579
+analyzed name asc search common next: rows 2000 vm 168590
+analyzed name asc search diacritics first: rows 2000 vm 532288
+analyzed name asc search diacritics next: rows 2000 vm 532303
+analyzed name asc search rare first: rows 2000 vm 79880
+analyzed name asc search rare next: rows 2000 vm 79891
+analyzed name asc search none first: rows 2000 vm 75825
+analyzed name asc search none next: rows 2000 vm 75836
+analyzed name asc search+folder first: rows 2000 vm 523782
+analyzed name asc search+folder next: rows 2000 vm 523789
+analyzed name asc search+manual+problems first: rows 2000 vm 523580
+analyzed name asc search+manual+problems next: rows 2000 vm 523591
