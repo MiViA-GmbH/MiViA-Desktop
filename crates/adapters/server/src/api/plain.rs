@@ -23,7 +23,7 @@ fn count(value: Option<f64>) -> Option<u64> {
 fn license(dto: &LicenseDto) -> License {
     License {
         kind: dto.type_.to_string(),
-        ends_at: dto.limits.finish.map(|at| Timestamp(at.timestamp_millis())),
+        ends_at: dto.limits.finish.map(|at| Timestamp(at.as_millisecond())),
         images_used: count(dto.limits.used),
         images_limit: count(dto.limits.images),
     }

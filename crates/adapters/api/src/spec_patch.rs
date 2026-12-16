@@ -15,6 +15,7 @@ pub(crate) fn apply(spec: &mut Value) {
     relax_required(spec);
     declare_job_result_id(spec);
     walk(spec, &mut allow_unknown_fields);
+    walk(spec, &mut plain_date_time);
     mark_discriminators(spec);
     walk(spec, &mut open_string_enum);
     walk(spec, &mut open_object_union);
@@ -86,6 +87,12 @@ fn drop_telemetry_body(spec: &mut Value) {
 fn allow_unknown_fields(schema: &mut Map<String, Value>) {
     if schema.get("additionalProperties") == Some(&Value::Bool(false)) {
         schema.remove("additionalProperties");
+    }
+}
+
+fn plain_date_time(schema: &mut Map<String, Value>) {
+    if schema.get("format") == Some(&json!("date-time")) {
+        schema.remove("pattern");
     }
 }
 
