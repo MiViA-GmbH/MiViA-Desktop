@@ -1,15 +1,13 @@
 use std::path::{Path, PathBuf};
 
 use mivia_api::types::{
-    ClientTelemetryControllerReceiveResponse, ImageDto, IssueReportReceivedDto, JobV2Detail,
-    JobV2ListResponse, JobV2StatusListItem, JobV2StatusListItemStatus, LicenseDto, LicenseDtoType,
-    ModelCustomizationDto, ModelDto, ReportingControllerDownloadReportResponse,
-    ReportingControllerGetReportResponse, UploadRejectedBody, UploadRejectedBodyErrorsItem,
-    UserJobDto,
+    ImageDto, JobV2Detail, JobV2ListResponse, JobV2StatusListItem, JobV2StatusListItemStatus,
+    LicenseDto, LicenseDtoType, ModelCustomizationDto, ModelDto,
+    ReportingControllerDownloadReportResponse, ReportingControllerGetReportResponse, UserJobDto,
 };
 use mivia_api::{
     AccessKeyCurrent, ApiErrorBody, DeviceCode, IssuedAccessKey, OauthAccount, OauthClient,
-    OauthError, OauthToken, ReportCreated, Version,
+    OauthError, OauthToken, ReportCreated, TelemetryAccepted, Version,
 };
 use serde::de::DeserializeOwned;
 
@@ -30,7 +28,7 @@ fn decoder(operation: &str, status: &str) -> Option<Decode> {
         ("SettingsController_getPublicAndPrivateModels", "200") => parses::<Vec<ModelDto>>,
         ("ModelsController_getModelCustomizations", "200") => parses::<Vec<ModelCustomizationDto>>,
         ("ImageController_uploadImages", "200") => parses::<Vec<ImageDto>>,
-        ("ImageController_uploadImages", "400") => parses::<UploadRejectedBody>,
+        ("ImageController_uploadImages" | "errors", _) => parses::<ApiErrorBody>,
         ("version", "200") => parses::<Version>,
         ("accessKeysInfo", "200") => parses::<AccessKeyCurrent>,
         ("oauthClientByApp", "200") => parses::<OauthClient>,
@@ -45,13 +43,7 @@ fn decoder(operation: &str, status: &str) -> Option<Decode> {
         ("ReportingController_downloadReport", "200") => {
             parses::<ReportingControllerDownloadReportResponse>
         }
-        ("ClientTelemetryController_receive", "200") => {
-            parses::<ClientTelemetryControllerReceiveResponse>
-        }
-        ("ClientDiagnosticsController_createIssueReport", "201") => {
-            parses::<IssueReportReceivedDto>
-        }
-        ("errors", _) => parses::<ApiErrorBody>,
+        ("ClientTelemetryController_receive", "200") => parses::<TelemetryAccepted>,
         _ => return None,
     };
     Some(decode)
@@ -116,21 +108,9 @@ fn unknown_licence_type_and_extra_fields_are_tolerated() {
 }
 
 #[test]
-fn unknown_rejection_code_falls_into_the_catch_all() {
-    let unknown: UploadRejectedBody = serde_json::from_slice(&fixture(
-        "ImageController_uploadImages/400-unknown-code.json",
-    ))
-    .unwrap();
-    assert!(matches!(
-        unknown.errors[0],
-        UploadRejectedBodyErrorsItem::Variant1(_)
-    ));
-    let known: UploadRejectedBody =
-        serde_json::from_slice(&fixture("ImageController_uploadImages/400-rejected.json")).unwrap();
-    assert!(matches!(
-        known.errors[0],
-        UploadRejectedBodyErrorsItem::Variant0(_)
-    ));
+fn a_missing_scope_is_named_in_the_error_details() {
+    let body: ApiErrorBody = serde_json::from_slice(&fixture("errors/403-scope.json")).unwrap();
+    assert_eq!(body.details.scope.as_deref(), Some("jobs:write"));
 }
 
 #[test]

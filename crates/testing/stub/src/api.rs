@@ -266,7 +266,7 @@ fn listed(job: &ServerJob, model: &str) -> Value {
         "id": job.job_id, "imageId": job.image_id, "modelId": model, "modelVersion": "1",
         "customizationId": job.customization_id, "status": status(job), "resultId": job.result_id,
         "createdAt": iso(job.created_at), "startedAt": null, "finishedAt": null, "cropped": false,
-        "hasResults": job.has_result, "masksPending": 0, "masksSubmitted": 0, "outdated": false,
+        "hasResults": job.has_result, "projectId": null, "masksPending": 0, "masksSubmitted": 0, "outdated": false,
         "withMasks": false, "image": null, "result": null, "userFeedback": null,
     })
 }

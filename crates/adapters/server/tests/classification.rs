@@ -174,12 +174,19 @@ async fn submit_errors_name_the_missing_image_and_flag_in_progress_keys() {
 async fn upload_errors_tell_rejected_files_from_proxy_limits() {
     let rejected = ResponseTemplate::new(400).set_body_json(json!({
         "code": "IMAGE_UPLOAD_REJECTED", "message": "1 of 1 files rejected",
-        "errors": [{ "code": "IMAGE_RESOLUTION_TOO_LOW", "filename": "a.png", "message": "small" }]
+        "issues": [{ "code": "IMAGE_RESOLUTION_TOO_LOW", "path": "a.png", "message": "small" }]
     }));
     assert!(matches!(
         upload_error(rejected).await,
         ServerError::ImageRejected { .. }
     ));
+    let invalid = ResponseTemplate::new(400).set_body_json(error_body("VALIDATION_FAILED", "bad"));
+    assert_eq!(
+        upload_error(invalid).await,
+        ServerError::BadRequest {
+            code: "VALIDATION_FAILED".to_owned()
+        }
+    );
     let json_413 =
         ResponseTemplate::new(413).set_body_json(json!({ "statusCode": 413, "message": "big" }));
     assert_eq!(
@@ -243,7 +250,7 @@ async fn a_missing_scope_is_a_key_problem_without_a_new_check() {
             "statusCode": 403,
             "code": "API_KEY_SCOPE_MISSING",
             "message": "API key lacks scope jobs:write",
-            "scope": "jobs:write"
+            "details": { "scope": "jobs:write" }
         }))
     };
     let held = ServerError::Unauthorized(KeyProblem::MissingScopes);

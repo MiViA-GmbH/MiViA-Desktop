@@ -82,12 +82,12 @@ fn code(bytes: &[u8]) -> String {
 
 fn is_license(bytes: &[u8]) -> bool {
     body(bytes).is_some_and(|body| {
-        body.code.as_deref() == Some(LICENSE_CODE) || body.message.as_str() == Some(LICENSE_MESSAGE)
+        body.code.as_deref() == Some(LICENSE_CODE) || body.message == LICENSE_MESSAGE
     })
 }
 
 pub(crate) fn named_image(bytes: &[u8], requested: &[String]) -> Option<String> {
-    let message = body(bytes)?.message.to_string();
+    let message = body(bytes)?.message;
     requested
         .iter()
         .find(|id| message.contains(id.as_str()))
@@ -115,7 +115,9 @@ fn client_error(status: StatusCode, bytes: &[u8], call: Call) -> ServerError {
     match status.as_u16() {
         403 if is_license(bytes) => ServerError::LicenseInvalid,
         403 if code(bytes) == SCOPE_MISSING => {
-            let scope = body(bytes).and_then(|body| body.scope).unwrap_or_default();
+            let scope = body(bytes)
+                .and_then(|body| body.details.scope)
+                .unwrap_or_default();
             tracing::warn!(scope, "auth.scopeMissing");
             ServerError::Unauthorized(KeyProblem::MissingScopes)
         }

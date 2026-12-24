@@ -117,7 +117,7 @@ fn body(request: &SubmitRequest) -> Result<CreateJobsDto, ServerError> {
         .map(uuid)
         .transpose()?;
     Ok(CreateJobsDto {
-        customization_config_override: serde_json::Map::new(),
+        customization_config_override: None,
         customization_id,
         force_compute: Some(request.force),
         image_ids,
@@ -196,7 +196,7 @@ impl HttpServerApi {
             .map(uuid)
             .transpose()?;
         let (sort, order, source) = newest_api_jobs();
-        let page = i64::from(query.page);
+        let page = NonZeroU64::new(u64::from(query.page)).ok_or(ServerError::Contract)?;
         let size = NonZeroU64::new(u64::from(FIND_PAGE_SIZE)).ok_or(ServerError::Contract)?;
         let listed_page = self
             .authorized(|auth| {
@@ -206,9 +206,11 @@ impl HttpServerApi {
                     let result = client
                         .jobs_v2_controller_get_jobs_light(
                             customization.as_ref(),
+                            None,
                             Some(&model),
                             Some(page),
                             Some(size),
+                            None,
                             Some(sort),
                             Some(order),
                             Some(source),
@@ -225,7 +227,7 @@ impl HttpServerApi {
         let id = uuid(job_id)?;
         self.authorized(|auth| async move {
             let client = self.client(auth);
-            let result = client.jobs_v2_controller_delete_job(&id).await;
+            let result = client.jobs_v2_controller_delete_job(&id, None).await;
             match self.generated("jobDelete", result, Call::Other).await {
                 Ok(()) | Err(Failure::Error(ServerError::Gone)) => Ok(()),
                 Err(other) => Err(other),
@@ -240,7 +242,7 @@ impl HttpServerApi {
             let id = &id;
             async move {
                 let client = self.client(auth);
-                let result = client.image_controller_remove_image(id).await;
+                let result = client.image_controller_remove_image(id, None).await;
                 match self.generated("imageDelete", result, Call::Other).await {
                     Ok(()) | Err(Failure::Error(ServerError::Gone)) => Ok(()),
                     Err(other) => Err(other),
