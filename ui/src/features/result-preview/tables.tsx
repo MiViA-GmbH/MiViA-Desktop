@@ -1,7 +1,8 @@
-import { Alert, Table, Text } from '@mantine/core';
+import { Alert, Box, Table, Text } from '@mantine/core';
 
 import type { DataTableResult, MessageResult, MultiColumnTableResult } from './results';
-import { groupItems, keyed, roundValue } from './results';
+import { groupItems, isHexColor, keyed, roundValue } from './results';
+import { Swatch } from './swatch';
 import { useLabel } from './use-label';
 
 const STATUS_COLOR = { info: 'blue', warning: 'orange', error: 'red' };
@@ -16,6 +17,17 @@ export function Message({ result }: { result: MessageResult }) {
 		<Alert color={STATUS_COLOR[status]} title={label(`message.${title}`)} variant="outline" w="100%">
 			{label(`message.${content}`)}
 		</Alert>
+	);
+}
+
+function RowSwatch({ color }: { color: string | null | undefined }) {
+	if (!isHexColor(color)) {
+		return null;
+	}
+	return (
+		<Box component="span" mr={6}>
+			<Swatch color={color} />
+		</Box>
 	);
 }
 
@@ -35,7 +47,10 @@ export function DataTable({ result }: { result: DataTableResult }) {
 					),
 					...items.map((item) => (
 						<Table.Tr key={item.label} title={item.labelTooltip ? label(item.labelTooltip) : undefined}>
-							<Table.Td>{label(item.label)}</Table.Td>
+							<Table.Td>
+								<RowSwatch color={item.color} />
+								{label(item.label)}
+							</Table.Td>
 							<Table.Td>{roundValue(item.value)}</Table.Td>
 							{item.unit && <Table.Td>[{label(item.unit)}]</Table.Td>}
 						</Table.Tr>
@@ -69,10 +84,13 @@ export function MultiColumnTable({ result }: { result: MultiColumnTableResult })
 				</Table.Tr>
 			</Table.Thead>
 			<Table.Tbody>
-				{keyed(result.data).map(({ id, item: row }) => (
+				{keyed(result.data).map(({ id, item: row }, rowIndex) => (
 					<Table.Tr key={id}>
-						{keyed(row).map(({ id: cellId, item: cell }) => (
-							<Table.Td key={cellId}>{cellText(cell, label)}</Table.Td>
+						{keyed(row).map(({ id: cellId, item: cell }, column) => (
+							<Table.Td key={cellId}>
+								{column === 0 && <RowSwatch color={result.rowColors?.[rowIndex]} />}
+								{cellText(cell, label)}
+							</Table.Td>
 						))}
 					</Table.Tr>
 				))}

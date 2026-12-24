@@ -1,0 +1,7 @@
+{
+	"statusCode": 403,
+	"error": "Forbidden",
+	"code": "API_KEY_SCOPE_MISSING",
+	"message": "API key lacks scope jobs:write",
+	"details": { "scope": "jobs:write" }
+}

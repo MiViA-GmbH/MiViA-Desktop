@@ -1,15 +1,13 @@
 {
+	"statusCode": 400,
+	"error": "Bad Request",
 	"code": "IMAGE_UPLOAD_REJECTED",
 	"message": "1 of 1 files rejected, nothing was saved.",
-	"errors": [
+	"issues": [
 		{
+			"path": "image-1.png",
 			"code": "IMAGE_RESOLUTION_TOO_LOW",
-			"filename": "image-1.png",
-			"message": "Image is smaller than 512x512 px",
-			"minWidth": 512,
-			"minHeight": 512,
-			"width": 300,
-			"height": 200
+			"message": "Image 'image-1.png' is 300x200, the minimum is 512x512."
 		}
 	]
 }

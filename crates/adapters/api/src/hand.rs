@@ -97,14 +97,33 @@ pub struct ReportCreated {
     pub report_id: String,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+pub struct ApiErrorDetails {
+    #[serde(default)]
+    pub scope: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 pub struct ApiErrorBody {
     #[serde(default)]
     pub code: Option<String>,
     #[serde(default)]
-    pub message: serde_json::Value,
+    pub message: String,
     #[serde(default)]
-    pub scope: Option<String>,
+    pub details: ApiErrorDetails,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct TelemetryRejected {
+    pub seq: i64,
+    pub reason: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct TelemetryAccepted {
+    pub accepted: u32,
+    #[serde(default)]
+    pub rejected: Vec<TelemetryRejected>,
 }
 
 pub fn version(client: &Client, base_url: &str) -> RequestBuilder {

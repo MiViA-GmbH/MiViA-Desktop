@@ -1,9 +1,8 @@
 use std::time::Duration;
 
-use mivia_api::{IssueReport, read_capped};
+use mivia_api::{IssueReport, TelemetryAccepted, read_capped};
 use mivia_ports::server::{ProblemReportForm, ServerError, TelemetryAck};
 use reqwest::header::HeaderValue;
-use serde::Deserialize;
 
 use super::{Failure, HttpServerApi, status_failure};
 use crate::classify::Call;
@@ -67,19 +66,6 @@ impl HttpServerApi {
     }
 }
 
-#[derive(Deserialize)]
-struct Rejected {
-    seq: i64,
-    reason: String,
-}
-
-#[derive(Deserialize)]
-struct Accepted {
-    accepted: u32,
-    #[serde(default)]
-    rejected: Vec<Rejected>,
-}
-
 fn min_interval(headers: &reqwest::header::HeaderMap) -> Option<u32> {
     headers
         .get("x-telemetry-min-interval-s")?
@@ -128,7 +114,7 @@ impl HttpServerApi {
                 Call::Other,
             ));
         }
-        let parsed: Accepted =
+        let parsed: TelemetryAccepted =
             serde_json::from_slice(&capped.body).map_err(|_| ServerError::Contract)?;
         Ok(TelemetryAck {
             accepted: parsed.accepted,

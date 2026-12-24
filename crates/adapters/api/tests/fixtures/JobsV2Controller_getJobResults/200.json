@@ -24,14 +24,16 @@
 			"id": 131827,
 			"isSubmitted": false,
 			"label": "RESIN",
-			"parentId": null
+			"parentId": null,
+			"updatedAt": "2026-10-11T16:07:20.000Z"
 		},
 		{
 			"filename": "01a12b40-7741-7692-9bf6-f0a0a9c12c3e.png",
 			"id": 131828,
 			"isSubmitted": false,
 			"label": "PEARLITE",
-			"parentId": null
+			"parentId": null,
+			"updatedAt": "2026-10-11T16:07:20.000Z"
 		}
 	],
 	"masksPending": 2,
@@ -103,5 +105,6 @@
 	"startedAt": null,
 	"status": "CACHED",
 	"userFeedback": null,
-	"withMasks": false
+	"withMasks": false,
+	"projectId": null
 }

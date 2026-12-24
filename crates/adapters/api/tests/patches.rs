@@ -88,18 +88,6 @@ fn deprecated_elements_are_dropped() {
 }
 
 #[test]
-fn telemetry_request_body_is_dropped() {
-    let spec = patched(
-        json!({"paths": {"/api/client-diagnostics/telemetry": {"post": {
-        "requestBody": {"content": {"application/json": {}}}, "responses": {}}}}}),
-    );
-    assert_eq!(
-        spec["paths"]["/api/client-diagnostics/telemetry"]["post"],
-        json!({"responses": {}})
-    );
-}
-
-#[test]
 fn error_responses_are_dropped() {
     let spec = patched(json!({"paths": {"/api/jobs": {"post": {"responses": {
         "201": {}, "302": {}, "400": {}, "500": {}, "default": {}}}}}}));

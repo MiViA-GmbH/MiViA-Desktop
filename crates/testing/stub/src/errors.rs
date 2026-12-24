@@ -33,7 +33,7 @@ fn key_problem(problem: KeyProblem) -> Response {
 }
 
 fn scope_missing() -> Response {
-    let payload = json!({ "statusCode": 403, "code": "API_KEY_SCOPE_MISSING", "message": "API key lacks scope jobs:write", "scope": "jobs:write" });
+    let payload = json!({ "statusCode": 403, "code": "API_KEY_SCOPE_MISSING", "message": "API key lacks scope jobs:write", "details": { "scope": "jobs:write" } });
     (StatusCode::FORBIDDEN, Json(payload)).into_response()
 }
 
@@ -81,9 +81,11 @@ pub(crate) fn response(error: &ServerError) -> Response {
 
 fn rejected() -> Response {
     let payload: Value = json!({
+        "statusCode": 400,
+        "error": "Bad Request",
         "code": "IMAGE_UPLOAD_REJECTED",
         "message": "1 of 1 files rejected, nothing was saved.",
-        "errors": [{ "code": "IMAGE_FORMAT_NOT_SUPPORTED", "filename": "image", "message": "Not supported" }]
+        "issues": [{ "code": "IMAGE_FORMAT_NOT_SUPPORTED", "path": "image", "message": "Not supported" }]
     });
     (StatusCode::BAD_REQUEST, Json(payload)).into_response()
 }

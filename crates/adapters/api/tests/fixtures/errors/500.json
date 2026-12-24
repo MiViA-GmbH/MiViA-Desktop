@@ -1,1 +1,1 @@
-{ "statusCode": 500, "message": "Internal server error" }
+{ "statusCode": 500, "error": "Internal Server Error", "code": "INTERNAL_ERROR", "message": "Internal server error" }

@@ -1,1 +1,1 @@
-{ "statusCode": 403, "message": "License is not valid", "code": "LICENSE_INVALID" }
+{ "statusCode": 403, "error": "Forbidden", "code": "LICENSE_INVALID", "message": "License is not valid" }

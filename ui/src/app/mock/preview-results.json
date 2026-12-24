@@ -357,7 +357,8 @@
 		"label": "phases",
 		"headers": ["phase", "share"],
 		"units": [null, "percent"],
-		"data": [["ferrite", 66.67], ["pearlite", null]]
+		"data": [["ferrite", 66.67], ["pearlite", null]],
+		"rowColors": ["#4c9a7a", null]
 	},
 	{
 		"type": "bar-chart"
@@ -365,6 +366,22 @@
 	{
 		"type": "image",
 		"label": "GRAIN_MASK",
-		"filename": "overlay-b.png"
+		"filename": "overlay-b.png",
+		"legend": [
+			{ "label": "ferrite", "color": "#4c9a7a" },
+			{ "label": "pearlite", "color": "#2f5f8a" },
+			{ "label": "broken", "color": "red" }
+		]
+	},
+	{
+		"type": "xy-chart",
+		"label": "COOLING_CURVE",
+		"xLabel": "TIME",
+		"yLabel": "TEMPERATURE",
+		"xUnit": "s",
+		"series": [
+			{ "label": "measured", "mode": "points", "x": [0, 1, 2, 3], "y": [900, 700, 560, 480] },
+			{ "label": "fitted", "mode": "line", "x": [0, 1.5, 3], "y": [890, 625, 485] }
+		]
 	}
 ]

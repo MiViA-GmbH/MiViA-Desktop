@@ -5,12 +5,10 @@ use serde_json::{Map, Value, json};
 type Schema = Map<String, Value>;
 
 const MULTIPART: &str = "/requestBody/content/multipart~1form-data";
-const TELEMETRY: &str = "/paths/~1api~1client-diagnostics~1telemetry/post";
 const NOT_SENT: &[(&str, &[&str])] = &[("UserJobDto", &["finishedAt", "startedAt", "result"])];
 
 pub(crate) fn apply(spec: &mut Value) {
     drop_multipart_operations(spec);
-    drop_telemetry_body(spec);
     drop_error_responses(spec);
     relax_required(spec);
     declare_job_result_id(spec);
@@ -75,12 +73,6 @@ fn declare_job_result_id(spec: &mut Value) {
             "resultId".to_owned(),
             json!({"type": "string", "format": "uuid"}),
         );
-    }
-}
-
-fn drop_telemetry_body(spec: &mut Value) {
-    if let Some(operation) = spec.pointer_mut(TELEMETRY).and_then(Value::as_object_mut) {
-        operation.remove("requestBody");
     }
 }
 

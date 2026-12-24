@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use mivia_api::types::{ImageDto, UploadRejectedBody};
+use mivia_api::types::ImageDto;
 use mivia_api::{JSON_LIMIT, read_capped};
 use mivia_ports::fs::{ChunkSource, FsError};
 use mivia_ports::server::{ImageRef, ServerError, UploadRequest};
@@ -72,17 +72,6 @@ fn image(dtos: &[ImageDto]) -> Result<ImageRef, ServerError> {
     })
 }
 
-fn rejected(body: &[u8]) -> ServerError {
-    match serde_json::from_slice::<UploadRejectedBody>(body) {
-        Ok(_) => ServerError::ImageRejected {
-            code: "IMAGE_UPLOAD_REJECTED".to_owned(),
-        },
-        Err(_) => ServerError::BadRequest {
-            code: String::new(),
-        },
-    }
-}
-
 impl HttpServerApi {
     pub(super) async fn send_upload(
         &self,
@@ -130,9 +119,6 @@ impl HttpServerApi {
             let dtos: Vec<ImageDto> =
                 serde_json::from_slice(&capped.body).map_err(|_| ServerError::Contract)?;
             return Ok(image(&dtos)?);
-        }
-        if capped.status == reqwest::StatusCode::BAD_REQUEST {
-            return Err(Failure::Error(rejected(&capped.body)));
         }
         Err(status_failure(
             capped.status,
