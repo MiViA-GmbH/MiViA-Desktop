@@ -14,6 +14,7 @@ import {
 } from './results';
 import { DataTable, Message, MultiColumnTable } from './tables';
 import { useLabel } from './use-label';
+import { XyChart } from './xy-chart';
 
 type ResultError = (type: Result['type'], error: Error) => void;
 
@@ -101,6 +102,9 @@ export function ResultPreview({ results, renderImage, onResultError }: ResultPre
 				))}
 				{isolated(onResultError, ofType(results, 'histogram'), (result) => (
 					<Histogram result={result} />
+				))}
+				{isolated(onResultError, ofType(results, 'xy-chart'), (result) => (
+					<XyChart result={result} />
 				))}
 			</Group>
 		</Stack>

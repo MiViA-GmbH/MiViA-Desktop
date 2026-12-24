@@ -9,9 +9,10 @@ import { commands } from '../../shared/ipc';
 import type { AnalysisView, BatchItem, ComputationItem, Language, PreviewTarget } from '../../shared/ipc/bindings';
 import { Notice } from '../../shared/ui/notice';
 import { Panel } from '../../shared/ui/panel';
+import { Legend } from './legend';
 import { PicturePane } from './picture-pane';
 import { ResultPreview } from './result-preview';
-import { type ImageResult, parseResults } from './results';
+import { drawableLegend, type ImageResult, parseResults } from './results';
 import { Labels, useLabel } from './use-label';
 
 type BodyProps = { item: BatchItem; analyses: AnalysisView[]; language: Language };
@@ -30,16 +31,19 @@ function ImageChoice({ computationId, result, active, onPick }: Pick & { computa
 	const { data } = useQuery(pictureQuery(target));
 	const name = label(result.label) || result.filename;
 	return (
-		<UnstyledButton aria-pressed={same(active, target)} onClick={() => onPick(target)} w={THUMBNAIL}>
-			{data?.kind === 'ready' ? (
-				<img alt={name} decoding="async" src={data.display} style={{ width: '100%', display: 'block' }} />
-			) : (
-				<Text c="stone.7" size="sm">
-					{data ? t('desktop.preview.unavailable') : t('desktop.preview.loading')}
-				</Text>
-			)}
-			<Text size="sm">{name}</Text>
-		</UnstyledButton>
+		<Stack gap={4} w={THUMBNAIL}>
+			<UnstyledButton aria-pressed={same(active, target)} onClick={() => onPick(target)}>
+				{data?.kind === 'ready' ? (
+					<img alt={name} decoding="async" src={data.display} style={{ width: '100%', display: 'block' }} />
+				) : (
+					<Text c="stone.7" size="sm">
+						{data ? t('desktop.preview.unavailable') : t('desktop.preview.loading')}
+					</Text>
+				)}
+				<Text size="sm">{name}</Text>
+			</UnstyledButton>
+			<Legend entries={drawableLegend(result.legend)} />
+		</Stack>
 	);
 }
 

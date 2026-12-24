@@ -42,6 +42,12 @@ for (const lang of ['en', 'de']) {
 		await expect(page.getByRole('button', { name: /GRAIN_MASK/ })).toContainText(
 			lang === 'en' ? 'Preview not available' : 'Vorschau nicht verfügbar',
 		);
+		await expect(page.getByRole('img', { name: 'COOLING_CURVE' })).toBeVisible();
+		await expect(page.getByRole('listitem').filter({ hasText: /^(ferrite|pearlite|measured|fitted)$/ })).toHaveCount(4);
+		await expect(page.getByText('broken')).toHaveCount(0);
+		const swatch = page.getByRole('listitem').filter({ hasText: 'fitted' }).locator('circle');
+		await expect(swatch).toBeVisible();
+		await expect(swatch).toHaveCSS('fill', 'rgb(232, 89, 12)');
 		await structure(page);
 		await page.screenshot({ path: `${SHOTS}/p1-preview-${lang}.png`, fullPage: true });
 	});
