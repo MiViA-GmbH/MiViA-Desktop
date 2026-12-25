@@ -1,9 +1,14 @@
 use std::fs::File;
 use std::io;
-use std::os::windows::io::{AsRawHandle, BorrowedHandle};
+use std::os::windows::io::{AsRawHandle, BorrowedHandle, IntoRawHandle, OwnedHandle};
+
+use tokio::net::windows::named_pipe::NamedPipeServer;
 
 use windows_sys::Win32::Foundation::ERROR_PIPE_CONNECTED;
-use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX};
+use windows_sys::Win32::Storage::FileSystem::{
+    FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, FILE_FLAGS_AND_ATTRIBUTES,
+    PIPE_ACCESS_DUPLEX,
+};
 use windows_sys::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeClientProcessId, GetNamedPipeClientSessionId,
     GetNamedPipeServerProcessId, NAMED_PIPE_MODE, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
@@ -17,31 +22,46 @@ pub const PIPE_INSTANCE_LIMIT: u32 = 16;
 const SERVER_MODE: NAMED_PIPE_MODE =
     PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS;
 const BUFFER_BYTES: u32 = 512;
+const ASYNC_BUFFER_BYTES: u32 = 64 * 1024;
 
 pub fn create_pipe_instance(name: &str, sid: &str, first: bool) -> io::Result<File> {
+    let first = if first {
+        FILE_FLAG_FIRST_PIPE_INSTANCE
+    } else {
+        0
+    };
+    create(name, sid, first, (PIPE_INSTANCE_LIMIT, BUFFER_BYTES)).map(File::from)
+}
+
+pub fn create_async_pipe(name: &str, sid: &str) -> io::Result<NamedPipeServer> {
+    let flags = FILE_FLAG_FIRST_PIPE_INSTANCE | FILE_FLAG_OVERLAPPED;
+    let handle = create(name, sid, flags, (1, ASYNC_BUFFER_BYTES))?;
+    // SAFETY: the handle is a fresh overlapped pipe instance and its ownership moves here.
+    unsafe { NamedPipeServer::from_raw_handle(handle.into_raw_handle()) }
+}
+
+fn create(
+    name: &str,
+    sid: &str,
+    flags: FILE_FLAGS_AND_ATTRIBUTES,
+    (instances, buffer): (u32, u32),
+) -> io::Result<OwnedHandle> {
     let name = wide(name);
-    let open_mode = PIPE_ACCESS_DUPLEX
-        | if first {
-            FILE_FLAG_FIRST_PIPE_INSTANCE
-        } else {
-            0
-        };
-    let handle = create_secured(&format!("D:P(A;;GA;;;{sid})(A;;GA;;;SY)"), |attributes| {
+    create_secured(&format!("D:P(A;;GA;;;{sid})(A;;GA;;;SY)"), |attributes| {
         // SAFETY: the name and the attributes outlive the call.
         unsafe {
             CreateNamedPipeW(
                 name.as_ptr(),
-                open_mode,
+                PIPE_ACCESS_DUPLEX | flags,
                 SERVER_MODE,
-                PIPE_INSTANCE_LIMIT,
-                BUFFER_BYTES,
-                BUFFER_BYTES,
+                instances,
+                buffer,
+                buffer,
                 0,
                 attributes,
             )
         }
-    })?;
-    Ok(File::from(handle))
+    })
 }
 
 pub fn accept_pipe_client(pipe: &File) -> io::Result<()> {

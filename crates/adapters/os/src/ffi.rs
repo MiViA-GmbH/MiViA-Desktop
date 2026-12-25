@@ -1,5 +1,6 @@
 mod com;
 mod files;
+mod job;
 mod pipe;
 mod probe;
 mod process;
@@ -14,8 +15,10 @@ pub use com::{pick_files, pick_folder, read_link, save_link};
 pub(crate) use files::{
     file_times, final_path_of, free_bytes, local_civil, move_without_replace, set_hidden,
 };
+pub use job::ProcessJob;
 pub use pipe::{
-    PIPE_INSTANCE_LIMIT, accept_pipe_client, create_pipe_instance, pipe_client, pipe_server_pid,
+    PIPE_INSTANCE_LIMIT, accept_pipe_client, create_async_pipe, create_pipe_instance, pipe_client,
+    pipe_server_pid,
 };
 pub use probe::{
     ProcessRow, ThreadRow, close_windows_of, own_thread_count, physical_memory_bytes,
