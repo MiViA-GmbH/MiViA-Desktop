@@ -55,6 +55,23 @@ Calls to the app are methods of `session.app`, one for each `rpc` of the `App` s
 | `staging_dir` | Where files are exchanged: images for `save_image`, copies from `copy_report` and `get_results` |
 | `language` | Language of the app, `en` or `de` |
 
+## Package
+
+A plugin is installed from one `.mivia-plugin` file: a ZIP archive with `plugin.json`, its signature and the files of the plugin. `crates/plugin/example/plugin.json` is an example.
+
+| Field | Meaning |
+|---|---|
+| `id`, `name`, `version` | Lowercase id, name shown to the user, semantic version |
+| `protocol` | Version of the plugin contract, `1` |
+| `exe` | Program in the top folder |
+| `window` | Start page of the plugin window, optional |
+| `capabilities` | What the plugin needs |
+| `background` | Events that may start the plugin, for example `series.finished` |
+| `commands` | Menu entries for a folder, series, image or report |
+| `files` | Every file with its SHA-256; packing fills in the sums |
+
+File names are lowercase ASCII. The app checks the signature and every file before each start and refuses a plugin with an unknown file in its folder, so write to `data_dir`, never next to the program.
+
 ## Rules
 
 - `call` can run several times at once. Protect shared state, for example the connection to a device.
