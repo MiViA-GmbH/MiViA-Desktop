@@ -2877,6 +2877,7 @@ dependencies = [
 name = "mivia-plugin-sdk"
 version = "0.0.0"
 dependencies = [
+ "h2",
  "hyper-util",
  "prost",
  "protox",

@@ -80,7 +80,9 @@ pub async fn run<P: Plugin>(build: impl FnOnce(Session) -> P) -> Result<(), RunE
         staging_dir: start.staging_dir,
         language: start.language,
     });
-    let router = Server::builder().add_service(PluginServer::new(Service(plugin)));
+    let service = PluginServer::new(Service(plugin));
+    let service = service.max_decoding_message_size(link::MAX_MESSAGE_BYTES);
+    let router = Server::builder().add_service(service);
     let closed = link::serve(router, open(&start.plugin_pipe)?).await?;
     closed.wait().await;
     Ok(())

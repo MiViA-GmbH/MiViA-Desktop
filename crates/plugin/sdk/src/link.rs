@@ -5,8 +5,11 @@ use std::task::{Context, Poll};
 use hyper_util::rt::TokioIo;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::oneshot;
+use tonic::Status;
 use tonic::transport::server::{Connected, Router};
 use tonic::transport::{Channel, Endpoint, Error, Uri};
+
+pub const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
 
 struct Link<T> {
     io: T,
@@ -19,6 +22,18 @@ impl Closed {
     pub async fn wait(self) {
         drop(self.0.await);
     }
+}
+
+pub fn is_lost(status: &Status) -> bool {
+    let mut source = std::error::Error::source(status);
+    let local = source.is_some();
+    while let Some(error) = source {
+        if let Some(error) = error.downcast_ref::<h2::Error>() {
+            return !error.is_reset();
+        }
+        source = error.source();
+    }
+    local
 }
 
 pub async fn connect<T>(io: T) -> Result<Channel, Error>

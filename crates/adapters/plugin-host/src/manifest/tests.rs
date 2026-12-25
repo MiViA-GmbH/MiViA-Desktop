@@ -30,6 +30,14 @@ fn a_manifest_for_a_newer_app_says_so() {
     let newer = |text: &str| Err(ManifestError::NewerApp(text.to_owned()));
     assert_eq!(with("protocol", json!(2)), newer("protocol 2"));
     assert_eq!(
+        with("background", json!(["folder.added"])),
+        newer("folder.added")
+    );
+    let command = json!([{ "id": "x", "target": "result", "title": { "en": "X" } }]);
+    assert_eq!(with("commands", command), newer("x"));
+    let later = br#"{ "protocol": 2, "changed": true }"#;
+    assert_eq!(Manifest::read(later), newer("protocol 2"));
+    assert_eq!(
         with("capabilities", json!(["step.compute"])),
         newer("step.compute")
     );
@@ -47,7 +55,6 @@ fn wrong_fields_are_named() {
         ("exe", json!("other.exe")),
         ("window", json!("ui/other.html")),
         ("background", json!(["models.changed"])),
-        ("background", json!(["nonsense"])),
         (
             "commands",
             json!([{ "id": "x", "target": "series", "title": {} }]),

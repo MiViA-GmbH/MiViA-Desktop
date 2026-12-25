@@ -45,6 +45,8 @@ pub enum CommandTarget {
     Series,
     Image,
     Report,
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -59,6 +61,17 @@ pub enum ManifestError {
 
 impl Manifest {
     pub fn read(bytes: &[u8]) -> Result<Self, ManifestError> {
+        #[derive(Deserialize)]
+        struct Head {
+            protocol: u32,
+        }
+        let head: Head = serde_json::from_slice(bytes).map_err(|_| ManifestError::Unreadable)?;
+        if head.protocol > PROTOCOL {
+            return Err(ManifestError::NewerApp(format!(
+                "protocol {}",
+                head.protocol
+            )));
+        }
         let manifest: Self =
             serde_json::from_slice(bytes).map_err(|_| ManifestError::Unreadable)?;
         manifest.check()?;
@@ -83,15 +96,8 @@ impl Manifest {
     }
 
     fn check(&self) -> Result<(), ManifestError> {
-        if self.protocol > PROTOCOL {
-            return Err(ManifestError::NewerApp(format!(
-                "protocol {}",
-                self.protocol
-            )));
-        }
-        let unknown = |name: &&String| Capability::parse(name).is_none();
-        if let Some(name) = self.capabilities.iter().find(unknown) {
-            return Err(ManifestError::NewerApp(name.clone()));
+        if let Some(name) = self.unknown_name() {
+            return Err(ManifestError::NewerApp(name));
         }
         let window = self.window.as_ref();
         let checks = [
@@ -109,6 +115,18 @@ impl Manifest {
             Some((_, field)) => Err(ManifestError::Invalid(field)),
             None => Ok(()),
         }
+    }
+
+    fn unknown_name(&self) -> Option<String> {
+        let capability = |name: &&String| Capability::parse(name).is_none();
+        let event = |name: &&String| event_kind(name).is_none();
+        let command = |command: &&MenuCommand| command.target == CommandTarget::Unknown;
+        let names = [
+            self.capabilities.iter().find(capability).cloned(),
+            self.background.iter().find(event).cloned(),
+            self.commands.iter().find(command).map(|c| c.id.clone()),
+        ];
+        names.into_iter().flatten().next()
     }
 
     fn declares(&self, capability: Capability) -> bool {

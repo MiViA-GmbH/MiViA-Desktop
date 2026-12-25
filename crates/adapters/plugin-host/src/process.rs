@@ -10,7 +10,7 @@ use mivia_plugin_sdk::v1::app_server::{App, AppServer};
 use mivia_plugin_sdk::v1::plugin_client::PluginClient;
 use mivia_plugin_sdk::v1::{CallRequest, Event, RunCommandRequest, Target};
 use mivia_plugin_sdk::{Capability, PROTOCOL, Start, link};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::windows::named_pipe::NamedPipeServer;
 use tokio::process::{Child, ChildStderr, Command};
 use tonic::transport::{Channel, Server};
@@ -22,7 +22,8 @@ use crate::store::Verified;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const START_TIMEOUT: Duration = Duration::from_secs(15);
 const STOP_TIMEOUT: Duration = Duration::from_secs(5);
-const LOGGED_CHARS: usize = 2000;
+const EXIT_CHECK: Duration = Duration::from_millis(10);
+const LOGGED_BYTES: u64 = 2000;
 
 #[derive(Clone, Debug)]
 pub struct Place {
@@ -58,7 +59,7 @@ pub struct Running {
     client: PluginClient<Channel>,
     capabilities: Vec<Capability>,
     child: Child,
-    _job: ProcessJob,
+    job: ProcessJob,
     _plugin: Verified,
 }
 
@@ -74,7 +75,10 @@ pub async fn start<A: App>(
 ) -> Result<Running, StartError> {
     let capabilities = plugin.manifest.capabilities();
     let (pipes, line) = prepare(place)?;
-    let guard = Guard::new(AppServer::from_arc(app), capabilities.clone());
+    let guard = Guard::new(
+        AppServer::from_arc(app).max_decoding_message_size(link::MAX_MESSAGE_BYTES),
+        capabilities.clone(),
+    );
     let mut child = spawn(&plugin.dir.join(&plugin.manifest.exe))?;
     let pid = child.id().ok_or(StartError::Ended)?;
     let job = ProcessJob::new()?;
@@ -95,7 +99,7 @@ pub async fn start<A: App>(
         client,
         capabilities,
         child,
-        _job: job,
+        job,
         _plugin: plugin,
     })
 }
@@ -147,7 +151,8 @@ async fn join<A: App>(
     let router = Server::builder().add_service(app);
     link::serve(router, pipes.app).await?;
     accept(&pipes.plugin, pid).await?;
-    Ok(PluginClient::new(link::connect(pipes.plugin).await?))
+    let client = PluginClient::new(link::connect(pipes.plugin).await?);
+    Ok(client.max_decoding_message_size(link::MAX_MESSAGE_BYTES))
 }
 
 async fn accept(pipe: &NamedPipeServer, pid: u32) -> Result<(), StartError> {
@@ -163,13 +168,17 @@ async fn accept(pipe: &NamedPipeServer, pid: u32) -> Result<(), StartError> {
 async fn log_output(id: String, stderr: ChildStderr) {
     let mut reader = BufReader::new(stderr);
     let mut line = Vec::new();
-    while let Ok(1..) = reader.read_until(b'\n', &mut line).await {
-        let text: String = String::from_utf8_lossy(&line)
-            .trim_end()
-            .chars()
-            .take(LOGGED_CHARS)
-            .collect();
-        tracing::info!(plugin = %id, text, "plugin.output");
+    let mut inside = false;
+    while let Ok(1..) = (&mut reader)
+        .take(LOGGED_BYTES)
+        .read_until(b'\n', &mut line)
+        .await
+    {
+        if !inside {
+            let text = String::from_utf8_lossy(&line);
+            tracing::info!(plugin = %id, text = text.trim_end(), "plugin.output");
+        }
+        inside = !line.ends_with(b"\n");
         line.clear();
     }
 }
@@ -216,16 +225,25 @@ impl Running {
         let Self {
             client,
             mut child,
-            _job,
+            job,
             _plugin,
             ..
         } = self;
         drop(client);
-        if tokio::time::timeout(STOP_TIMEOUT, child.wait())
-            .await
-            .is_err()
-        {
+        let ended = tokio::time::timeout(STOP_TIMEOUT, child.wait()).await;
+        if ended.is_err() {
             tracing::warn!("plugin.killed");
+        }
+        if let Err(error) = job.terminate() {
+            tracing::warn!(%error, "plugin.killFailed");
+        }
+        let gone = async {
+            while job.is_running() {
+                tokio::time::sleep(EXIT_CHECK).await;
+            }
+        };
+        if tokio::time::timeout(STOP_TIMEOUT, gone).await.is_err() {
+            tracing::warn!("plugin.stillRunning");
         }
     }
 }
@@ -233,7 +251,7 @@ impl Running {
 fn failure(status: &Status) -> PluginError {
     let code = status.code();
     let message = status.message().to_owned();
-    if matches!(code, Code::Unavailable | Code::Unknown | Code::Cancelled) {
+    if link::is_lost(status) {
         PluginError::Gone
     } else if code == Code::Unimplemented {
         PluginError::UnknownMethod

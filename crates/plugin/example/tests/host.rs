@@ -446,3 +446,47 @@ fn a_foreign_key_or_a_broken_file_is_not_installed() {
     ));
     assert!(store(dir.path()).list().unwrap().is_empty());
 }
+
+#[test]
+fn an_interrupted_update_keeps_the_old_version() {
+    let dir = TempDir::new().unwrap();
+    let store = store(dir.path());
+    store
+        .install(&packed(dir.path(), manifest(), EXAMPLE))
+        .unwrap();
+    let root = dir.path().join("plugins");
+    std::fs::rename(root.join("example"), root.join(".outgoing-example")).unwrap();
+
+    assert_eq!(store.list().unwrap().len(), 1);
+    store.open("example").unwrap();
+}
+
+#[test]
+fn a_plugin_in_the_folder_of_another_one_does_not_start() {
+    let dir = TempDir::new().unwrap();
+    let store = store(dir.path());
+    store
+        .install(&packed(dir.path(), manifest(), EXAMPLE))
+        .unwrap();
+    let root = dir.path().join("plugins");
+    std::fs::rename(root.join("example"), root.join("camera")).unwrap();
+
+    let other = |id: &str| id == "example";
+    assert!(matches!(store.open("camera"), Err(PackageError::OtherPlugin(id)) if other(&id)));
+    let listed = store.list().unwrap().remove(0).state;
+    assert!(matches!(listed, Err(PackageError::OtherPlugin(id)) if other(&id)));
+    store.remove("camera").unwrap();
+}
+
+#[tokio::test]
+async fn a_stopped_plugin_can_be_replaced_at_once() {
+    let dir = TempDir::new().unwrap();
+    let plugin = started(&dir).await;
+    let store = store(dir.path());
+    let package = packed(dir.path(), manifest(), EXAMPLE);
+    assert!(store.install(&package).is_err());
+    store.open("example").unwrap();
+    plugin.stop().await;
+    store.install(&package).unwrap();
+    store.remove("example").unwrap();
+}

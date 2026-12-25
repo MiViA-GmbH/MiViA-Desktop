@@ -29,6 +29,8 @@ pub enum PackageError {
     File(String),
     #[error("version {0} is already installed")]
     OlderVersion(String),
+    #[error("the folder belongs to another plugin: {0}")]
+    OtherPlugin(String),
     #[error("the plugin is not installed")]
     NotInstalled,
 }

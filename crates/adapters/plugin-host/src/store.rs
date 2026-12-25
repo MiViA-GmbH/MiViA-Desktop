@@ -4,7 +4,7 @@ use std::io;
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
-use mivia_os::{SignerPin, verify_authenticode};
+use mivia_os::{AuthenticodeError, SignerPin, verify_authenticode};
 use mivia_update_sig::{SIGNER_COMMON_NAME, SIGNER_INTERMEDIATE_KEY, SIGNER_ORGANIZATION};
 
 use crate::manifest::Manifest;
@@ -12,7 +12,10 @@ use crate::package::{MANIFEST, PackageError, SIGNATURE, hash, signed_manifest, u
 
 const SHARE_READ: u32 = 1;
 const INCOMING: &str = ".incoming";
-const OUTGOING: &str = ".outgoing";
+const OUTGOING: &str = ".outgoing-";
+const DISCARDED: &str = ".discarded-";
+const MAX_DISCARDED: u32 = 1000;
+const REVOCATION_UNKNOWN: [i32; 2] = [0x8009_2013_u32.cast_signed(), 0x800B_010E_u32.cast_signed()];
 
 #[derive(Clone, Debug)]
 pub struct Trust {
@@ -45,75 +48,115 @@ impl PluginStore {
     }
 
     pub fn install(&self, package: &Path) -> Result<Manifest, PackageError> {
+        self.recover()?;
         let incoming = self.root.join(INCOMING);
         clear(&incoming)?;
         let outcome = self.take_in(package, &incoming);
-        clear(&incoming)?;
+        self.discard(&incoming);
         outcome
     }
 
     fn take_in(&self, package: &Path, incoming: &Path) -> Result<Manifest, PackageError> {
         let manifest = unpack(&self.trust.key, package, incoming)?;
         drop(self.verify(incoming)?);
+        if self.trust.authenticode {
+            check_signer(&incoming.join(&manifest.exe))?;
+        }
         let place = self.root.join(&manifest.id);
         if let Ok(present) = self.manifest(&place)
             && present.version() > manifest.version()
         {
             return Err(PackageError::OlderVersion(present.version));
         }
-        self.replace(incoming, &place)?;
+        self.replace(incoming, &manifest.id)?;
         Ok(manifest)
     }
 
-    fn replace(&self, incoming: &Path, place: &Path) -> io::Result<()> {
-        let outgoing = self.root.join(OUTGOING);
-        clear(&outgoing)?;
-        let present = place.exists();
-        if present {
-            std::fs::rename(place, &outgoing)?;
+    fn replace(&self, incoming: &Path, id: &str) -> io::Result<()> {
+        let place = self.root.join(id);
+        let outgoing = self.root.join(format!("{OUTGOING}{id}"));
+        if place.exists() {
+            std::fs::rename(&place, &outgoing)?;
         }
-        if let Err(error) = std::fs::rename(incoming, place) {
-            if present {
-                std::fs::rename(&outgoing, place)?;
-            }
+        if let Err(error) = std::fs::rename(incoming, &place) {
+            self.recover()?;
             return Err(error);
         }
-        clear(&outgoing)
+        self.discard(&outgoing);
+        Ok(())
     }
 
-    pub fn list(&self) -> io::Result<Vec<Installed>> {
+    fn recover(&self) -> io::Result<()> {
+        for name in self.names()? {
+            let leftover = self.root.join(&name);
+            match name.strip_prefix(OUTGOING) {
+                Some(id) if !self.root.join(id).exists() => {
+                    std::fs::rename(&leftover, self.root.join(id))?;
+                }
+                Some(_) => self.discard(&leftover),
+                None if name.starts_with(DISCARDED) => drop(clear(&leftover)),
+                None => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn discard(&self, dir: &Path) {
+        let free = (0..MAX_DISCARDED)
+            .map(|number| self.root.join(format!("{DISCARDED}{number}")))
+            .find(|path| !path.exists());
+        let moved = free.filter(|free| std::fs::rename(dir, free).is_ok());
+        if let Err(error) = clear(moved.as_deref().unwrap_or(dir)) {
+            tracing::warn!(%error, "plugin.leftover");
+        }
+    }
+
+    fn names(&self) -> io::Result<Vec<String>> {
         let entries = match std::fs::read_dir(&self.root) {
             Ok(entries) => entries,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(error),
         };
-        let mut found = Vec::new();
-        for entry in entries {
-            let id = entry?.file_name().to_string_lossy().into_owned();
-            if !id.starts_with('.') {
-                let state = self.manifest(&self.root.join(&id));
-                found.push(Installed { id, state });
-            }
-        }
-        found.sort_by(|a, b| a.id.cmp(&b.id));
-        Ok(found)
+        entries
+            .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
+            .collect()
+    }
+
+    pub fn list(&self) -> io::Result<Vec<Installed>> {
+        self.recover()?;
+        let mut names = self.names()?;
+        names.retain(|name| !name.starts_with('.'));
+        names.sort();
+        let read = |id: String| Installed {
+            state: self
+                .manifest(&self.root.join(&id))
+                .and_then(|manifest| belongs(manifest, &id)),
+            id,
+        };
+        Ok(names.into_iter().map(read).collect())
     }
 
     pub fn open(&self, id: &str) -> Result<Verified, PackageError> {
-        self.verify(&self.place(id)?)
+        let verified = self.verify(&self.place(id)?)?;
+        belongs(verified.manifest.clone(), id)?;
+        Ok(verified)
     }
 
     pub fn remove(&self, id: &str) -> Result<(), PackageError> {
-        let outgoing = self.root.join(OUTGOING);
-        clear(&outgoing)?;
-        std::fs::rename(self.place(id)?, &outgoing)?;
-        Ok(clear(&outgoing)?)
+        let place = self.place(id)?;
+        let removed = self.root.join(INCOMING);
+        clear(&removed)?;
+        std::fs::rename(place, &removed)?;
+        self.discard(&removed);
+        Ok(())
     }
 
     fn place(&self, id: &str) -> Result<PathBuf, PackageError> {
-        let installed = self.list()?.into_iter().find(|plugin| plugin.id == id);
+        self.recover()?;
+        let installed = self.names()?.into_iter().find(|name| name == id);
         installed
-            .map(|plugin| self.root.join(plugin.id))
+            .filter(|name| !name.starts_with('.'))
+            .map(|name| self.root.join(name))
             .ok_or(PackageError::NotInstalled)
     }
 
@@ -133,9 +176,6 @@ impl PluginStore {
             if hash(&mut file)? != *expected {
                 return Err(changed());
             }
-            if self.trust.authenticode && *path == manifest.exe {
-                verify_authenticode(&file, &full, &PIN).map_err(|_| PackageError::Signature)?;
-            }
             locks.push(file);
         }
         no_strangers(dir, &manifest)?;
@@ -152,6 +192,25 @@ const PIN: SignerPin<'static> = SignerPin {
     common_name: SIGNER_COMMON_NAME,
     intermediate_key: SIGNER_INTERMEDIATE_KEY,
 };
+
+fn check_signer(exe: &Path) -> Result<(), PackageError> {
+    match verify_authenticode(&open_locked(exe)?, exe, &PIN) {
+        Ok(()) => Ok(()),
+        Err(AuthenticodeError::Untrusted(code)) if REVOCATION_UNKNOWN.contains(&code) => {
+            tracing::warn!("plugin.revocationUnknown");
+            Ok(())
+        }
+        Err(_) => Err(PackageError::Signature),
+    }
+}
+
+fn belongs(manifest: Manifest, id: &str) -> Result<Manifest, PackageError> {
+    if manifest.id == id {
+        Ok(manifest)
+    } else {
+        Err(PackageError::OtherPlugin(manifest.id))
+    }
+}
 
 fn open_locked(path: &Path) -> io::Result<File> {
     File::options().read(true).share_mode(SHARE_READ).open(path)

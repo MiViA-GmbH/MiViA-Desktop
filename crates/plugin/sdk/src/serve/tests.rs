@@ -6,7 +6,8 @@ use tokio::time::timeout;
 use tonic::transport::{Channel, Server};
 
 use super::{CallError, Plugin, Service};
-use crate::link::{self, Closed};
+use crate::app::AppError;
+use crate::link::{self, Closed, is_lost};
 use crate::v1::CallRequest;
 use crate::v1::plugin_client::PluginClient;
 use crate::v1::plugin_server::PluginServer;
@@ -28,6 +29,7 @@ impl Plugin for Stage {
         if method == "echo" {
             return Ok(payload);
         }
+        assert_ne!(method, "panic", "asked to");
         let _moving = Moving(self.0.clone());
         self.0.send("moving").ok();
         std::future::pending().await
@@ -71,4 +73,36 @@ async fn the_link_reports_when_the_app_lets_go() {
     let (client, closed, _events) = linked().await;
     drop(client);
     timeout(SOON, closed.wait()).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_panic_ends_one_call_and_not_the_link() {
+    let (mut client, _closed, _events) = linked().await;
+    let status = client.call(request("panic")).await.unwrap_err();
+    assert!(!is_lost(&status), "{status:?}");
+    client.call(request("echo")).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_break_during_a_call_means_the_other_side_is_gone() {
+    let (ours, theirs) = tokio::io::duplex(4096);
+    let app = tokio::spawn(async move {
+        let mut theirs = theirs;
+        let mut start = [0_u8; 64];
+        tokio::io::AsyncReadExt::read(&mut theirs, &mut start)
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    });
+    let app_client = crate::App::new(link::connect(ours).await.unwrap());
+    let answer = app_client.get_app(crate::v1::GetAppRequest {}).await;
+    assert_eq!(answer, Err(AppError::Gone));
+    app.await.unwrap();
+}
+
+#[test]
+fn an_answer_of_the_other_side_is_no_lost_link() {
+    for code in [tonic::Code::Unknown, tonic::Code::Unavailable] {
+        assert!(!is_lost(&tonic::Status::new(code, "from a handler")));
+    }
 }

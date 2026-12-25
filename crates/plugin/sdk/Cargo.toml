@@ -14,6 +14,7 @@ doctest = false
 workspace = true
 
 [target.'cfg(windows)'.dependencies]
+h2 = "=0.4.19"
 hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio"] }
 prost = "=0.14.6"
 serde = { version = "=1.0.230", features = ["derive"] }

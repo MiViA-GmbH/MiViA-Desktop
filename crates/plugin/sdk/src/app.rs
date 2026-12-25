@@ -1,6 +1,7 @@
 use tonic::transport::Channel;
 use tonic::{Code, Status};
 
+use crate::link::{MAX_MESSAGE_BYTES, is_lost};
 use crate::v1;
 use crate::v1::app_client::AppClient;
 
@@ -17,7 +18,7 @@ pub enum AppError {
 impl From<Status> for AppError {
     fn from(status: Status) -> Self {
         let message = status.message().to_owned();
-        if status.code() == Code::Unavailable {
+        if is_lost(&status) {
             Self::Gone
         } else if status.code() == Code::PermissionDenied {
             Self::NotAllowed(message)
@@ -64,7 +65,7 @@ calls! {
 impl App {
     pub(crate) fn new(channel: Channel) -> Self {
         Self {
-            client: AppClient::new(channel),
+            client: AppClient::new(channel).max_decoding_message_size(MAX_MESSAGE_BYTES),
         }
     }
 }

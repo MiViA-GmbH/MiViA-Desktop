@@ -1,11 +1,12 @@
 use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-use std::ptr::null;
+use std::ptr::{null, null_mut};
 
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-    SetInformationJobObject,
+    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+    JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation,
+    QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
 };
 use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE};
 
@@ -35,6 +36,27 @@ impl ProcessJob {
             )
         })?;
         Ok(job)
+    }
+
+    pub fn terminate(&self) -> io::Result<()> {
+        // SAFETY: the job handle is live for the call.
+        check(unsafe { TerminateJobObject(self.0.as_raw_handle(), 1) })
+    }
+
+    pub fn is_running(&self) -> bool {
+        let mut counts = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+        let size = u32::try_from(size_of_val(&counts)).unwrap_or(u32::MAX);
+        // SAFETY: the job handle is live and the struct matches the information class and size.
+        let known = check(unsafe {
+            QueryInformationJobObject(
+                self.0.as_raw_handle(),
+                JobObjectBasicAccountingInformation,
+                (&raw mut counts).cast(),
+                size,
+                null_mut(),
+            )
+        });
+        known.is_ok() && counts.ActiveProcesses > 0
     }
 
     pub fn assign(&self, pid: u32) -> io::Result<()> {
