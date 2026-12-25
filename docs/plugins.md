@@ -4,61 +4,97 @@ A plugin adds a function to MiViA Desktop without changing the app. It is a sepa
 
 ![Where plugins connect to MiViA Desktop](images/plugins.png)
 
-## Where a plugin can connect
+The SDK is meant to be flexible: a plugin can connect in every place where it makes sense, and it can read what the app knows. The places below follow from four general ways to connect, not from single plugins.
 
-| Place | What the plugin does | Example | State |
-|---|---|---|---|
-| Image source | Takes or fetches images; the app saves them to a watched folder and treats them like any other file | Microscope control | 2.1 |
-| Results export | Starts when a series is finished and passes the results on | LIMS, SharePoint | 2.1 |
-| Plugin window | Shows its own user interface | Live controls of a device | 2.1 |
-| Format converter | Turns files the app cannot read into PNG or TIFF | CZI, LIF, VSI | later |
-| Image data | Adds data to an image before upload; the server has to accept it first | Scale, sample, order number | later |
-| Local computing | Analyzes images without the MiViA server | Work offline | later |
-| Report | Builds a report on this PC from stored results | PDF offline | later |
+## Four ways to connect
 
-Sign-in, the database and app updates are closed to plugins. A mistake there could lose work or open the account.
+| Way | What it gives a plugin | Inside the app |
+|---|---|---|
+| **Read** | Data of the app, asked for at any time | The queries the app window uses |
+| **Events** | A wake-up when something changes, also with the plugin window closed | The change feed (ADR 0006) |
+| **Actions** | Doing what a user can do | The use cases behind the buttons |
+| **Steps** | Taking over or adding a step in the way of an image | A port with a second implementation |
+
+The first three reuse what the app already has, so they are broad from the start. A step changes how images are processed, so steps are added one by one, each with its own tests.
+
+### Read
+
+| Capability | Data |
+|---|---|
+| `app.read` | App version, language, theme, connection state and why work waits (offline, license, access key) |
+| `account.read` | Account name, server address, license state and remaining images |
+| `folders.read` | Watched folders: name, paused or missing, model set, open series |
+| `models.read` | Models and customizations the account can use |
+| `series.read` | Series and their images with states, report states, history |
+| `results.read` | Values with units and result pictures |
+| `reports.read` | Saved report files |
+
+### Events
+
+`folder.changed`, `series.opened`, `image.added`, `image.finished`, `series.finished`, `report.saved`, `attention.needed`, `connection.changed`, `models.changed`, `settings.changed`.
+
+An event needs the capability that covers its data, for example `series.finished` needs `series.read`. The plugin also declares which events may start it in the background; the others reach it only while it runs.
+
+### Actions
+
+| Capability | Actions |
+|---|---|
+| `images.save` | Save an image to a watched folder |
+| `images.analyze` | Analyze single images with chosen models |
+| `series.control` | Finish a series, analyze again |
+| `reports.create` | Create a report from chosen series |
+| `folders.control` | Pause and resume a watched folder |
+| `app.notify` | Show a Windows notification |
+| `app.open` | Open a series, a report or a settings page in the app window |
+
+### Steps
+
+| Capability | Step | Example |
+|---|---|---|
+| `step.convert` | Turn files the app cannot read into PNG or TIFF | CZI, LIF, VSI |
+| `step.describe` | Add data to an image before upload; the server has to accept it first | Scale, sample, order number |
+| `step.compute` | Analyze images without the MiViA server | Work offline |
+| `step.report` | Build a report on this PC from stored results | PDF offline |
+
+### In the user interface
+
+| Capability | Place |
+|---|---|
+| `ui.window` | A window of the plugin |
+| `ui.command` | An entry in the menu of a series, image or folder, for example "Send to LIMS" |
+
+## What stays closed
+
+- The access key and sign-in. A plugin can read the state of the connection, never the key.
+- The database file and the order of work. A mistake there could lose images.
+- App updates and other plugins.
+- Deleting history or files. A user does that in the app.
 
 ## Capabilities
 
-A plugin declares in its signed package what it needs. The app shows the list before installing and refuses every call that is not covered.
-
-| Capability | Allows |
-|---|---|
-| `window` | Having a plugin window |
-| `folders.read` | Listing watched folders by id and name |
-| `images.save` | Saving an image to a watched folder |
-| `series.read` | Reading finished series with their images, results and reports |
-| `series.finished` | Being started in the background when a series is finished |
-
-Every later place in the table above gets its own capability. An app that does not know a declared capability does not install the plugin and says that a newer app is needed.
+A plugin declares its capabilities in its signed package. The app shows the list before installing and refuses every call that is not covered. An app that does not know a declared capability does not install the plugin and says that a newer app is needed. An update that asks for more is confirmed again.
 
 ## Shared data
 
-The app owns all data. A plugin never opens the database; it asks for what it needs and gets a copy in the format of the plugin contract:
+The app owns all data. A plugin never opens the database; it asks for what it needs and gets a copy in the format of the plugin contract.
 
-    Folder    id, name
-    Series    id, name, folder, state, times
-    Image     id, file name, state
-    Result    image, model, values with units, result pictures
-    Report    id, format, state
-
-- The contract is separate from the database and from the server API, so both can change without breaking plugins.
+- The contract has its own model of folders, series, images, results and reports, separate from the database and from the server API. Both can change without breaking plugins.
 - Values and names travel in messages. Images and reports travel as files that the app copies into the staging folder of the plugin.
-- Results are kept on this PC once a plugin with `series.read` is installed. Today the app reads them from the server only for the preview.
+- The app does not store result values today; it reads them from the server for the preview. It will keep them on this PC while a plugin with `results.read` is installed.
 
-### A series is finished
+### Events are wake-ups
 
-The signal only wakes the plugin up. The plugin then asks for all finished series after the last one it confirmed, so nothing is lost when the PC was off, the plugin failed or the target system did not answer. A series can arrive twice, for example after a new report, so an export has to accept repeats.
+An event says what changed, not the new data. The plugin then reads everything after the last change it confirmed. Nothing is lost when the PC was off, the plugin failed or a target system did not answer. The same change can arrive twice, so an export has to accept repeats.
 
 ## State of the work
 
 | Part | State |
 |---|---|
 | SDK, starting and stopping plugins, example plugin | done, not yet used by the app |
-| Listing folders and saving an image | in the SDK, the app side is missing |
+| `folders.read` (id and name) and `images.save` | in the SDK, the app side is missing |
 | Signed package, capabilities, installing and removing | planned for 2.1 |
-| Plugin window | planned for 2.1 |
-| Stored results, finished series | planned for 2.1 |
+| Read, events, actions, plugin window and menu entries | planned for 2.1 |
+| Steps | later, one by one |
 
 ## Writing a plugin
 
