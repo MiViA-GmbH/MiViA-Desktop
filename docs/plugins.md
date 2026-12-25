@@ -56,19 +56,9 @@ An event needs the capability that covers its data, for example `series.finished
 | `step.compute` | Analyze images without the MiViA server | Work offline |
 | `step.report` | Build a report on this PC from stored results | PDF offline |
 
-### In the user interface
+### User interface
 
-| Capability | Place |
-|---|---|
-| `ui.window` | A window of the plugin |
-| `ui.command` | An entry in the menu of a series, image or folder, for example "Send to LIMS" |
-
-## What stays closed
-
-- The access key and sign-in. A plugin can read the state of the connection, never the key.
-- The database file and the order of work. A mistake there could lose images.
-- App updates and other plugins.
-- Deleting history or files. A user does that in the app.
+`ui.window` gives a plugin its own window, `ui.command` an entry in the menu of a series, image or folder.
 
 ## Capabilities
 
