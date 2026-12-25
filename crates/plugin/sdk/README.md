@@ -66,9 +66,13 @@ A plugin is installed from one `.mivia-plugin` file: a ZIP archive with `plugin.
 | `exe` | Program in the top folder |
 | `window` | Start page of the plugin window, optional |
 | `capabilities` | What the plugin needs |
-| `background` | Events that may start the plugin, for example `series.finished` |
+| `background` | Events that may start the plugin; for now only `series.finished` |
 | `commands` | Menu entries for a folder, series, image or report |
 | `files` | Every file with its SHA-256; packing fills in the sums |
+
+The window calls its plugin with `window.__TAURI_INTERNALS__.invoke('plugin_call', { method, payload })`, see `ui/index.js` of the example. It has no access to the internet or to the app.
+
+To try a package in a debug build, pack it with the test key (`cargo run -p mivia-plugin-example --example pack -- <folder> <package>`) and start the app with `MIVIA_PLUGIN_KEY` set to that public key.
 
 File names are lowercase ASCII. The app checks the signature and every file before each start and refuses a plugin with an unknown file in its folder, so write to `data_dir`, never next to the program.
 

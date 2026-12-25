@@ -8,7 +8,9 @@ use mivia_os::{AuthenticodeError, SignerPin, verify_authenticode};
 use mivia_update_sig::{SIGNER_COMMON_NAME, SIGNER_INTERMEDIATE_KEY, SIGNER_ORGANIZATION};
 
 use crate::manifest::Manifest;
-use crate::package::{MANIFEST, PackageError, SIGNATURE, hash, signed_manifest, unpack};
+use crate::package::{
+    MANIFEST, PackageError, SIGNATURE, hash, packed_manifest, signed_manifest, unpack,
+};
 
 const SHARE_READ: u32 = 1;
 const INCOMING: &str = ".incoming";
@@ -45,6 +47,23 @@ pub struct Installed {
 impl PluginStore {
     pub const fn new(root: PathBuf, trust: Trust) -> Self {
         Self { root, trust }
+    }
+
+    pub fn inspect(&self, package: &Path) -> Result<Manifest, PackageError> {
+        packed_manifest(&self.trust.key, package)
+    }
+
+    pub fn read_file(&self, id: &str, path: &str) -> Result<Vec<u8>, PackageError> {
+        let place = self.place(id)?;
+        let manifest = belongs(self.manifest(&place)?, id)?;
+        let wrong = || PackageError::File(path.to_owned());
+        let expected = manifest.files.get(path).ok_or_else(wrong)?;
+        let bytes = std::fs::read(place.join(path))?;
+        if hash(&mut bytes.as_slice())? == *expected {
+            Ok(bytes)
+        } else {
+            Err(wrong())
+        }
     }
 
     pub fn install(&self, package: &Path) -> Result<Manifest, PackageError> {

@@ -53,7 +53,6 @@ calls! {
     get_results(GetResultsRequest) -> GetResultsResponse,
     copy_report(CopyReportRequest) -> CopyReportResponse,
     save_image(SaveImageRequest) -> SaveImageResponse,
-    analyze_images(AnalyzeImagesRequest) -> AnalyzeImagesResponse,
     finish_series(FinishSeriesRequest) -> FinishSeriesResponse,
     create_report(CreateReportRequest) -> CreateReportResponse,
     pause_folder(PauseFolderRequest) -> PauseFolderResponse,

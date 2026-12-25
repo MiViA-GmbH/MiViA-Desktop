@@ -119,7 +119,7 @@ impl Manifest {
 
     fn unknown_name(&self) -> Option<String> {
         let capability = |name: &&String| Capability::parse(name).is_none();
-        let event = |name: &&String| event_kind(name).is_none();
+        let event = |name: &&String| event_kind(name) != Some(EventKind::SeriesFinished);
         let command = |command: &&MenuCommand| command.target == CommandTarget::Unknown;
         let names = [
             self.capabilities.iter().find(capability).cloned(),

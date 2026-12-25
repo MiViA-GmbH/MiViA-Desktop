@@ -21,7 +21,7 @@ fn with(field: &str, value: Value) -> Result<Manifest, ManifestError> {
 fn a_plain_manifest_is_accepted() {
     let manifest = with("background", json!(["series.finished"])).unwrap();
     assert!(manifest.wakes_for(EventKind::SeriesFinished));
-    assert!(!manifest.wakes_for(EventKind::ReportSaved));
+    assert!(!manifest.wakes_for(EventKind::SeriesChanged));
     assert!(with("window", json!("ui/index.html")).is_ok());
 }
 
@@ -32,6 +32,10 @@ fn a_manifest_for_a_newer_app_says_so() {
     assert_eq!(
         with("background", json!(["folder.added"])),
         newer("folder.added")
+    );
+    assert_eq!(
+        with("background", json!(["models.changed"])),
+        newer("models.changed")
     );
     let command = json!([{ "id": "x", "target": "result", "title": { "en": "X" } }]);
     assert_eq!(with("commands", command), newer("x"));
@@ -54,7 +58,6 @@ fn wrong_fields_are_named() {
         ("exe", json!("ui/index.html")),
         ("exe", json!("other.exe")),
         ("window", json!("ui/other.html")),
-        ("background", json!(["models.changed"])),
         (
             "commands",
             json!([{ "id": "x", "target": "series", "title": {} }]),

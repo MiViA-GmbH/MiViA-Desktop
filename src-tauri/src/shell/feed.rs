@@ -50,6 +50,7 @@ pub(crate) async fn run(app: AppHandle, mut commits: UnboundedReceiver<Committed
         let Some(changed) = coalescer.take() else {
             continue;
         };
+        app.state::<Cx>().plugins.changed(&changed.changes);
         if let Some(ready) = app.state::<Cx>().get() {
             ready.wake();
         }

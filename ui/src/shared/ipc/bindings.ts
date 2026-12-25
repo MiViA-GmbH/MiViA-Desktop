@@ -128,6 +128,16 @@ export const commands = {
 	getPreviewResults: (computationId: string) => __TAURI_INVOKE<PreviewResultsView>("get_preview_results", { computationId }),
 	closePreview: () => __TAURI_INVOKE<null>("close_preview"),
 	notePreview: (note: PreviewNote) => __TAURI_INVOKE<null>("note_preview", { note }),
+	listPlugins: () => __TAURI_INVOKE<PluginsView>("list_plugins"),
+	pickPlugin: () => __TAURI_INVOKE<{
+	pickId: string,
+	plugin: PluginView,
+	installedVersion: string | null,
+} | null>("pick_plugin"),
+	installPlugin: (pickId: string) => __TAURI_INVOKE<PluginsView>("install_plugin", { pickId }),
+	removePlugin: (id: string) => __TAURI_INVOKE<PluginsView>("remove_plugin", { id }),
+	openPlugin: (id: string) => __TAURI_INVOKE<null>("open_plugin", { id }),
+	runPluginCommand: (id: string, command: string, series: string) => __TAURI_INVOKE<null>("run_plugin_command", { id, command, series }),
 };
 
 /** Events */
@@ -605,6 +615,31 @@ export type PendingState = "waiting" | "saveAndEmail";
 
 export type PickPurpose = "input" | "reports" | "legacy";
 
+export type PluginCommandView = {
+	id: string,
+	title: string,
+};
+
+export type PluginOffer = {
+	pickId: string,
+	plugin: PluginView,
+	installedVersion: string | null,
+};
+
+export type PluginView = {
+	id: string,
+	name: string,
+	version: string,
+	capabilities: string[],
+	hasWindow: boolean,
+	seriesCommands: PluginCommandView[],
+};
+
+export type PluginsView = {
+	available: boolean,
+	plugins: PluginView[],
+};
+
 export type PolicyRow = {
 	name: string,
 	value: string | null,
@@ -710,7 +745,7 @@ export type RequiredUpdate = {
 	signed: boolean,
 };
 
-export type Route = "overview" | "problemReport" | "updates";
+export type Route = { kind: "overview" } | { kind: "problemReport" } | { kind: "updates" } | { kind: "folder"; id: string } | { kind: "series"; id: string } | { kind: "image"; seriesId: string; itemId: string };
 
 export type SendOutcome = { kind: "sent"; reference: string } | { kind: "queued"; reference: string } | { kind: "saveAndEmail"; reference: string };
 

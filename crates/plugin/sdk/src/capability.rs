@@ -28,7 +28,6 @@ capabilities! {
     ResultsRead = "results.read",
     ReportsRead = "reports.read",
     ImagesSave = "images.save",
-    ImagesAnalyze = "images.analyze",
     SeriesControl = "series.control",
     ReportsCreate = "reports.create",
     FoldersControl = "folders.control",
@@ -48,7 +47,6 @@ const APP_CALLS: &[(&str, Capability)] = &[
     ("GetResults", Capability::ResultsRead),
     ("CopyReport", Capability::ReportsRead),
     ("SaveImage", Capability::ImagesSave),
-    ("AnalyzeImages", Capability::ImagesAnalyze),
     ("FinishSeries", Capability::SeriesControl),
     ("CreateReport", Capability::ReportsCreate),
     ("PauseFolder", Capability::FoldersControl),
@@ -79,12 +77,9 @@ impl Capability {
             EventKind::ConnectionChanged | EventKind::SettingsChanged => Some(Self::AppRead),
             EventKind::ModelsChanged => Some(Self::ModelsRead),
             EventKind::FolderChanged => Some(Self::FoldersRead),
-            EventKind::SeriesOpened
-            | EventKind::ImageAdded
-            | EventKind::ImageFinished
-            | EventKind::SeriesFinished
-            | EventKind::ReportSaved
-            | EventKind::AttentionNeeded => Some(Self::SeriesRead),
+            EventKind::SeriesChanged | EventKind::SeriesFinished | EventKind::AttentionNeeded => {
+                Some(Self::SeriesRead)
+            }
         }
     }
 }

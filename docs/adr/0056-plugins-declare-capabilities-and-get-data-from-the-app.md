@@ -4,9 +4,9 @@ The SDK should let a plugin connect wherever it makes sense, so it offers four g
 
 A plugin lists the capabilities it needs in its signed manifest, for example `images.save` or `series.read`. The app shows them before installing and checks them on every call. Data that plugins share with the app (folders, series, images, results, reports) has its own small model in the plugin contract. The app is its only owner and hands out copies; a plugin never opens the database.
 
-Events are wake-ups, as in ADR 0004 and ADR 0006: they carry ids, not data, and the app repeats an event until the plugin confirms it. A lost signal, a crash or a PC that was off therefore loses nothing.
+Events are wake-ups, as in ADR 0004 and ADR 0006: they carry ids, not data. A finished series can start a plugin in the background; the app finds these series in the database, not in the event stream, and repeats each one until the plugin confirms it. Other events reach only a running plugin and are not repeated. A lost signal, a crash or a PC that was off therefore loses nothing.
 
-Analysis results are not stored on the PC today; the preview reads them from the server. Exports and later local reports need them, so the app stores the results of finished computations while a plugin with `results.read` is installed.
+Analysis results are not stored on the PC today; the preview reads them from the server. A plugin gets them the same way. Local reports without a server will need them stored, which comes with those reports.
 
 ## Considered Options
 
@@ -26,4 +26,3 @@ Analysis results are not stored on the PC today; the preview reads them from the
 - A capability is added with its calls and is never widened later; more access is a new capability.
 - An unknown capability stops the installation with a hint to update the app. An update of a plugin that asks for more is confirmed again.
 - Exports are delivered at least once, so a plugin has to accept the same series twice.
-- Stored results are new data about customer images on the PC. They belong to the account, are deleted with the history entry and are part of backups.

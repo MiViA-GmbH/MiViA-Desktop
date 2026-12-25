@@ -13,6 +13,7 @@ import type { HistoryRow, OpenTarget } from '../../shared/ipc/bindings';
 import { ShowInFolderIcon } from '../../shared/ui/icons';
 import { CustomReportDialog } from './custom-report-dialog';
 import { DeleteDialog } from './delete-dialog';
+import { PluginItems } from './plugin-items';
 import { useExport } from './use-export';
 
 export function RowActions({ row }: { row: HistoryRow }) {
@@ -58,6 +59,7 @@ export function RowActions({ row }: { row: HistoryRow }) {
 					<Menu.Item onClick={() => exporter.mutate({ filter: null, series: summary.id })}>
 						{t('desktop.history.exportSeries')}
 					</Menu.Item>
+					<PluginItems series={summary.id} />
 					{failed && reporting && (
 						<Menu.Item onClick={() => requestReport(client, { trigger: 'error', signature: null })}>
 							{t('desktop.support.reportAction')}

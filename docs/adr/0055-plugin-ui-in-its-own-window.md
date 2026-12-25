@@ -1,6 +1,6 @@
 # A plugin shows its UI in its own window with one command
 
-A plugin UI is a web page in a separate window labelled `plugin-<id>`. Rust serves the page from the verified plugin package through a URL scheme of that plugin, with a content security policy set by the app. The window has one capability with one command, `plugin_call`, and Rust finds the target plugin from the window label, never from an argument.
+A plugin UI is a web page in a separate window labelled `plugin-<id>`. Rust serves the page from the installed plugin through one URL scheme, checks the hash of each file against the signed manifest, picks the plugin from the window label and sends a content security policy set by the app. Each plugin has its own WebView2 profile. The window has one capability with one command, `plugin_call`, and Rust finds the target plugin from the window label, never from an argument.
 
 Tauri treats every page from a registered scheme as local, so the capability bound to the window label is what keeps app commands away from a plugin page.
 
@@ -18,4 +18,4 @@ A prototype with two plugin windows on Tauri 2.12.1 and WebView2 confirmed that 
 - ADR 0048 holds for plugins too: the page passes ids, and the app opens file and folder pickers.
 - The page cannot reach the network. The plugin process does that.
 - The scripts of a plugin page can be read by anyone who has the package.
-- Schemes are registered when the app starts, so a newly installed plugin shows its window after a restart unless a later test finds a way around it.
+- One scheme for all plugins means a new plugin opens without a restart. Its own profile keeps stored browser data apart and costs one more WebView2 process group while the window is open.

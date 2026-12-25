@@ -31,16 +31,15 @@ The first three reuse what the app already has, so they are broad from the start
 
 ### Events
 
-Folder changed, series opened, image added, image finished, series finished, report saved, attention needed, connection changed, models changed, settings changed.
+Series finished, series changed, folder changed, attention needed, connection changed, models changed, settings changed.
 
-An event needs the capability that covers its data, for example a finished series needs `series.read`. The plugin also declares which events may start it in the background; the others reach it only while it runs.
+An event needs the capability that covers its data, for example a finished series needs `series.read`. Only a finished series can start a plugin in the background. The other events reach it while it runs and are not repeated.
 
 ### Actions
 
 | Capability | Actions |
 |---|---|
 | `images.save` | Save an image to a watched folder |
-| `images.analyze` | Analyze single images with chosen models |
 | `series.control` | Finish a series |
 | `reports.create` | Create a report from chosen series |
 | `folders.control` | Pause and resume a watched folder |
@@ -70,19 +69,20 @@ The app owns all data. A plugin never opens the database; it asks for what it ne
 
 - The contract has its own model of folders, series, images, results and reports, separate from the database and from the server API. Both can change without breaking plugins.
 - Values and names travel in messages. Images and reports travel as files that the app copies into the staging folder of the plugin.
-- The app does not store result values today; it reads them from the server for the preview. It will keep them on this PC while a plugin with `results.read` is installed.
+- Result values come from the server each time a plugin asks, so `results.read` needs a connection. Storing them on this PC is planned for reports without a server.
 
 ### Events are wake-ups
 
-An event says what changed, not the new data; the plugin reads what it needs. The app repeats an event until the plugin confirms it, so nothing is lost when the PC was off, the plugin failed or a target system did not answer. The same event can arrive twice, so an export has to accept repeats.
+An event says what changed, not the new data; the plugin reads what it needs. The app repeats a finished series until the plugin confirms it, so nothing is lost when the PC was off, the plugin failed or a target system did not answer. The same series can arrive twice, so an export has to accept repeats. Series that were closed before the plugin was installed are not sent.
 
 ## State of the work
 
 | Part | State |
 |---|---|
-| SDK with read, events, actions, menu commands and capabilities; starting and stopping plugins; example plugin | done, not yet connected to the app |
-| Signed package, installing, removing and checking before every start | done, not yet connected to the app |
-| App side of read, events, actions, plugin window and menu entries | planned for 2.1 |
+| SDK, signed package, read, events, actions, plugin window, series menu entries, Plugins in Settings | done |
+| Menu entries for images, folders and reports | the package format has them, the app does not show them yet |
+| Results stored on this PC | planned |
+| Signing key and a command to pack and sign | missing; without the key the app hides Plugins |
 | Steps | later, one by one |
 
 ## Writing a plugin

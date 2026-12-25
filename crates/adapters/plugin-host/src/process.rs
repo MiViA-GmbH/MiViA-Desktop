@@ -17,6 +17,7 @@ use tonic::transport::{Channel, Server};
 use tonic::{Code, Status};
 
 use crate::guard::Guard;
+use crate::manifest::Manifest;
 use crate::store::Verified;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -60,7 +61,7 @@ pub struct Running {
     capabilities: Vec<Capability>,
     child: Child,
     job: ProcessJob,
-    _plugin: Verified,
+    plugin: Verified,
 }
 
 struct Pipes {
@@ -100,7 +101,7 @@ pub async fn start<A: App>(
         capabilities,
         child,
         job,
-        _plugin: plugin,
+        plugin,
     })
 }
 
@@ -184,6 +185,14 @@ async fn log_output(id: String, stderr: ChildStderr) {
 }
 
 impl Running {
+    pub fn has_ended(&self) -> bool {
+        !self.job.is_running()
+    }
+
+    pub fn manifest(&self) -> &Manifest {
+        &self.plugin.manifest
+    }
+
     pub fn pid(&self) -> Option<u32> {
         self.child.id()
     }
@@ -226,7 +235,7 @@ impl Running {
             client,
             mut child,
             job,
-            _plugin,
+            plugin: _plugin,
             ..
         } = self;
         drop(client);

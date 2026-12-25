@@ -72,6 +72,8 @@ const DESKTOP: &[&str] = &[
     "mivia-os",
     "mivia-diagnostics",
     "mivia-preview",
+    "mivia-plugin-host",
+    "mivia-plugin-sdk",
     "mivia-update-sig",
 ];
 

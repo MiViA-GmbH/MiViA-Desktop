@@ -19,7 +19,6 @@ service App {
   rpc CopyReport(CopyReportRequest) returns (CopyReportResponse);
 
   rpc SaveImage(SaveImageRequest) returns (SaveImageResponse);
-  rpc AnalyzeImages(AnalyzeImagesRequest) returns (AnalyzeImagesResponse);
   rpc FinishSeries(FinishSeriesRequest) returns (FinishSeriesResponse);
   rpc CreateReport(CreateReportRequest) returns (CreateReportResponse);
   rpc PauseFolder(PauseFolderRequest) returns (PauseFolderResponse);
@@ -52,12 +51,9 @@ enum EventKind {
   EVENT_KIND_SETTINGS_CHANGED = 2;
   EVENT_KIND_MODELS_CHANGED = 3;
   EVENT_KIND_FOLDER_CHANGED = 4;
-  EVENT_KIND_SERIES_OPENED = 5;
-  EVENT_KIND_IMAGE_ADDED = 6;
-  EVENT_KIND_IMAGE_FINISHED = 7;
-  EVENT_KIND_SERIES_FINISHED = 8;
-  EVENT_KIND_REPORT_SAVED = 9;
-  EVENT_KIND_ATTENTION_NEEDED = 10;
+  EVENT_KIND_SERIES_CHANGED = 5;
+  EVENT_KIND_SERIES_FINISHED = 6;
+  EVENT_KIND_ATTENTION_NEEDED = 7;
 }
 
 message Event {
@@ -249,15 +245,6 @@ message SaveImageRequest {
 
 message SaveImageResponse {
   string file_name = 1;
-}
-
-message AnalyzeImagesRequest {
-  repeated string staged_names = 1;
-  repeated ModelChoice models = 2;
-}
-
-message AnalyzeImagesResponse {
-  string series_id = 1;
 }
 
 message FinishSeriesRequest {

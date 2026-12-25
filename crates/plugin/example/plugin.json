@@ -4,6 +4,7 @@
 	"version": "1.0.0",
 	"protocol": 1,
 	"exe": "mivia-plugin-example.exe",
+	"window": "ui/index.html",
 	"capabilities": [
 		"app.read",
 		"folders.read",
@@ -11,6 +12,7 @@
 		"results.read",
 		"images.save",
 		"app.notify",
+		"ui.window",
 		"ui.command"
 	],
 	"background": ["series.finished"],
@@ -21,5 +23,10 @@
 			"title": { "en": "Export results", "de": "Ergebnisse exportieren" }
 		}
 	],
-	"files": { "mivia-plugin-example.exe": "" }
+	"files": {
+		"mivia-plugin-example.exe": "",
+		"ui/index.html": "",
+		"ui/index.js": "",
+		"ui/style.css": ""
+	}
 }

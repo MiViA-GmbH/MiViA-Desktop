@@ -13,9 +13,24 @@ import { requestReport } from './entities/support/queries';
 import { UPDATE } from './entities/update/queries';
 import { changeLanguage, startI18n } from './shared/i18n/i18n';
 import { commands, events } from './shared/ipc';
+import type { Route } from './shared/ipc/bindings';
 
 function openUpdates(): void {
 	router.navigate({ to: '/settings/$section', params: { section: 'updates' } });
+}
+
+function openRoute(route: Route): void {
+	if (route.kind === 'updates') {
+		openUpdates();
+	} else if (route.kind === 'folder') {
+		router.navigate({ to: '/folders/$folderId', params: { folderId: route.id } });
+	} else if (route.kind === 'series') {
+		router.navigate({ to: '/series/$seriesId', params: { seriesId: route.id } });
+	} else if (route.kind === 'image') {
+		router.navigate({ to: '/preview/$seriesId/$itemId', params: { seriesId: route.seriesId, itemId: route.itemId } });
+	} else {
+		router.navigate({ to: '/' });
+	}
 }
 
 async function start(root: HTMLElement): Promise<void> {
@@ -33,12 +48,11 @@ async function start(root: HTMLElement): Promise<void> {
 		queryClient.setQueryData(DROP_HOVER, payload);
 	});
 	await events.navigate.listen(({ payload }) => {
-		if (payload.route === 'problemReport') {
+		const { route } = payload;
+		if (route.kind === 'problemReport') {
 			requestReport(queryClient, { trigger: 'manual', signature: null });
-		} else if (payload.route === 'updates') {
-			openUpdates();
 		} else {
-			router.navigate({ to: '/' });
+			openRoute(route);
 		}
 	});
 	await events.updateChanged.listen(() => {

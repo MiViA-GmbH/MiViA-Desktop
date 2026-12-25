@@ -22,6 +22,13 @@ const MESSAGES = {
 	reportExpired: 'desktop.errors.reportExpired',
 	reportingOff: 'desktop.errors.reportingOff',
 	noDownloads: 'desktop.errors.noDownloads',
+	pluginSignature: 'desktop.errors.pluginSignature',
+	pluginNewerApp: 'desktop.errors.pluginNewerApp',
+	pluginOlder: 'desktop.errors.pluginOlder',
+	pluginInvalid: 'desktop.errors.pluginInvalid',
+	pluginChanged: 'desktop.errors.pluginChanged',
+	pluginStart: 'desktop.errors.pluginStart',
+	pluginFailed: 'desktop.errors.pluginFailed',
 } as const;
 
 const NAMED = {

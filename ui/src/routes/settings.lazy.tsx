@@ -5,6 +5,7 @@ import { createLazyRoute, Link, useParams } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 
 import { localeQuery } from '../entities/account/queries';
+import { pluginsQuery } from '../entities/plugin/queries';
 import { updateQuery } from '../entities/update/queries';
 import { PrivacyPanel } from '../features/privacy/privacy-panel';
 import { AboutPanel } from '../features/settings/about-panel';
@@ -12,6 +13,7 @@ import { AccountPanel } from '../features/settings/account-panel';
 import { BackupPanel } from '../features/settings/backup-panel';
 import { AutostartSwitch, ExplorerSwitch } from '../features/settings/integration-panel';
 import { LanguageSelect } from '../features/settings/language-select';
+import { PluginsPanel } from '../features/settings/plugins-panel';
 import { SupportPanel } from '../features/support/support-panel';
 import { UpdatesPanel } from '../features/updates/updates-panel';
 import { Dot } from '../shared/ui/dot';
@@ -24,6 +26,7 @@ const SECTIONS = {
 	account: 'desktop.settings.account',
 	general: 'desktop.settings.general',
 	explorer: 'desktop.settings.explorer',
+	plugins: 'desktop.settings.plugins',
 	updates: 'desktop.settings.updates',
 	privacy: 'desktop.settings.privacy',
 	support: 'desktop.settings.support',
@@ -52,6 +55,7 @@ const PANELS = {
 	account: { title: 'desktop.settings.account', body: AccountPanel },
 	general: { title: 'desktop.settings.general', body: General },
 	explorer: { title: 'desktop.settings.explorer', body: ExplorerSwitch },
+	plugins: { title: 'desktop.settings.plugins', body: PluginsPanel },
 	updates: { title: 'desktop.settings.updates', body: UpdatesPanel },
 	privacy: { title: 'desktop.settings.privacy', body: PrivacyPanel },
 	support: { title: 'desktop.settings.support', body: SupportPanel },
@@ -73,6 +77,8 @@ function Settings() {
 	const { section } = useParams({ from: '/app/settings/$section' });
 	const narrow = useMediaQuery('(max-width: 959px)') ?? false;
 	const notice = useQuery(updateQuery).data?.notice ?? false;
+	const plugins = useQuery(pluginsQuery).data?.available ?? false;
+	const sections = (Object.keys(SECTIONS) as Section[]).filter((key) => key !== 'plugins' || plugins);
 	if (!isSection(section)) {
 		return <NotFound />;
 	}
@@ -81,7 +87,7 @@ function Settings() {
 			<PageHeader title={t('desktop.nav.settings')} />
 			<Flex align={narrow ? 'stretch' : 'flex-start'} direction={narrow ? 'column' : 'row'} gap={narrow ? 'md' : 'lg'}>
 				<Flex direction={narrow ? 'row' : 'column'} gap={2} w={narrow ? undefined : 200} wrap="wrap">
-					{(Object.keys(SECTIONS) as Section[]).map((key) => (
+					{sections.map((key) => (
 						<NavLink
 							active={key === section}
 							classNames={classes}

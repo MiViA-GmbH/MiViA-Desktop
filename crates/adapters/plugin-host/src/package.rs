@@ -59,6 +59,13 @@ pub(crate) fn signed_manifest(
     Ok(Manifest::read(bytes)?)
 }
 
+pub(crate) fn packed_manifest(key: &str, package: &Path) -> Result<Manifest, PackageError> {
+    let mut archive = ZipArchive::new(File::open(package)?)?;
+    let bytes = read_small(&mut archive, MANIFEST)?;
+    let signature = read_small(&mut archive, SIGNATURE)?;
+    signed_manifest(key, &bytes, &String::from_utf8_lossy(&signature))
+}
+
 pub(crate) fn unpack(key: &str, package: &Path, into: &Path) -> Result<Manifest, PackageError> {
     let mut archive = ZipArchive::new(File::open(package)?)?;
     let bytes = read_small(&mut archive, MANIFEST)?;
@@ -92,7 +99,7 @@ fn read_small(archive: &mut ZipArchive<File>, name: &str) -> Result<Vec<u8>, Pac
     Ok(bytes)
 }
 
-pub(crate) fn hash(file: &mut File) -> io::Result<String> {
+pub(crate) fn hash(file: &mut impl Read) -> io::Result<String> {
     let mut hasher = Sha256::new();
     let mut buffer = vec![0_u8; 64 * 1024];
     loop {

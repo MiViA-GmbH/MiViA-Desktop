@@ -24,6 +24,7 @@ use parking_lot::{Mutex, RwLock};
 use tauri::async_runtime::JoinHandle;
 use tokio::sync::Notify;
 
+use super::plugins::Plugins;
 use super::setup::Session;
 use super::telemetry::Telemetry;
 
@@ -120,12 +121,13 @@ pub(crate) struct Cx {
     pub(crate) offers: Mutex<OfferGate>,
     pub(crate) report_draft: Mutex<Option<super::support::Draft>>,
     pub(crate) updates: OnceLock<Arc<Updates>>,
+    pub(crate) plugins: Arc<Plugins>,
     ready: RwLock<Option<Arc<Ready>>>,
     set: Notify,
 }
 
 impl Cx {
-    pub(crate) fn new(data_dir: PathBuf) -> Self {
+    pub(crate) fn new(data_dir: PathBuf, plugins: Arc<Plugins>) -> Self {
         Self {
             data_dir,
             setup: Session::default(),
@@ -133,6 +135,7 @@ impl Cx {
             offers: Mutex::new(OfferGate::default()),
             report_draft: Mutex::new(None),
             updates: OnceLock::new(),
+            plugins,
             ready: RwLock::new(None),
             set: Notify::new(),
         }

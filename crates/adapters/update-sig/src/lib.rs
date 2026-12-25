@@ -11,6 +11,10 @@ pub const KEY_B: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDc
 pub const KEY_A: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDlGOUU3NDdCMUI1RDNDOUQKUldTZFBGMGJlM1NlbitLY3lPcHkyZm10Wk1BVTJMQ3lVdVJWNTkrMHlYRXR0ZE1TVnZPaFpKbkMK";
 #[cfg(feature = "test-keys")]
 pub const KEY_B: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEU1QTUzMUYyRDc2RkQ3QUQKUldTdDEyL1g4akdsNWNHdlJSU2ZKMjhNRFNjL2lUaXlNVGFnY1ZYV2FjclZuM25uL1llRjVyWG0K";
+#[cfg(not(feature = "test-keys"))]
+pub const PLUGIN_KEY: &str = "";
+#[cfg(feature = "test-keys")]
+pub const PLUGIN_KEY: &str = KEY_A;
 pub const TEST_KEYS: bool = cfg!(feature = "test-keys");
 pub const SIGNER_ORGANIZATION: &str = "Unlimited Consulting Krzysztof Bzowski";
 pub const SIGNER_COMMON_NAME: &str = "Unlimited Consulting Krzysztof Bzowski";

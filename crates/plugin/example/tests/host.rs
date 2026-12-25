@@ -149,6 +149,12 @@ fn packed(dir: &Path, manifest: Manifest, exe: &str) -> PathBuf {
     let source = dir.join("source");
     std::fs::create_dir_all(&source).unwrap();
     std::fs::copy(exe, source.join(&manifest.exe)).unwrap();
+    let ui = Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
+    std::fs::create_dir_all(source.join("ui")).unwrap();
+    for page in std::fs::read_dir(ui).unwrap() {
+        let page = page.unwrap();
+        std::fs::copy(page.path(), source.join("ui").join(page.file_name())).unwrap();
+    }
     let package = dir.join(format!("{}.mivia-plugin", manifest.version));
     pack(manifest, &source, &package, |bytes, version| {
         TEST_UPDATE_KEY_A
@@ -245,6 +251,7 @@ async fn only_declared_capabilities_work() {
     manifest.capabilities = vec!["app.read".to_owned(), "folders.read".to_owned()];
     manifest.background.clear();
     manifest.commands.clear();
+    manifest.window = None;
     let plugin = started_with(&dir, manifest).await;
 
     assert!(plugin.call("overview", "null".to_owned()).await.is_ok());
@@ -486,6 +493,9 @@ async fn a_stopped_plugin_can_be_replaced_at_once() {
     let package = packed(dir.path(), manifest(), EXAMPLE);
     assert!(store.install(&package).is_err());
     store.open("example").unwrap();
+    let page = store.read_file("example", "ui/index.html").unwrap();
+    assert!(page.starts_with(b"<!doctype html>"));
+    assert!(store.read_file("example", "ui/other.html").is_err());
     plugin.stop().await;
     store.install(&package).unwrap();
     store.remove("example").unwrap();

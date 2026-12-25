@@ -21,7 +21,13 @@ export default defineConfig({
 		},
 		{
 			name: 'e2e',
-			testMatch: ['code-sign-in.spec.ts', 'scenarios.spec.ts', 'sign-in.spec.ts', 'switch-sign-in.spec.ts'],
+			testMatch: [
+				'code-sign-in.spec.ts',
+				'plugins.spec.ts',
+				'scenarios.spec.ts',
+				'sign-in.spec.ts',
+				'switch-sign-in.spec.ts',
+			],
 			timeout: 240_000,
 		},
 	],

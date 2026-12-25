@@ -5,7 +5,7 @@ use specta::Type;
 use tauri_specta::{Builder, Commands, ErrorHandlingMode, Event, collect_commands, collect_events};
 
 use crate::commands::{
-    actions, history, network, preview, privacy, queries, setup, support, update,
+    actions, history, network, plugins, preview, privacy, queries, setup, support, update,
 };
 
 #[derive(Clone, Debug, Serialize, Deserialize, Type, Event)]
@@ -14,12 +14,19 @@ pub(crate) struct StoreChangedEvent(pub(crate) StoreChanged);
 #[derive(Clone, Debug, Serialize, Deserialize, Type, Event)]
 pub(crate) struct LanguageChanged(pub(crate) LocaleView);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub(crate) enum Route {
     Overview,
     ProblemReport,
     Updates,
+    Folder { id: String },
+    Series { id: String },
+    Image { series_id: String, item_id: String },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Type, Event)]
@@ -134,6 +141,12 @@ macro_rules! app_commands {
             preview::get_preview_results,
             preview::close_preview,
             preview::note_preview,
+            plugins::list_plugins,
+            plugins::pick_plugin,
+            plugins::install_plugin,
+            plugins::remove_plugin,
+            plugins::open_plugin,
+            plugins::run_plugin_command,
         ]
     };
 }

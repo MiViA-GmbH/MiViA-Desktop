@@ -82,11 +82,21 @@ const COMMANDS: &[&str] = &[
     "install_update",
     "set_update_settings",
     "mark_update_seen",
+    "list_plugins",
+    "pick_plugin",
+    "install_plugin",
+    "remove_plugin",
+    "open_plugin",
+    "run_plugin_command",
 ];
+
+const PLUGIN_COMMAND: &str = "plugin_call";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
-    let manifest = tauri_build::AppManifest::new().commands(COMMANDS);
+    let commands = [COMMANDS, &[PLUGIN_COMMAND]].concat();
+    let commands: &'static [&'static str] = commands.leak();
+    let manifest = tauri_build::AppManifest::new().commands(commands);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))?;
     Ok(())
 }

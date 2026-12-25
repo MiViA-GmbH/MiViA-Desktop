@@ -55,6 +55,14 @@ pub(crate) fn no_suspend() -> bool {
     var("MIVIA_E2E_NO_SUSPEND").is_some()
 }
 
+pub(crate) fn plugin_package() -> Option<String> {
+    var("MIVIA_E2E_PLUGIN")
+}
+
+pub(crate) fn plugin_cdp_port() -> Option<u16> {
+    cdp_port().map(|port| port + 1)
+}
+
 pub(crate) fn cdp_port() -> Option<u16> {
     var("MIVIA_E2E_CDP_PORT")?.parse().ok()
 }
