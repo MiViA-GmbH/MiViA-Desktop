@@ -1,0 +1,22 @@
+# Plugins are signed separate processes that talk gRPC over named pipes
+
+From 2.1 a plugin is its own exe, started by the app on first use. App and plugin talk gRPC over two per-user named pipes: the plugin serves one, the app serves the other for calls back. The contract is a set of `.proto` files in the package `mivia.plugin.v1`; the public SDK in this repository holds them together with the Rust code a plugin needs. Plugins are written by MiViA only, live outside this repository and are closed source. This is the model of HashiCorp go-plugin, built with `tonic`.
+
+The app process holds the access key, the only database writer and unfinished work, so plugin and vendor code must not run inside it. A prototype measured 66 ms from process start to the first answer and 0.14 ms for a small call; when the plugin was killed, the app got an error within about 1 ms and kept running.
+
+## Considered Options
+
+- Dynamic library (`abi_stable`, `stabby` or a C interface): Rust has no stable ABI, and one crash in a plugin or vendor DLL ends the app.
+- WebAssembly components: good isolation, but no vendor DLLs and no GPU, which the first plugins may need.
+- MCP over stdio: made for tool calls by a model; our typed calls would all be extensions of it.
+- go-plugin wire compatibility: it knows only Unix sockets and TCP, and a TCP port on the PC is open to every local user.
+
+## Consequences
+
+- The pipes follow ADR 0021: random names, first instance only, access for the current user and SYSTEM, no remote clients. Each side also checks the process id of the other side.
+- The app starts the plugin, puts it into a job object that ends with the app, and only then sends the pipe names on stdin. The plugin starts no work before that, so nothing it starts can outlive the app.
+- Images and reports are passed as files in a folder the app names, never inside messages.
+- Within `v1` fields and calls are only added. Anything else is `v2`, served next to `v1`.
+- A plugin package carries a minisign signature made with a key of its own, and its exe the Authenticode signature of ADR 0052. Both are checked again before every start, because the user can write to the install folder.
+- A plugin runs with the rights of the Windows user. The separate process protects the app from crashes; only the signature protects the user from a hostile plugin. Plugins by other authors would need a new decision.
+- The SDK is licensed under Apache-2.0, unlike the rest of the repository.
