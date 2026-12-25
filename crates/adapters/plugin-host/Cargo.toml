@@ -1,0 +1,23 @@
+[package]
+name = "mivia-plugin-host"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true
+
+[target.'cfg(windows)'.dependencies]
+getrandom = "=0.4.3"
+mivia-os.workspace = true
+mivia-plugin-sdk.workspace = true
+mivia-ports.workspace = true
+serde_json = "=1.0.157"
+thiserror = "=2.0.21"
+tokio = { version = "=1.53.3", features = ["io-util", "macros", "net", "process", "rt", "time"] }
+tonic = { version = "=0.14.11", default-features = false, features = ["channel", "codegen", "router", "server"] }
+tracing = { version = "=0.1.44", default-features = false, features = ["std"] }

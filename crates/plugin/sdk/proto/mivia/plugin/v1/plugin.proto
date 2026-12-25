@@ -1,0 +1,42 @@
+syntax = "proto3";
+
+package mivia.plugin.v1;
+
+service Plugin {
+  rpc Call(CallRequest) returns (CallResponse);
+}
+
+service App {
+  rpc ListFolders(ListFoldersRequest) returns (ListFoldersResponse);
+  rpc SaveImage(SaveImageRequest) returns (SaveImageResponse);
+}
+
+message CallRequest {
+  string method = 1;
+  string payload_json = 2;
+}
+
+message CallResponse {
+  string payload_json = 1;
+}
+
+message ListFoldersRequest {}
+
+message ListFoldersResponse {
+  repeated Folder folders = 1;
+}
+
+message Folder {
+  string id = 1;
+  string name = 2;
+}
+
+message SaveImageRequest {
+  string folder_id = 1;
+  string staged_name = 2;
+  string file_name = 3;
+}
+
+message SaveImageResponse {
+  string file_name = 1;
+}

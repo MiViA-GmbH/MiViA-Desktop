@@ -6,4 +6,6 @@ The installers published under this repository's releases may be used under the 
 
 MiViA, the MiViA logo and the brand artwork are trademarks of MiViA GmbH.
 
+The plugin SDK and its example in crates/plugin are licensed under the Apache License 2.0, see crates/plugin/LICENSE.
+
 Third-party components keep their own licences.

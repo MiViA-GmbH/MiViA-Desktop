@@ -11,6 +11,9 @@ members = [
     "crates/adapters/diagnostics",
     "crates/adapters/update-sig",
     "crates/adapters/preview",
+    "crates/adapters/plugin-host",
+    "crates/plugin/sdk",
+    "crates/plugin/example",
     "crates/testing/testkit",
     "crates/testing/it",
     "crates/testing/stub",
@@ -35,6 +38,8 @@ mivia-os = { path = "crates/adapters/os" }
 mivia-diagnostics = { path = "crates/adapters/diagnostics" }
 mivia-update-sig = { path = "crates/adapters/update-sig" }
 mivia-preview = { path = "crates/adapters/preview" }
+mivia-plugin-host = { path = "crates/adapters/plugin-host" }
+mivia-plugin-sdk = { path = "crates/plugin/sdk" }
 mivia-testkit = { path = "crates/testing/testkit" }
 mivia-stub = { path = "crates/testing/stub" }
 

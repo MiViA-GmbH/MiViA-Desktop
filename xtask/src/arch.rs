@@ -120,6 +120,19 @@ pub(crate) const RULES: &[Rule] = &[
         must_not_reach: &["tauri", "reqwest", "rusqlite", "tokio"],
         no_direct: &[],
     },
+    rule("mivia-plugin-sdk", &[], &["tauri", "reqwest", "rusqlite"]),
+    Rule {
+        krate: "mivia-plugin-example",
+        may_use: &["mivia-plugin-sdk"],
+        dev_may_use: &["mivia-plugin-host", "mivia-os", "mivia-ports"],
+        must_not_reach: &["tauri", "reqwest", "rusqlite"],
+        no_direct: &[],
+    },
+    rule(
+        "mivia-plugin-host",
+        &["mivia-ports", "mivia-os", "mivia-plugin-sdk"],
+        &["tauri", "reqwest", "rusqlite"],
+    ),
     rule("mivia-testkit", CORE, &["tauri", "wry", "rusqlite"]),
     Rule {
         krate: "mivia-it",

@@ -1,0 +1,33 @@
+[package]
+name = "mivia-plugin-sdk"
+description = "Build plugins for MiViA Desktop"
+license = "Apache-2.0"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true
+
+[target.'cfg(windows)'.dependencies]
+hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio"] }
+prost = "=0.14.6"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+thiserror = "=2.0.21"
+tokio = { version = "=1.53.3", features = ["net", "sync"] }
+tokio-stream = { version = "=0.1.18", default-features = false }
+tonic = { version = "=0.14.11", default-features = false, features = ["channel", "codegen", "router", "server"] }
+tonic-prost = "=0.14.11"
+tower = { version = "=0.5.3", default-features = false, features = ["util"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+tokio = { version = "=1.53.3", features = ["io-util", "macros", "rt", "time"] }
+
+[build-dependencies]
+protox = "=0.9.1"
+tonic-prost-build = { version = "=0.14.11", default-features = false }
