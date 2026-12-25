@@ -41,7 +41,7 @@ pnpm tauri dev
 pnpm check
 ```
 
-The Rust core lives in `crates/`, the Tauri shell in `src-tauri/` and the React UI in `ui/`. Architecture decisions are in [docs/adr](docs/adr).
+The Rust core lives in `crates/`, the Tauri shell in `src-tauri/` and the React UI in `ui/`. Architecture decisions are in [docs/adr](docs/adr). Plugins are described in [docs/plugins.md](docs/plugins.md).
 
 ## Support
 

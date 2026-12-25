@@ -348,6 +348,10 @@ _Avoid_: extension, add-on, module
 **Plugin package**:
 The signed file a plugin is installed from.
 
+**Capability**:
+One kind of access a plugin declares in its package and the app checks on every call, such as saving images or reading finished series.
+_Avoid_: permission, scope (of an access key)
+
 **Plugin window**:
 The window in which a plugin shows its own UI; it can reach only that plugin.
 
