@@ -5,7 +5,6 @@ pub mod fs;
 pub mod id_gen;
 pub mod ipc;
 pub mod network;
-pub mod plugin;
 pub mod policy;
 pub mod preview;
 pub mod queries;

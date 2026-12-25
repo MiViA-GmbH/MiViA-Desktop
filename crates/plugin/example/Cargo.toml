@@ -17,9 +17,7 @@ serde_json = "=1.0.157"
 tokio = { version = "=1.53.3", features = ["macros", "rt"] }
 
 [target.'cfg(windows)'.dev-dependencies]
-async-trait = "=0.1.92"
 mivia-os.workspace = true
 mivia-plugin-host.workspace = true
-mivia-ports.workspace = true
 tempfile = "=3.27.0"
 tokio = { version = "=1.53.3", features = ["macros", "rt-multi-thread", "time"] }

@@ -11,7 +11,10 @@ use crate::app::App;
 use crate::link;
 use crate::start::{PROTOCOL, Start};
 use crate::v1::plugin_server::{Plugin as PluginService, PluginServer};
-use crate::v1::{CallRequest, CallResponse};
+use crate::v1::{
+    CallRequest, CallResponse, Event, HandleEventResponse, RunCommandRequest, RunCommandResponse,
+    Target,
+};
 
 #[cfg(test)]
 mod tests;
@@ -54,6 +57,18 @@ pub trait Plugin: Send + Sync + 'static {
         method: &str,
         payload: Value,
     ) -> impl Future<Output = Result<Value, CallError>> + Send;
+
+    fn event(&self, _event: Event) -> impl Future<Output = Result<(), CallError>> + Send {
+        std::future::ready(Ok(()))
+    }
+
+    fn command(
+        &self,
+        _command: &str,
+        _target: Target,
+    ) -> impl Future<Output = Result<(), CallError>> + Send {
+        std::future::ready(Err(CallError::UnknownMethod))
+    }
 }
 
 pub async fn run<P: Plugin>(build: impl FnOnce(Session) -> P) -> Result<(), RunError> {
@@ -101,6 +116,24 @@ impl<P: Plugin> PluginService for Service<P> {
         Ok(Response::new(CallResponse {
             payload_json: answer.to_string(),
         }))
+    }
+
+    async fn handle_event(
+        &self,
+        request: Request<Event>,
+    ) -> Result<Response<HandleEventResponse>, Status> {
+        self.0.event(request.into_inner()).await?;
+        Ok(Response::new(HandleEventResponse {}))
+    }
+
+    async fn run_command(
+        &self,
+        request: Request<RunCommandRequest>,
+    ) -> Result<Response<RunCommandResponse>, Status> {
+        let request = request.into_inner();
+        let target = request.target.unwrap_or_default();
+        self.0.command(&request.command, target).await?;
+        Ok(Response::new(RunCommandResponse {}))
     }
 }
 

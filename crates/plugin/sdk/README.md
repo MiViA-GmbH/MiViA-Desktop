@@ -32,7 +32,17 @@ async fn main() -> Result<(), RunError> {
 }
 ```
 
-`crates/plugin/example` is a complete plugin that takes a test image and saves it to a watched folder.
+`crates/plugin/example` is a complete plugin. It reads app data, saves a test image to a watched folder and exports the results of a finished series to a CSV file, by itself or from a menu command.
+
+## What a plugin can do
+
+| Part of the `Plugin` trait | When the app calls it |
+|---|---|
+| `call` | The window of the plugin asks for something |
+| `event` | Something changed in the app; `Ok` confirms it, an error makes the app send it again |
+| `command` | The user picked a menu entry of the plugin |
+
+Calls to the app are methods of `session.app`, one for each `rpc` of the `App` service. Each needs a capability, see `src/capability.rs`. Without it the call fails with `AppError::NotAllowed`.
 
 ## What a plugin gets
 
@@ -40,9 +50,9 @@ async fn main() -> Result<(), RunError> {
 
 | Field | Meaning |
 |---|---|
-| `app` | Calls to the app: `folders()` lists the watched folders, `save_image()` puts an image into one |
+| `app` | Calls to the app |
 | `data_dir` | Where the plugin keeps its own files |
-| `staging_dir` | Where it writes an image before `save_image()` |
+| `staging_dir` | Where files are exchanged: images for `save_image`, copies from `copy_report` and `get_results` |
 | `language` | Language of the app, `en` or `de` |
 
 ## Rules

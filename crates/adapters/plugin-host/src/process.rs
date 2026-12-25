@@ -6,18 +6,17 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use mivia_os::{ProcessJob, create_async_pipe, current_user_sid, pipe_client};
-use mivia_plugin_sdk::v1::CallRequest;
-use mivia_plugin_sdk::v1::app_server::AppServer;
+use mivia_plugin_sdk::v1::app_server::{App, AppServer};
 use mivia_plugin_sdk::v1::plugin_client::PluginClient;
-use mivia_plugin_sdk::{PROTOCOL, Start, link};
-use mivia_ports::plugin::{PluginApp, PluginError};
+use mivia_plugin_sdk::v1::{CallRequest, Event, RunCommandRequest, Target};
+use mivia_plugin_sdk::{Capability, PROTOCOL, Start, link};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::windows::named_pipe::NamedPipeServer;
 use tokio::process::{Child, ChildStderr, Command};
 use tonic::transport::{Channel, Server};
 use tonic::{Code, Status};
 
-use crate::app::AppService;
+use crate::guard::Guard;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const START_TIMEOUT: Duration = Duration::from_secs(15);
@@ -31,6 +30,16 @@ pub struct Launch {
     pub data_dir: PathBuf,
     pub staging_dir: PathBuf,
     pub language: String,
+    pub capabilities: Vec<Capability>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PluginError {
+    Gone,
+    NotDeclared,
+    UnknownMethod,
+    InvalidPayload(String),
+    Failed(String),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -49,6 +58,7 @@ pub enum StartError {
 
 pub struct Running {
     client: PluginClient<Channel>,
+    capabilities: Vec<Capability>,
     child: Child,
     _job: ProcessJob,
 }
@@ -58,8 +68,9 @@ struct Pipes {
     app: NamedPipeServer,
 }
 
-pub async fn start(launch: &Launch, app: Arc<dyn PluginApp>) -> Result<Running, StartError> {
+pub async fn start<A: App>(launch: &Launch, app: Arc<A>) -> Result<Running, StartError> {
     let (pipes, line) = prepare(launch)?;
+    let guard = Guard::new(AppServer::from_arc(app), launch.capabilities.clone());
     let mut child = spawn(launch)?;
     let pid = child.id().ok_or(StartError::Ended)?;
     let job = ProcessJob::new()?;
@@ -71,13 +82,14 @@ pub async fn start(launch: &Launch, app: Arc<dyn PluginApp>) -> Result<Running, 
     stdin.write_all(&line).await?;
     drop(stdin);
     let client = tokio::select! {
-        linked = tokio::time::timeout(START_TIMEOUT, join(pipes, pid, app)) => {
+        linked = tokio::time::timeout(START_TIMEOUT, join(pipes, pid, guard)) => {
             linked.map_err(|_| StartError::Timeout)??
         }
         _ = child.wait() => return Err(StartError::Ended),
     };
     Ok(Running {
         client,
+        capabilities: launch.capabilities.clone(),
         child,
         _job: job,
     })
@@ -121,13 +133,13 @@ fn spawn(launch: &Launch) -> io::Result<Child> {
         .spawn()
 }
 
-async fn join(
+async fn join<A: App>(
     pipes: Pipes,
     pid: u32,
-    app: Arc<dyn PluginApp>,
+    app: Guard<AppServer<A>>,
 ) -> Result<PluginClient<Channel>, StartError> {
     accept(&pipes.app, pid).await?;
-    let router = Server::builder().add_service(AppServer::new(AppService(app)));
+    let router = Server::builder().add_service(app);
     link::serve(router, pipes.app).await?;
     accept(&pipes.plugin, pid).await?;
     Ok(PluginClient::new(link::connect(pipes.plugin).await?))
@@ -172,11 +184,35 @@ impl Running {
         Ok(answer.into_inner().payload_json)
     }
 
+    pub async fn send_event(&self, event: Event) -> Result<(), PluginError> {
+        self.require(Capability::for_event(event.kind()))?;
+        let answer = self.client.clone().handle_event(event).await;
+        answer.map(drop).map_err(|status| failure(&status))
+    }
+
+    pub async fn run_command(&self, command: &str, target: Target) -> Result<(), PluginError> {
+        self.require(Some(Capability::UiCommand))?;
+        let request = RunCommandRequest {
+            command: command.to_owned(),
+            target: Some(target),
+        };
+        let answer = self.client.clone().run_command(request).await;
+        answer.map(drop).map_err(|status| failure(&status))
+    }
+
+    fn require(&self, needed: Option<Capability>) -> Result<(), PluginError> {
+        match needed {
+            Some(needed) if self.capabilities.contains(&needed) => Ok(()),
+            _ => Err(PluginError::NotDeclared),
+        }
+    }
+
     pub async fn stop(self) {
         let Self {
             client,
             mut child,
             _job,
+            ..
         } = self;
         drop(client);
         if tokio::time::timeout(STOP_TIMEOUT, child.wait())

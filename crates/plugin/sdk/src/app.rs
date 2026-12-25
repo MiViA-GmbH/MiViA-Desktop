@@ -1,29 +1,29 @@
 use tonic::transport::Channel;
 use tonic::{Code, Status};
 
+use crate::v1;
 use crate::v1::app_client::AppClient;
-use crate::v1::{ListFoldersRequest, SaveImageRequest};
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Folder {
-    pub id: String,
-    pub name: String,
-}
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum AppError {
     #[error("the app is gone")]
     Gone,
     #[error("{0}")]
+    NotAllowed(String),
+    #[error("{0}")]
     Refused(String),
 }
 
 impl From<Status> for AppError {
     fn from(status: Status) -> Self {
+        let message = status.message().to_owned();
         if status.code() == Code::Unavailable {
-            return Self::Gone;
+            Self::Gone
+        } else if status.code() == Code::PermissionDenied {
+            Self::NotAllowed(message)
+        } else {
+            Self::Refused(message)
         }
-        Self::Refused(status.message().to_owned())
     }
 }
 
@@ -32,40 +32,39 @@ pub struct App {
     client: AppClient<Channel>,
 }
 
+macro_rules! calls {
+    ($($name:ident($request:ident) -> $response:ident),+ $(,)?) => {
+        impl App {
+            $(pub async fn $name(&self, request: v1::$request) -> Result<v1::$response, AppError> {
+                Ok(self.client.clone().$name(request).await?.into_inner())
+            })+
+        }
+    };
+}
+
+calls! {
+    get_app(GetAppRequest) -> GetAppResponse,
+    get_account(GetAccountRequest) -> GetAccountResponse,
+    list_folders(ListFoldersRequest) -> ListFoldersResponse,
+    list_models(ListModelsRequest) -> ListModelsResponse,
+    list_series(ListSeriesRequest) -> ListSeriesResponse,
+    get_series(GetSeriesRequest) -> GetSeriesResponse,
+    get_results(GetResultsRequest) -> GetResultsResponse,
+    copy_report(CopyReportRequest) -> CopyReportResponse,
+    save_image(SaveImageRequest) -> SaveImageResponse,
+    analyze_images(AnalyzeImagesRequest) -> AnalyzeImagesResponse,
+    finish_series(FinishSeriesRequest) -> FinishSeriesResponse,
+    create_report(CreateReportRequest) -> CreateReportResponse,
+    pause_folder(PauseFolderRequest) -> PauseFolderResponse,
+    resume_folder(ResumeFolderRequest) -> ResumeFolderResponse,
+    notify(NotifyRequest) -> NotifyResponse,
+    open(Target) -> OpenResponse,
+}
+
 impl App {
     pub(crate) fn new(channel: Channel) -> Self {
         Self {
             client: AppClient::new(channel),
         }
-    }
-
-    pub async fn folders(&self) -> Result<Vec<Folder>, AppError> {
-        let answer = self
-            .client
-            .clone()
-            .list_folders(ListFoldersRequest {})
-            .await?;
-        let folders = answer.into_inner().folders.into_iter();
-        Ok(folders
-            .map(|folder| Folder {
-                id: folder.id,
-                name: folder.name,
-            })
-            .collect())
-    }
-
-    pub async fn save_image(
-        &self,
-        folder_id: &str,
-        staged_name: &str,
-        file_name: &str,
-    ) -> Result<String, AppError> {
-        let request = SaveImageRequest {
-            folder_id: folder_id.to_owned(),
-            staged_name: staged_name.to_owned(),
-            file_name: file_name.to_owned(),
-        };
-        let answer = self.client.clone().save_image(request).await?;
-        Ok(answer.into_inner().file_name)
     }
 }

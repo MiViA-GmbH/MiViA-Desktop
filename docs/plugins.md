@@ -21,7 +21,7 @@ The first three reuse what the app already has, so they are broad from the start
 
 | Capability | Data |
 |---|---|
-| `app.read` | App version, language, theme, connection state and why work waits (offline, license, access key) |
+| `app.read` | App version, language, connection state and why work waits (offline, license, access key) |
 | `account.read` | Account name, server address, license state and remaining images |
 | `folders.read` | Watched folders: name, paused or missing, model set, open series |
 | `models.read` | Models and customizations the account can use |
@@ -31,9 +31,9 @@ The first three reuse what the app already has, so they are broad from the start
 
 ### Events
 
-`folder.changed`, `series.opened`, `image.added`, `image.finished`, `series.finished`, `report.saved`, `attention.needed`, `connection.changed`, `models.changed`, `settings.changed`.
+Folder changed, series opened, image added, image finished, series finished, report saved, attention needed, connection changed, models changed, settings changed.
 
-An event needs the capability that covers its data, for example `series.finished` needs `series.read`. The plugin also declares which events may start it in the background; the others reach it only while it runs.
+An event needs the capability that covers its data, for example a finished series needs `series.read`. The plugin also declares which events may start it in the background; the others reach it only while it runs.
 
 ### Actions
 
@@ -41,7 +41,7 @@ An event needs the capability that covers its data, for example `series.finished
 |---|---|
 | `images.save` | Save an image to a watched folder |
 | `images.analyze` | Analyze single images with chosen models |
-| `series.control` | Finish a series, analyze again |
+| `series.control` | Finish a series |
 | `reports.create` | Create a report from chosen series |
 | `folders.control` | Pause and resume a watched folder |
 | `app.notify` | Show a Windows notification |
@@ -74,16 +74,15 @@ The app owns all data. A plugin never opens the database; it asks for what it ne
 
 ### Events are wake-ups
 
-An event says what changed, not the new data. The plugin then reads everything after the last change it confirmed. Nothing is lost when the PC was off, the plugin failed or a target system did not answer. The same change can arrive twice, so an export has to accept repeats.
+An event says what changed, not the new data; the plugin reads what it needs. The app repeats an event until the plugin confirms it, so nothing is lost when the PC was off, the plugin failed or a target system did not answer. The same event can arrive twice, so an export has to accept repeats.
 
 ## State of the work
 
 | Part | State |
 |---|---|
-| SDK, starting and stopping plugins, example plugin | done, not yet used by the app |
-| `folders.read` (id and name) and `images.save` | in the SDK, the app side is missing |
-| Signed package, capabilities, installing and removing | planned for 2.1 |
-| Read, events, actions, plugin window and menu entries | planned for 2.1 |
+| SDK with read, events, actions, menu commands and capabilities; starting and stopping plugins; example plugin | done, not yet connected to the app |
+| Signed package, installing and removing | planned for 2.1 |
+| App side of read, events, actions, plugin window and menu entries | planned for 2.1 |
 | Steps | later, one by one |
 
 ## Writing a plugin

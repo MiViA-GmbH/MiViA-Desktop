@@ -4,7 +4,7 @@ The SDK should let a plugin connect wherever it makes sense, so it offers four g
 
 A plugin lists the capabilities it needs in its signed manifest, for example `images.save` or `series.read`. The app shows them before installing and checks them on every call. Data that plugins share with the app (folders, series, images, results, reports) has its own small model in the plugin contract. The app is its only owner and hands out copies; a plugin never opens the database.
 
-Events are wake-ups, as in ADR 0004 and ADR 0006: the plugin then reads everything after the last change it confirmed, and the app keeps that position per plugin. A lost signal, a crash or a PC that was off therefore loses nothing.
+Events are wake-ups, as in ADR 0004 and ADR 0006: they carry ids, not data, and the app repeats an event until the plugin confirms it. A lost signal, a crash or a PC that was off therefore loses nothing.
 
 Analysis results are not stored on the PC today; the preview reads them from the server. Exports and later local reports need them, so the app stores the results of finished computations while a plugin with `results.read` is installed.
 
@@ -19,6 +19,7 @@ Analysis results are not stored on the PC today; the preview reads them from the
 
 ## Consequences
 
+- Every call to the app is listed with its capability in one table; a call that is not listed is refused, and a test compares the table with the contract.
 - The contract is wide, so it is a public promise: a new internal feature is exposed on purpose, never by default. The access key, the database, the order of work, updates and deleting stay closed.
 - Work with images continues when a plugin with a step fails; the app shows the step as waiting, as it does when the server is not reachable.
 - Capabilities limit what the app does for a plugin. They are no sandbox: the process still runs with the rights of the Windows user (ADR 0054).

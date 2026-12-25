@@ -2843,11 +2843,9 @@ dependencies = [
 name = "mivia-plugin-example"
 version = "0.0.0"
 dependencies = [
- "async-trait",
  "mivia-os",
  "mivia-plugin-host",
  "mivia-plugin-sdk",
- "mivia-ports",
  "png 0.18.1",
  "serde_json",
  "tempfile",
@@ -2861,7 +2859,6 @@ dependencies = [
  "getrandom 0.4.3",
  "mivia-os",
  "mivia-plugin-sdk",
- "mivia-ports",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
