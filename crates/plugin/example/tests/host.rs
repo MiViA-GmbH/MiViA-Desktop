@@ -6,7 +6,8 @@ use std::time::{Duration, Instant};
 
 use mivia_os::{ProcessJob, process_table};
 use mivia_plugin_host::{
-    AppApi, Launch, PluginError, Request, Response, Running, StartError, Status, async_trait, start,
+    AppApi, Manifest, PackageError, Place, PluginError, PluginStore, Request, Response, Running,
+    StartError, Status, Trust, async_trait, pack, start,
 };
 use mivia_plugin_sdk::Capability;
 use mivia_plugin_sdk::v1::target::Target as On;
@@ -15,9 +16,11 @@ use mivia_plugin_sdk::v1::{
     GetSeriesRequest, GetSeriesResponse, Image, ListFoldersRequest, ListFoldersResponse,
     NotifyRequest, NotifyResponse, SaveImageRequest, SaveImageResponse, Target, Value, value,
 };
+use mivia_testkit::update::{TEST_UPDATE_KEY_A, TEST_UPDATE_KEY_B, trusted_comment};
 use tempfile::TempDir;
 
 const EXAMPLE: &str = env!("CARGO_BIN_EXE_mivia-plugin-example");
+const MANIFEST: &str = include_str!("../plugin.json");
 const FOLDER: &str = r#"{"folderId":"7"}"#;
 
 struct FakeApp {
@@ -117,32 +120,64 @@ fn on_series(id: &str) -> Target {
     }
 }
 
-fn launch(dir: &Path, exe: &str) -> Launch {
-    Launch {
-        id: "example".to_owned(),
-        exe: PathBuf::from(exe),
+fn place(dir: &Path) -> Place {
+    Place {
         data_dir: dir.join("data"),
         staging_dir: dir.join("staging"),
         language: "en".to_owned(),
-        capabilities: Capability::ALL.to_vec(),
     }
 }
 
-async fn started(dir: &TempDir) -> Running {
-    started_with(dir, Capability::ALL).await
+fn store(dir: &Path) -> PluginStore {
+    let trust = Trust {
+        key: TEST_UPDATE_KEY_A.public().unwrap(),
+        authenticode: false,
+    };
+    PluginStore::new(dir.join("plugins"), trust)
 }
 
-async fn started_with(dir: &TempDir, capabilities: &[Capability]) -> Running {
-    let mut launch = launch(dir.path(), EXAMPLE);
-    launch.capabilities = capabilities.to_vec();
-    std::fs::create_dir_all(&launch.staging_dir).unwrap();
+fn manifest() -> Manifest {
+    let mut manifest: Manifest = serde_json::from_str(MANIFEST).unwrap();
+    manifest.capabilities = Capability::ALL
+        .iter()
+        .map(|capability| capability.as_str().to_owned())
+        .collect();
+    manifest
+}
+
+fn packed(dir: &Path, manifest: Manifest, exe: &str) -> PathBuf {
+    let source = dir.join("source");
+    std::fs::create_dir_all(&source).unwrap();
+    std::fs::copy(exe, source.join(&manifest.exe)).unwrap();
+    let package = dir.join(format!("{}.mivia-plugin", manifest.version));
+    pack(manifest, &source, &package, |bytes, version| {
+        TEST_UPDATE_KEY_A
+            .sign(bytes, &trusted_comment(Some(version)))
+            .ok_or_else(|| std::io::Error::other("signing failed"))
+    })
+    .unwrap();
+    package
+}
+
+async fn started(dir: &TempDir) -> Running {
+    started_with(dir, manifest()).await
+}
+
+async fn started_with(dir: &TempDir, manifest: Manifest) -> Running {
+    let place = place(dir.path());
+    std::fs::create_dir_all(&place.staging_dir).unwrap();
     let folder = dir.path().join("folder");
     std::fs::create_dir_all(&folder).unwrap();
     let app = FakeApp {
-        staging: launch.staging_dir.clone(),
+        staging: place.staging_dir.clone(),
         folder,
     };
-    start(&launch, Arc::new(app)).await.unwrap()
+    let store = store(dir.path());
+    store
+        .install(&packed(dir.path(), manifest, EXAMPLE))
+        .unwrap();
+    let plugin = store.open("example").unwrap();
+    start(plugin, &place, Arc::new(app)).await.unwrap()
 }
 
 fn alive(pid: u32) -> bool {
@@ -206,7 +241,11 @@ async fn a_finished_series_and_a_menu_command_export_the_results() {
 #[tokio::test]
 async fn only_declared_capabilities_work() {
     let dir = TempDir::new().unwrap();
-    let plugin = started_with(&dir, &[Capability::AppRead, Capability::FoldersRead]).await;
+    let mut manifest = manifest();
+    manifest.capabilities = vec!["app.read".to_owned(), "folders.read".to_owned()];
+    manifest.background.clear();
+    manifest.commands.clear();
+    let plugin = started_with(&dir, manifest).await;
 
     assert!(plugin.call("overview", "null".to_owned()).await.is_ok());
     assert_eq!(
@@ -290,9 +329,12 @@ async fn a_program_that_is_no_plugin_fails_to_start() {
         staging: dir.path().to_owned(),
         folder: dir.path().to_owned(),
     });
-    let whoami = launch(dir.path(), r"C:\Windows\System32\whoami.exe");
+    let store = store(dir.path());
+    let whoami = packed(dir.path(), manifest(), r"C:\Windows\System32\whoami.exe");
+    store.install(&whoami).unwrap();
+    let plugin = store.open("example").unwrap();
     assert!(matches!(
-        start(&whoami, app).await,
+        start(plugin, &place(dir.path()), app).await,
         Err(StartError::Ended | StartError::Io(_))
     ));
 }
@@ -304,4 +346,103 @@ fn the_plugin_refuses_to_run_on_its_own() {
         .output()
         .unwrap();
     assert!(!output.status.success());
+}
+
+#[test]
+fn a_plugin_is_installed_listed_and_removed() {
+    let dir = TempDir::new().unwrap();
+    let store = store(dir.path());
+    assert!(store.list().unwrap().is_empty());
+    assert_eq!(
+        serde_json::from_str::<Manifest>(MANIFEST).unwrap().id,
+        "example"
+    );
+
+    let mut first = manifest();
+    first.version = "1.0.0".to_owned();
+    let mut second = manifest();
+    second.version = "1.1.0".to_owned();
+    let old = packed(dir.path(), first, EXAMPLE);
+    let new = packed(dir.path(), second, EXAMPLE);
+    store.install(&old).unwrap();
+    store.install(&new).unwrap();
+    assert!(matches!(
+        store.install(&old),
+        Err(PackageError::OlderVersion(version)) if version == "1.1.0"
+    ));
+    let listed = store.list().unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].state.as_ref().unwrap().version, "1.1.0");
+
+    store.remove("example").unwrap();
+    assert!(store.list().unwrap().is_empty());
+    assert!(matches!(
+        store.open("example"),
+        Err(PackageError::NotInstalled)
+    ));
+    assert!(matches!(
+        store.remove("..\\source"),
+        Err(PackageError::NotInstalled)
+    ));
+}
+
+#[test]
+fn a_changed_or_added_file_stops_the_start() {
+    let dir = TempDir::new().unwrap();
+    let store = store(dir.path());
+    store
+        .install(&packed(dir.path(), manifest(), EXAMPLE))
+        .unwrap();
+    let place = dir.path().join("plugins").join("example");
+
+    std::fs::write(place.join("version.dll"), "planted").unwrap();
+    assert!(
+        matches!(store.open("example"), Err(PackageError::File(name)) if name == "version.dll")
+    );
+    std::fs::remove_file(place.join("version.dll")).unwrap();
+
+    let plugin = store.open("example").unwrap();
+    let exe = place.join("mivia-plugin-example.exe");
+    assert!(std::fs::write(&exe, "changed").is_err());
+    assert!(std::fs::rename(&exe, place.join("other.exe")).is_err());
+    drop(plugin);
+
+    std::fs::write(&exe, "changed").unwrap();
+    assert!(matches!(store.open("example"), Err(PackageError::File(_))));
+    let text = std::fs::read_to_string(place.join("plugin.json")).unwrap();
+    std::fs::write(place.join("plugin.json"), text.replace("Example", "Other")).unwrap();
+    assert!(matches!(
+        store.open("example"),
+        Err(PackageError::Signature)
+    ));
+}
+
+#[test]
+fn a_foreign_key_or_a_broken_file_is_not_installed() {
+    let dir = TempDir::new().unwrap();
+    let package = packed(dir.path(), manifest(), EXAMPLE);
+    let trust = Trust {
+        key: TEST_UPDATE_KEY_B.public().unwrap(),
+        authenticode: false,
+    };
+    let foreign = PluginStore::new(dir.path().join("plugins"), trust);
+    assert!(matches!(
+        foreign.install(&package),
+        Err(PackageError::Signature)
+    ));
+    let unsigned = Trust {
+        key: TEST_UPDATE_KEY_A.public().unwrap(),
+        authenticode: true,
+    };
+    let strict = PluginStore::new(dir.path().join("plugins"), unsigned);
+    assert!(matches!(
+        strict.install(&package),
+        Err(PackageError::Signature)
+    ));
+    std::fs::write(&package, "no zip").unwrap();
+    assert!(matches!(
+        store(dir.path()).install(&package),
+        Err(PackageError::NoPackage)
+    ));
+    assert!(store(dir.path()).list().unwrap().is_empty());
 }

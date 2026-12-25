@@ -1,0 +1,25 @@
+{
+	"id": "example",
+	"name": "Example plugin",
+	"version": "1.0.0",
+	"protocol": 1,
+	"exe": "mivia-plugin-example.exe",
+	"capabilities": [
+		"app.read",
+		"folders.read",
+		"series.read",
+		"results.read",
+		"images.save",
+		"app.notify",
+		"ui.command"
+	],
+	"background": ["series.finished"],
+	"commands": [
+		{
+			"id": "export",
+			"target": "series",
+			"title": { "en": "Export results", "de": "Ergebnisse exportieren" }
+		}
+	],
+	"files": { "mivia-plugin-example.exe": "" }
+}

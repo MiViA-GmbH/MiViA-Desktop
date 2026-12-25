@@ -81,7 +81,7 @@ An event says what changed, not the new data; the plugin reads what it needs. Th
 | Part | State |
 |---|---|
 | SDK with read, events, actions, menu commands and capabilities; starting and stopping plugins; example plugin | done, not yet connected to the app |
-| Signed package, installing and removing | planned for 2.1 |
+| Signed package, installing, removing and checking before every start | done, not yet connected to the app |
 | App side of read, events, actions, plugin window and menu entries | planned for 2.1 |
 | Steps | later, one by one |
 

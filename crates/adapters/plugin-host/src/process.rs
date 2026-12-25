@@ -1,6 +1,6 @@
 use std::io;
 use std::os::windows::io::AsHandle;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
@@ -17,6 +17,7 @@ use tonic::transport::{Channel, Server};
 use tonic::{Code, Status};
 
 use crate::guard::Guard;
+use crate::store::Verified;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const START_TIMEOUT: Duration = Duration::from_secs(15);
@@ -24,13 +25,10 @@ const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 const LOGGED_CHARS: usize = 2000;
 
 #[derive(Clone, Debug)]
-pub struct Launch {
-    pub id: String,
-    pub exe: PathBuf,
+pub struct Place {
     pub data_dir: PathBuf,
     pub staging_dir: PathBuf,
     pub language: String,
-    pub capabilities: Vec<Capability>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,6 +59,7 @@ pub struct Running {
     capabilities: Vec<Capability>,
     child: Child,
     _job: ProcessJob,
+    _plugin: Verified,
 }
 
 struct Pipes {
@@ -68,15 +67,20 @@ struct Pipes {
     app: NamedPipeServer,
 }
 
-pub async fn start<A: App>(launch: &Launch, app: Arc<A>) -> Result<Running, StartError> {
-    let (pipes, line) = prepare(launch)?;
-    let guard = Guard::new(AppServer::from_arc(app), launch.capabilities.clone());
-    let mut child = spawn(launch)?;
+pub async fn start<A: App>(
+    plugin: Verified,
+    place: &Place,
+    app: Arc<A>,
+) -> Result<Running, StartError> {
+    let capabilities = plugin.manifest.capabilities();
+    let (pipes, line) = prepare(place)?;
+    let guard = Guard::new(AppServer::from_arc(app), capabilities.clone());
+    let mut child = spawn(&plugin.dir.join(&plugin.manifest.exe))?;
     let pid = child.id().ok_or(StartError::Ended)?;
     let job = ProcessJob::new()?;
     job.assign(pid)?;
     if let Some(stderr) = child.stderr.take() {
-        tokio::spawn(log_output(launch.id.clone(), stderr));
+        tokio::spawn(log_output(plugin.manifest.id.clone(), stderr));
     }
     let mut stdin = child.stdin.take().ok_or(StartError::Ended)?;
     stdin.write_all(&line).await?;
@@ -89,13 +93,14 @@ pub async fn start<A: App>(launch: &Launch, app: Arc<A>) -> Result<Running, Star
     };
     Ok(Running {
         client,
-        capabilities: launch.capabilities.clone(),
+        capabilities,
         child,
         _job: job,
+        _plugin: plugin,
     })
 }
 
-fn prepare(launch: &Launch) -> Result<(Pipes, Vec<u8>), StartError> {
+fn prepare(place: &Place) -> Result<(Pipes, Vec<u8>), StartError> {
     let sid = current_user_sid()?;
     let plugin_pipe = pipe_name()?;
     let app_pipe = pipe_name()?;
@@ -107,9 +112,9 @@ fn prepare(launch: &Launch) -> Result<(Pipes, Vec<u8>), StartError> {
         protocol: PROTOCOL,
         plugin_pipe,
         app_pipe,
-        data_dir: launch.data_dir.clone(),
-        staging_dir: launch.staging_dir.clone(),
-        language: launch.language.clone(),
+        data_dir: place.data_dir.clone(),
+        staging_dir: place.staging_dir.clone(),
+        language: place.language.clone(),
     };
     let mut line = serde_json::to_vec(&start).map_err(io::Error::from)?;
     line.push(b'\n');
@@ -123,8 +128,8 @@ fn pipe_name() -> io::Result<String> {
     Ok(format!(r"\\.\pipe\ai.mivia.desktop.plugin-{number:032x}"))
 }
 
-fn spawn(launch: &Launch) -> io::Result<Child> {
-    Command::new(&launch.exe)
+fn spawn(exe: &Path) -> io::Result<Child> {
+    Command::new(exe)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -212,6 +217,7 @@ impl Running {
             client,
             mut child,
             _job,
+            _plugin,
             ..
         } = self;
         drop(client);
