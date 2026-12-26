@@ -64,6 +64,27 @@ impl Started {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Added {
+    pub(super) label: String,
+    pub(super) since: String,
+    pub(super) at: Instant,
+}
+
+#[derive(Debug)]
+pub(super) struct Closed {
+    pub(super) closed_at: String,
+    pub(super) labels: Vec<String>,
+}
+
+impl Added {
+    pub(super) fn is_in(&self, closed: &[Closed]) -> bool {
+        closed
+            .iter()
+            .any(|series| series.closed_at >= self.since && series.labels.contains(&self.label))
+    }
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Sources {
     pub(super) running: HashMap<Key, Started>,
@@ -71,7 +92,7 @@ pub(super) struct Sources {
     pub(super) waiting: HashMap<Key, Wait>,
     saved: HashMap<String, u32>,
     pub(super) statuses: HashMap<Key, StatusEntry>,
-    added: HashMap<Key, Vec<(String, Instant)>>,
+    added: HashMap<Key, Vec<Added>>,
     pub(super) held: HashSet<String>,
     pub(super) closing: bool,
 }
@@ -87,21 +108,21 @@ const fn is_worth_a_retry(kind: ProblemKind) -> bool {
 }
 
 impl Sources {
-    pub(super) fn added(&mut self, key: Key, file_name: String, now: Instant) {
-        self.added.entry(key).or_default().push((file_name, now));
+    pub(super) fn added(&mut self, key: Key, image: Added) {
+        self.added.entry(key).or_default().push(image);
     }
 
-    pub(super) fn unnoticed(&mut self, key: &Key, now: Instant) -> Vec<String> {
+    pub(super) fn unnoticed(&mut self, key: &Key, now: Instant) -> Vec<Added> {
         let Some(added) = self.added.get_mut(key) else {
             return Vec::new();
         };
-        added.retain(|(_, at)| now.duration_since(*at) < NOTICED_BY_THEN);
-        added.iter().map(|(name, _)| name.clone()).collect()
+        added.retain(|image| now.duration_since(image.at) < NOTICED_BY_THEN);
+        added.clone()
     }
 
-    pub(super) fn noticed(&mut self, key: &Key, names: &[String]) {
+    pub(super) fn noticed(&mut self, key: &Key, images: &[Added]) {
         if let Some(added) = self.added.get_mut(key) {
-            added.retain(|(name, _)| !names.contains(name));
+            added.retain(|image| !images.contains(image));
         }
     }
 
@@ -151,8 +172,8 @@ impl Sources {
 mod tests {
     use super::super::kept::Sealed;
     use super::{
-        FIRST_RETRY, Instant, KeptSource, Key, LAST_RETRY, NOTICED_BY_THEN, ProblemKind, STEADY,
-        Sources, Started,
+        Added, Closed, FIRST_RETRY, Instant, KeptSource, Key, LAST_RETRY, NOTICED_BY_THEN,
+        ProblemKind, STEADY, Sources, Started,
     };
 
     fn kept(address: &str) -> KeptSource {
@@ -160,6 +181,14 @@ mod tests {
             provider: "camera".to_owned(),
             values: [("address".to_owned(), address.into())].into(),
             secrets: Sealed::default(),
+        }
+    }
+
+    fn added(label: &str, at: Instant) -> Added {
+        Added {
+            label: label.to_owned(),
+            since: "2026-01-02".to_owned(),
+            at,
         }
     }
 
@@ -244,22 +273,28 @@ mod tests {
         let mut sources = Sources::default();
         let key = Key::new("a", "7");
         let now = Instant::now();
-        for name in ["1.png", "2.png"] {
-            sources.added(key.clone(), name.to_owned(), now);
+        let first = [added("1.png", now), added("2.png", now)];
+        for image in first.clone() {
+            sources.added(key.clone(), image);
         }
-        let first = sources.unnoticed(&key, now);
-        assert_eq!(first, ["1.png", "2.png"]);
-        sources.added(key.clone(), "3.png".to_owned(), now + NOTICED_BY_THEN / 2);
+        assert_eq!(sources.unnoticed(&key, now), first);
+        let again = added("1.png", now + NOTICED_BY_THEN / 2);
+        sources.added(key.clone(), again.clone());
         assert_eq!(sources.unnoticed(&key, now).len(), 3);
         sources.noticed(&key, &first);
-        assert_eq!(sources.unnoticed(&key, now), ["3.png"]);
-        assert_eq!(
-            sources.unnoticed(&key, now + NOTICED_BY_THEN * 2),
-            Vec::<String>::new()
-        );
-        assert_eq!(
-            sources.unnoticed(&Key::new("b", "7"), now),
-            Vec::<String>::new()
-        );
+        assert_eq!(sources.unnoticed(&key, now), [again]);
+        assert_eq!(sources.unnoticed(&key, now + NOTICED_BY_THEN * 2), []);
+        assert_eq!(sources.unnoticed(&Key::new("b", "7"), now), []);
+    }
+
+    #[test]
+    fn an_older_series_with_the_same_names_does_not_count() {
+        let image = added("1.png", Instant::now());
+        let closed = |closed_at: &str| Closed {
+            closed_at: closed_at.to_owned(),
+            labels: vec!["1.png".to_owned()],
+        };
+        assert!(!image.is_in(&[closed("2026-01-01")]));
+        assert!(image.is_in(&[closed("2026-01-01"), closed("2026-01-03")]));
     }
 }
