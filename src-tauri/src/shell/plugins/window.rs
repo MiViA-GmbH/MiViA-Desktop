@@ -234,7 +234,8 @@ fn call_failure(error: UseError) -> CallFailure {
         )
         | UseError::Package(_)
         | UseError::Start(_)
-        | UseError::Task) => ("gone", other.to_string()),
+        | UseError::Task
+        | UseError::Held) => ("gone", other.to_string()),
     };
     CallFailure { code, message }
 }

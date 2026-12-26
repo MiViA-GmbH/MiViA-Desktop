@@ -154,6 +154,17 @@ mod tests {
     use super::{KeptSource, Plugins, Sealed, Values};
 
     #[test]
+    fn a_plugin_is_held_until_its_files_are_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let plugins = Plugins::new(dir.path());
+        plugins.hold("a");
+        assert!(plugins.is_held("a"));
+        assert!(!plugins.is_held("b"));
+        plugins.release_hold("a");
+        assert!(!plugins.is_held("a"));
+    }
+
+    #[test]
     fn values_and_secrets_are_kept_together() {
         let dir = tempfile::tempdir().unwrap();
         let plugins = Plugins::new(dir.path());

@@ -29,12 +29,17 @@ impl Plugins {
         self.sources.lock().held.insert(id.to_owned());
     }
 
+    pub(super) fn is_held(&self, id: &str) -> bool {
+        self.sources.lock().held.contains(id)
+    }
+
     pub(super) fn release_hold(&self, id: &str) {
         let mut sources = self.sources.lock();
         sources.held.remove(id);
         sources.forget(id);
         drop(sources);
         self.wake_sources.notify_one();
+        self.wake.notify_one();
     }
 
     pub(super) fn status(&self, key: &Key, language: &str) -> Option<PluginStatus> {
@@ -209,7 +214,8 @@ async fn start(app: &AppHandle, key: &Key, source: &KeptSource, name: &str) {
                 UseError::Plugin(_)
                 | UseError::Package(_)
                 | UseError::Start(_)
-                | UseError::Task => Problem::new(ProblemKind::Other, ""),
+                | UseError::Task
+                | UseError::Held => Problem::new(ProblemKind::Other, ""),
             };
             plugins.sources.lock().starting.remove(key);
             fail(app, key, problem);

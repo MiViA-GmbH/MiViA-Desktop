@@ -46,6 +46,9 @@ pub(super) async fn using<T>(
             if let Some(ended) = starting.take() {
                 ended.stop().await;
             }
+            if app.state::<Cx>().plugins.is_held(id) {
+                return Err(UseError::Held);
+            }
             *starting = Some(launch(app, id).await?);
         }
         guard = tokio::sync::RwLockWriteGuard::downgrade(starting);

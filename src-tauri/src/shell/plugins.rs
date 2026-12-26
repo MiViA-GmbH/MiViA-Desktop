@@ -95,6 +95,8 @@ pub(crate) enum UseError {
     Plugin(PluginError),
     #[error("the task ended early")]
     Task,
+    #[error("the plugin is being installed or removed")]
+    Held,
 }
 
 impl From<PluginError> for UseError {

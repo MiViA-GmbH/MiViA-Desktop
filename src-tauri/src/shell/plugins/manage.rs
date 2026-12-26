@@ -37,7 +37,7 @@ pub(super) const fn package_code(error: &PackageError) -> &'static str {
 fn code(error: &UseError) -> &'static str {
     match error {
         UseError::Package(error) => package_code(error),
-        UseError::Start(_) | UseError::Task => "pluginStart",
+        UseError::Start(_) | UseError::Task | UseError::Held => "pluginStart",
         UseError::Plugin(_) => "pluginFailed",
     }
 }
