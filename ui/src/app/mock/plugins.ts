@@ -30,11 +30,18 @@ const ADDRESS = field('address', 'Address', { hint: 'IP address or name in the n
 const FIELDS = [
 	ADDRESS,
 	field('password', 'Password', { kind: 'password' }),
+	field('secure', 'Encrypted connection', { kind: 'switch', required: false }),
+	field('calibration', 'Calibration folder', {
+		kind: 'folder',
+		required: false,
+		hint: 'Files of the last calibration',
+	}),
 	field('images', 'Images per series', { kind: 'number', required: false, value: { kind: 'number', value: 1 } }),
 ];
 const SAVED = [
 	{ ...ADDRESS, value: { kind: 'text' as const, value: '10.0.0.7' } },
 	field('password', 'Password', { kind: 'password', isSaved: true }),
+	field('secure', 'Encrypted connection', { kind: 'switch', required: false }),
 ];
 
 const MICROSCOPE: PluginView = {
@@ -86,10 +93,18 @@ const START: Record<string, PluginsView> = {
 	'plugins-source': SOURCE,
 };
 
+const WRONG: FormOutcome = {
+	problems: [
+		{ field: 'address', text: 'The microscope does not answer.' },
+		{ field: 'secure', text: 'The microscope needs an encrypted connection.' },
+	],
+	text: null,
+	folderId: null,
+};
+
 function checked(values: FieldInput[]): FormOutcome {
 	const isWrong = values.some(({ value }) => value.value === 'wrong');
-	const problems = isWrong ? [{ field: 'address', text: 'The microscope does not answer.' }] : [];
-	return { problems, text: null, folderId: isWrong ? null : '1' };
+	return isWrong ? WRONG : { problems: [], text: null, folderId: '1' };
 }
 
 export function pluginResponses(scenario: string): Record<string, (args?: unknown) => unknown> {
@@ -100,6 +115,7 @@ export function pluginResponses(scenario: string): Record<string, (args?: unknow
 	};
 	return {
 		list_plugins: () => view,
+		run_plugin_command: () => '12 images exported',
 		pick_plugin: () => ({ pickId: 'p1', plugin: PLUGIN, installedVersion: null }),
 		install_plugin: change(ONE),
 		remove_plugin: change(NONE),

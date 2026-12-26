@@ -29,6 +29,11 @@ function FolderField({ field, value, error, onChange }: FieldProps) {
 			<Text fw={500} size="sm">
 				{field.title}
 			</Text>
+			{field.hint && (
+				<Text c="dimmed" size="xs">
+					{field.hint}
+				</Text>
+			)}
 			<Group gap="sm" wrap="nowrap">
 				{shown && <PathText size="sm">{shown}</PathText>}
 				<Button
@@ -54,11 +59,12 @@ function commonProps({ field, error }: FieldProps) {
 	return { label: field.title, description: field.hint, error, required: field.required };
 }
 
-function SwitchField({ field, value, onChange }: FieldProps) {
+function SwitchField({ field, value, error, onChange }: FieldProps) {
 	return (
 		<Switch
 			checked={value === true}
 			description={field.hint}
+			error={error}
 			label={field.title}
 			onChange={(event) => onChange(event.currentTarget.checked)}
 		/>
