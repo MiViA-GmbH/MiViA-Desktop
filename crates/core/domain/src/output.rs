@@ -1,26 +1,18 @@
 use crate::naming::{MAX_CLASH, ReportName};
 use crate::path::{PathError, WinPath, fold};
+use serde_with::DeserializeFromStr;
+use strum::{EnumString, IntoStaticStr};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, EnumString, IntoStaticStr, DeserializeFromStr,
+)]
+#[strum(serialize_all = "snake_case", const_into_str)]
 pub enum Format {
     Pdf,
     Csv,
 }
 
 impl Format {
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::Pdf => "pdf",
-            Self::Csv => "csv",
-        }
-    }
-
-    pub fn from_code(code: &str) -> Option<Self> {
-        [Self::Pdf, Self::Csv]
-            .into_iter()
-            .find(|format| format.code() == code)
-    }
-
     pub const fn extension(self) -> &'static str {
         match self {
             Self::Pdf => "pdf",
@@ -87,27 +79,14 @@ pub fn is_inside(relative: &[String], prefix: &[String]) -> bool {
             .all(|(part, wanted)| fold(part) == fold(wanted))
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, EnumString, IntoStaticStr, DeserializeFromStr,
+)]
+#[strum(serialize_all = "kebab-case", const_into_str)]
 pub enum ProbeResult {
     Ok,
     CreateOnly,
     Denied,
-}
-
-impl ProbeResult {
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::Ok => "ok",
-            Self::CreateOnly => "create-only",
-            Self::Denied => "denied",
-        }
-    }
-
-    pub fn from_code(code: &str) -> Option<Self> {
-        [Self::Ok, Self::CreateOnly, Self::Denied]
-            .into_iter()
-            .find(|result| result.code() == code)
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

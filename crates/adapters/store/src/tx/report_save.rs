@@ -1,5 +1,5 @@
 use mivia_domain::ids::{ComputationId, Fingerprint, ReportId, ReportPartId, Timestamp};
-use mivia_domain::output::{ProbeResult, ReportFolder};
+use mivia_domain::output::ReportFolder;
 use mivia_domain::path::WinPath;
 use mivia_domain::report::{PartEvent, PartState, SAVE_RETRY_MS, SaveError};
 use mivia_ports::fs::Staged;
@@ -116,7 +116,7 @@ fn save_row(id: ReportPartId, raw: RawSave) -> Result<SaveRow, TxError> {
         variant_json,
         root,
         report_folder,
-        probe: probe.as_deref().and_then(ProbeResult::from_code),
+        probe: probe.as_deref().and_then(|code| code.parse().ok()),
         first_member: optional_path(raw.first_member.as_deref())?,
         staging: parse_path(&staging.ok_or_else(|| missing("staging"))?)?,
         size: size.and_then(|n| u64::try_from(n).ok()).unwrap_or_default(),

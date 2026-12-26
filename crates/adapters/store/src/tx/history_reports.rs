@@ -1,5 +1,6 @@
 use mivia_domain::ids::{BatchId, ReportId, Timestamp};
-use mivia_domain::report::{Membership, OmittedReason, membership};
+use mivia_domain::output::Format;
+use mivia_domain::report::{Membership, membership};
 use mivia_domain::transition::IllegalTransition;
 use mivia_ports::ipc::change::Change;
 use mivia_ports::store::TxError;
@@ -39,7 +40,7 @@ fn custom_members(report: &NewCustomReport) -> Vec<Member<'_>> {
         .map(|member| Member {
             computation: member.computation.0,
             label: &member.label,
-            omitted: member.omitted.map(OmittedReason::code),
+            omitted: member.omitted.map(|reason| reason.into_str()),
         })
         .collect()
 }
@@ -51,7 +52,7 @@ fn created_event(report: &NewCustomReport, id: i64, formats: String) -> NewEvent
         ("name", report.name.clone()),
         ("analysis", report.choice_key.clone()),
         ("formats", formats),
-        ("language", report.spec.language.code().to_owned()),
+        ("language", report.spec.language.into_str().to_owned()),
         ("images", report.members.len().to_string()),
     ]));
     event
@@ -93,7 +94,7 @@ impl SqlTx<'_> {
             report.choice_key,
             report.name,
             formats,
-            report.spec.language.code(),
+            report.spec.language.into_str(),
             separator,
             report.spec.include_images,
             report.spec.timezone,
@@ -108,7 +109,7 @@ impl SqlTx<'_> {
     }
 
     pub(super) fn insert_custom(&mut self, report: &NewCustomReport) -> Result<ReportId, TxError> {
-        let formats: Vec<&str> = report.spec.formats.iter().map(|f| f.code()).collect();
+        let formats: Vec<&str> = report.spec.formats.iter().map(Format::into_str).collect();
         let formats = formats.join(",");
         let id = self.insert_custom_row(report, &formats)?;
         self.add_parts(id, &custom_members(report), &formats)?;
@@ -223,7 +224,7 @@ fn ordered_members(latest: &[(i64, String, Membership)]) -> Vec<Member<'_>> {
         Membership::Omitted(reason) => Some(Member {
             computation: *c,
             label: l,
-            omitted: Some(reason.code()),
+            omitted: Some(reason.into_str()),
         }),
         Membership::Included | Membership::Excluded => None,
     });

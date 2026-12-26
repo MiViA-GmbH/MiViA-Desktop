@@ -1,3 +1,5 @@
+use serde_with::DeserializeFromStr;
+use strum::{EnumString, IntoStaticStr};
 use unicode_normalization::UnicodeNormalization;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -13,26 +15,16 @@ const LABEL_MIN_GRAPHEMES: usize = 12;
 const NAME_MIN_GRAPHEMES: usize = 20;
 const ELLIPSIS: char = '…';
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, EnumString, IntoStaticStr, DeserializeFromStr,
+)]
+#[strum(serialize_all = "snake_case", const_into_str)]
 pub enum Language {
     En,
     De,
 }
 
 impl Language {
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::En => "en",
-            Self::De => "de",
-        }
-    }
-
-    pub fn from_code(code: &str) -> Option<Self> {
-        [Self::En, Self::De]
-            .into_iter()
-            .find(|language| language.code() == code)
-    }
-
     pub const fn report_folder_name(self) -> &'static str {
         match self {
             Self::En => "MiViA reports",

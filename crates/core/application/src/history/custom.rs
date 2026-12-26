@@ -124,7 +124,7 @@ fn analysis_view(plan: &Plan, known: &BTreeMap<String, AnalysisView>) -> CustomA
             .filter_map(|member| {
                 Some(OmittedView {
                     label: member.label.clone(),
-                    reason: member.omitted?.code().to_owned(),
+                    reason: member.omitted?.into_str().to_owned(),
                 })
             })
             .collect(),

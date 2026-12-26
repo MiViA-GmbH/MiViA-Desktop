@@ -26,11 +26,11 @@ fn corrupt(what: &str) -> TxError {
 }
 
 pub(super) fn format_of(code: &str) -> Result<Format, TxError> {
-    Format::from_code(code).ok_or_else(|| corrupt(code))
+    code.parse().map_err(|_| corrupt(code))
 }
 
 pub(super) fn language_of(code: &str) -> Result<Language, TxError> {
-    Language::from_code(code).ok_or_else(|| corrupt(code))
+    code.parse().map_err(|_| corrupt(code))
 }
 
 fn count(value: i64) -> u32 {
@@ -156,9 +156,9 @@ impl SqlTx<'_> {
             self.rows(sql::OMITTED, [report], |row| Ok((row.get(0)?, row.get(1)?)))?;
         rows.into_iter()
             .map(|(label, code)| {
-                OmittedReason::from_code(&code)
+                code.parse()
                     .map(|reason| (label, reason))
-                    .ok_or_else(|| corrupt(&code))
+                    .map_err(|_| corrupt(&code))
             })
             .collect()
     }

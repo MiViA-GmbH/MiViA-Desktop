@@ -1,6 +1,8 @@
 use std::fmt;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+use serde::Deserialize;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display)]
 pub enum PathError {
     NotAbsolute,
     DotComponent,
@@ -13,7 +15,8 @@ enum Root {
     Unc { server: String, share: String },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Deserialize)]
+#[serde(try_from = "String")]
 pub struct WinPath {
     root: Root,
     components: Vec<String>,
@@ -80,6 +83,14 @@ impl WinPath {
             .zip(&self.components)
             .all(|(left, right)| fold(left) == fold(right));
         (same_root && same_prefix).then_some(rest)
+    }
+}
+
+impl TryFrom<String> for WinPath {
+    type Error = PathError;
+
+    fn try_from(text: String) -> Result<Self, PathError> {
+        Self::parse(&text)
     }
 }
 

@@ -53,7 +53,7 @@ fn folder_row(raw: RawFolder) -> Result<FolderRow, TxError> {
         missing_since: missing.map(Timestamp),
         waiting_since: waiting.map(Timestamp),
         report_folder: report_folder(&mode, name, custom.as_deref())?,
-        probe: probe.as_deref().and_then(ProbeResult::from_code),
+        probe: probe.as_deref().and_then(|code| code.parse().ok()),
         marker_conflict: conflict.and_then(|json| serde_json::from_str(&json).ok()),
         marker_dismissed: serde_json::from_str(&dismissed).unwrap_or_default(),
     })
@@ -101,7 +101,7 @@ impl SqlTx<'_> {
         self.tx
             .execute(
                 "UPDATE watched_folder SET probe_result = ?3 WHERE id = ?1 AND account_id = ?2",
-                params![id.0, self.account(), result.code()],
+                params![id.0, self.account(), result.into_str()],
             )
             .tx()?;
         self.record(Change::Folder { id: id.to_string() });

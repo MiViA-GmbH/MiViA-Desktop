@@ -235,8 +235,8 @@ pub async fn confirm(
     if expanded.images.len() > MAX_FILES as usize {
         return Err(OneOffError::TooMany);
     }
-    let language = match naming::Language::from_code(&confirmation.settings.language) {
-        Some(naming::Language::De) => Language::De,
+    let language = match confirmation.settings.language.parse() {
+        Ok(naming::Language::De) => Language::De,
         _ => Language::En,
     };
     let target = match &confirmation.report_folder {

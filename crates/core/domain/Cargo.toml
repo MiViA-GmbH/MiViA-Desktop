@@ -9,6 +9,9 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_with = { version = "=3.22.0", default-features = false, features = ["macros"] }
+strum = { version = "=0.28.0", features = ["derive"] }
 unicode-general-category = "=1.1.0"
 unicode-normalization = "=0.1.25"
 unicode-segmentation = "=1.13.3"

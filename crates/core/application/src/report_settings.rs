@@ -23,8 +23,8 @@ impl Default for ReportSettings {
 impl ReportSettings {
     pub fn for_language(language: Language) -> Self {
         Self {
-            formats: vec![Format::Pdf.code().to_owned()],
-            language: language.code().to_owned(),
+            formats: vec![Format::Pdf.into_str().to_owned()],
+            language: language.into_str().to_owned(),
             decimal_comma: None,
             include_images: false,
             one_off_folder: None,
@@ -40,8 +40,8 @@ impl ReportSettings {
     }
 
     pub fn spec(&self, timezone: String) -> ReportSpec {
-        let language = Language::from_code(&self.language).unwrap_or(Language::En);
-        let wanted = |format: &Format| self.formats.iter().any(|code| code == format.code());
+        let language = self.language.parse().unwrap_or(Language::En);
+        let wanted = |format: &Format| self.formats.iter().any(|code| code == format.into_str());
         ReportSpec {
             formats: [Format::Pdf, Format::Csv]
                 .into_iter()

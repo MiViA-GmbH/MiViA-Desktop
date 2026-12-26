@@ -38,7 +38,7 @@ fn extras(format: Format, extras: &ReportExtras) -> Map<String, Value> {
                 let omitted: Vec<Value> = extras
                     .omitted
                     .iter()
-                    .map(|(label, reason)| json!({ "label": label, "reason": reason.code() }))
+                    .map(|(label, reason)| json!({ "label": label, "reason": reason.into_str() }))
                     .collect();
                 body.insert("omitted".to_owned(), Value::Array(omitted));
             }
@@ -129,7 +129,11 @@ impl HttpServerApi {
         request: &ReportRequest,
     ) -> Result<String, ServerError> {
         let body = report_body(request);
-        let target = (request.format.code(), request.language.code(), &body);
+        let target = (
+            request.format.into_str(),
+            request.language.into_str(),
+            &body,
+        );
         self.authorized(|auth| async move {
             let send = mivia_api::create_report(&self.clients().api, self.base(), auth, target);
             let response = send.send().await.map_err(|e| self.transport(&e))?;

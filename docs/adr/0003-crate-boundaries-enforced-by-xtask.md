@@ -4,7 +4,7 @@ The workspace is split into core (domain, ports, application), one crate per ada
 
 ## Consequences
 
-- A cargo feature cannot isolate a dependency (feature unification), so serde and specta are allowed in the ports crate openly and banned only in domain.
+- A cargo feature cannot isolate a dependency (feature unification), so serde and specta are allowed in the ports crate openly; specta stays banned in domain (serde: see ADR 0058).
 - cargo-deny `wrappers` cannot express "tauri only in the shell" without listing every plugin, so cargo-deny handles external bans only.
 - Adapters depend on domain and ports, never on application, so editing a use case recompiles no adapter.
 - The test stub crate is the one named exception to "test kit only as a dev dependency"; it never enters the shell's dependency closure.

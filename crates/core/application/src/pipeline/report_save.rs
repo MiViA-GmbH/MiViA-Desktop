@@ -55,8 +55,8 @@ fn home(row: &SaveRow) -> Option<(WinPath, WinPath, bool, bool)> {
 fn localized(names_json: &str, language: Language) -> String {
     let names: BTreeMap<String, String> = serde_json::from_str(names_json).unwrap_or_default();
     names
-        .get(language.code())
-        .or_else(|| names.get(Language::En.code()))
+        .get(language.into_str())
+        .or_else(|| names.get(Language::En.into_str()))
         .cloned()
         .unwrap_or_default()
 }

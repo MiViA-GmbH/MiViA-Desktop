@@ -8,7 +8,6 @@ use axum::routing::get;
 use axum::{Json, Router};
 use mivia_testkit::domain::naming::Language;
 use mivia_testkit::domain::output::Format;
-use mivia_testkit::domain::report::OmittedReason;
 use mivia_testkit::fs::staged;
 use mivia_testkit::ports::fs::{ByteSink, FsError, Staged};
 use mivia_testkit::ports::server::{
@@ -65,7 +64,7 @@ fn extras(body: &CreateReport) -> Option<ReportExtras> {
             .omitted
             .iter()
             .flatten()
-            .filter_map(|o| OmittedReason::from_code(&o.reason).map(|r| (o.label.clone(), r)))
+            .filter_map(|o| Some((o.label.clone(), o.reason.parse().ok()?)))
             .collect(),
         replaces: body.replaces.clone(),
         decimal_comma: body.decimal_separator.as_deref() == Some("comma"),
@@ -81,13 +80,13 @@ async fn create(
     if let Some(denied) = denied(&stub, &headers) {
         return denied;
     }
-    let Some(format) = Format::from_code(&format) else {
+    let Ok(format) = format.parse::<Format>() else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let language = headers
         .get(header::ACCEPT_LANGUAGE)
         .and_then(|v| v.to_str().ok())
-        .and_then(Language::from_code)
+        .and_then(|code| code.parse::<Language>().ok())
         .unwrap_or(Language::En);
     let request = ReportRequest {
         format,

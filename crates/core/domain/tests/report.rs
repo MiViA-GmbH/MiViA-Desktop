@@ -98,7 +98,4 @@ fn membership_follows_the_computation_and_its_file() {
     );
     assert_eq!(membership(S::Superseded, false), M::Excluded);
     assert_eq!(membership(S::Computing, false), M::Excluded);
-    for reason in R::ALL {
-        assert_eq!(R::from_code(reason.code()), Some(reason));
-    }
 }

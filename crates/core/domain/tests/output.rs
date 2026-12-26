@@ -1,7 +1,5 @@
 use mivia_domain::naming::{Language, NameParts, Stamp, report_name};
-use mivia_domain::output::{
-    Format, ProbeResult, ReportFolder, TooManyClashes, is_inside, next_clash,
-};
+use mivia_domain::output::{Format, ReportFolder, TooManyClashes, is_inside, next_clash};
 use mivia_domain::path::WinPath;
 
 fn win(text: &str) -> WinPath {
@@ -63,14 +61,6 @@ fn downloaded_bytes_must_match_the_format() {
     assert!(Format::Csv.accepts(b"PK\x03\x04rest"));
     assert!(!Format::Csv.accepts(b"%PDF-"));
     assert_eq!(Format::Csv.extension(), "zip");
-    assert_eq!(Format::from_code("pdf"), Some(Format::Pdf));
-    for result in [
-        ProbeResult::Ok,
-        ProbeResult::CreateOnly,
-        ProbeResult::Denied,
-    ] {
-        assert_eq!(ProbeResult::from_code(result.code()), Some(result));
-    }
 }
 
 #[test]

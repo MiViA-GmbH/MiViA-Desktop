@@ -1,4 +1,6 @@
+use serde_with::DeserializeFromStr;
 use std::ops::Range;
+use strum::{EnumString, IntoStaticStr};
 
 use crate::computation::ComputationState;
 use crate::ids::{HOUR_MS, MINUTE_MS, SECOND_MS};
@@ -35,37 +37,16 @@ fn version_numbers(version: &str) -> Vec<u64> {
         .collect()
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, EnumString, IntoStaticStr, DeserializeFromStr,
+)]
+#[strum(serialize_all = "SCREAMING_SNAKE_CASE", const_into_str)]
 pub enum OmittedReason {
     Failed,
     Rejected,
     Unavailable,
     Lost,
     Cancelled,
-}
-
-impl OmittedReason {
-    pub const ALL: [Self; 5] = [
-        Self::Failed,
-        Self::Rejected,
-        Self::Unavailable,
-        Self::Lost,
-        Self::Cancelled,
-    ];
-
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::Failed => "FAILED",
-            Self::Rejected => "REJECTED",
-            Self::Unavailable => "UNAVAILABLE",
-            Self::Lost => "LOST",
-            Self::Cancelled => "CANCELLED",
-        }
-    }
-
-    pub fn from_code(code: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|reason| reason.code() == code)
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
