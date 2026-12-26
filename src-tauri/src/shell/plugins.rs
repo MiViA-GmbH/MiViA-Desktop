@@ -273,6 +273,9 @@ async fn using<T>(
         drop(guard);
         let mut starting = slot.write().await;
         if !ready(&starting) {
+            if let Some(ended) = starting.take() {
+                ended.stop().await;
+            }
             *starting = Some(launch(app, id).await?);
         }
         guard = tokio::sync::RwLockWriteGuard::downgrade(starting);

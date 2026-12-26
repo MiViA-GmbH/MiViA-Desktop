@@ -2852,6 +2852,7 @@ dependencies = [
  "mivia-os",
  "mivia-plugin-sdk",
  "mivia-update-sig",
+ "parking_lot",
  "serde",
  "serde_json",
  "tempfile",

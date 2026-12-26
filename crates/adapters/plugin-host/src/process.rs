@@ -10,6 +10,7 @@ use mivia_plugin_sdk::v1::app_server::{App, AppServer};
 use mivia_plugin_sdk::v1::plugin_client::PluginClient;
 use mivia_plugin_sdk::v1::{CallRequest, Event, Problem, RunCommandRequest, Target, Text};
 use mivia_plugin_sdk::{Capability, SDK_VERSION, Start, link, problem_of};
+use parking_lot::Mutex;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::windows::named_pipe::NamedPipeServer;
 use tokio::process::{Child, ChildStderr, Command};
@@ -62,7 +63,7 @@ pub struct Running {
     pub(crate) client: PluginClient<Channel>,
     pub(crate) outbox_dir: PathBuf,
     capabilities: Vec<Capability>,
-    child: Child,
+    child: Mutex<Child>,
     job: ProcessJob,
     plugin: Verified,
 }
@@ -103,7 +104,7 @@ pub async fn start<A: App>(
         client,
         outbox_dir: place.outbox_dir.clone(),
         capabilities,
-        child,
+        child: Mutex::new(child),
         job,
         plugin,
     })
@@ -204,7 +205,8 @@ async fn log_output(id: String, stderr: ChildStderr) {
 
 impl Running {
     pub fn has_ended(&self) -> bool {
-        !self.job.is_running()
+        let is_alive = matches!(self.child.lock().try_wait(), Ok(None));
+        !is_alive || !self.job.is_running()
     }
 
     pub fn manifest(&self) -> &Manifest {
@@ -212,7 +214,7 @@ impl Running {
     }
 
     pub fn pid(&self) -> Option<u32> {
-        self.child.id()
+        self.child.lock().id()
     }
 
     pub async fn call(&self, method: &str, payload_json: String) -> Result<String, PluginError> {
@@ -252,12 +254,13 @@ impl Running {
     pub async fn stop(self) {
         let Self {
             client,
-            mut child,
+            child,
             job,
             plugin: _plugin,
             ..
         } = self;
         drop(client);
+        let mut child = child.into_inner();
         let ended = tokio::time::timeout(STOP_TIMEOUT, child.wait()).await;
         if ended.is_err() {
             tracing::warn!("plugin.killed");

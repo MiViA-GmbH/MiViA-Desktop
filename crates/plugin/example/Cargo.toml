@@ -23,6 +23,10 @@ path = "src/compute/main.rs"
 name = "mivia-plugin-tools"
 path = "src/tools/main.rs"
 
+[[bin]]
+name = "mivia-plugin-stubborn"
+path = "src/stubborn/main.rs"
+
 [lints]
 workspace = true
 

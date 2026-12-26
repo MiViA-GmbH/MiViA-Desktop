@@ -41,6 +41,8 @@ async fn main() -> Result<(), RunError> {
 | `src/compute` | Computing in place of the MiViA server, and a report |
 | `src/tools` | File format, export, measuring an original image and saving its own result |
 
+`src/stubborn` is no example: it hangs and leaves processes behind, to test how the app copes.
+
 The app can run the first one and the microscope today. The others work in the tests (`tests/points.rs`) until the app supports their offers, see [the state of the work](../../../docs/plugins.md#state-of-the-work).
 
 ## What a plugin can do

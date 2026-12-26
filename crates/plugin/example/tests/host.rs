@@ -319,6 +319,44 @@ async fn a_killed_plugin_is_reported_as_gone() {
     assert!(since.elapsed() < Duration::from_secs(1));
 }
 
+async fn stubborn(dir: &TempDir) -> Running {
+    let mut manifest = manifest();
+    manifest.exe = "mivia-plugin-stubborn.exe".to_owned();
+    manifest.files = [(manifest.exe.clone(), String::new())].into();
+    manifest.window = None;
+    let store = store(dir.path());
+    let stubborn = env!("CARGO_BIN_EXE_mivia-plugin-stubborn");
+    let package = packed(dir.path(), manifest, stubborn);
+    store.install(&package).unwrap();
+    let app = Arc::new(FakeApp {
+        outbox: dir.path().to_owned(),
+        folder: dir.path().to_owned(),
+    });
+    let plugin = store.open("example").unwrap();
+    start(plugin, &place(dir.path()), app).await.unwrap()
+}
+
+#[tokio::test]
+async fn a_crashed_plugin_has_ended_although_its_helper_lives() {
+    let dir = TempDir::new().unwrap();
+    let plugin = stubborn(&dir).await;
+    let helper = plugin.call("helper", "null".to_owned()).await.unwrap();
+    let helper: u32 = helper.parse().unwrap();
+    assert!(!plugin.has_ended());
+
+    let pid = plugin.pid().unwrap();
+    let killer = ProcessJob::new().unwrap();
+    killer.assign(pid).unwrap();
+    drop(killer);
+    assert!(gone(pid).await);
+    assert!(alive(helper));
+    assert!(plugin.has_ended());
+    assert_eq!(plugin.pid(), None);
+
+    plugin.stop().await;
+    assert!(gone(helper).await);
+}
+
 #[tokio::test]
 async fn a_program_that_is_no_plugin_fails_to_start() {
     let dir = TempDir::new().unwrap();
