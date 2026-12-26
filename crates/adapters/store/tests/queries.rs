@@ -8,10 +8,13 @@ use mivia_domain::source_file::SourceFileEvent;
 use mivia_ports::ipc::history::HistoryFilter;
 use mivia_ports::ipc::screens::NeedsAttention;
 use mivia_ports::queries::Queries;
-use mivia_ports::store::{NewComputation, NewFolder, NewReport, SourceClaim, StoreExt};
+use mivia_ports::store::pipeline::JobRecord;
+use mivia_ports::store::{NewComputation, NewFolder, NewReport, StoreExt};
 use mivia_store::StoreConfig;
 
-use crate::common::{account, closed_batch, fixture, new_batch, new_file, seed};
+use crate::common::{
+    account, closed_batch, fixture, new_batch, new_file, seed, uploaded_computation,
+};
 
 #[tokio::test]
 async fn history_pages_by_closing_order_with_open_head() {
@@ -109,13 +112,7 @@ async fn folders_list_by_position_and_claims_follow_holds() {
                 .unwrap();
         }
         let batch = tx.batches(scope).open(&new_batch("S")).unwrap();
-        let file = tx
-            .source_files(scope)
-            .add(&new_file(batch, "a.tif"))
-            .unwrap();
-        tx.source_files(scope)
-            .apply(file, SourceFileEvent::ReadinessPassed, Timestamp(1_000))
-            .unwrap();
+        uploaded_computation(tx, scope, batch);
         scope
     })
     .await;
@@ -125,8 +122,7 @@ async fn folders_list_by_position_and_claims_follow_holds() {
     assert_eq!(folders.folders[0].name, "A");
     assert_eq!(folders.folders[0].report_folder, None);
     let due = move |tx: &mut dyn mivia_ports::store::WriteTx| {
-        tx.source_files(scope)
-            .due(SourceClaim::Upload, Timestamp(5_000), &[])
+        tx.pipeline(scope).submit_due(Timestamp(5_000), &[], &[])
     };
     assert_eq!(fx.store.write(due).await.unwrap().len(), 1);
     let blocked = fx
@@ -134,7 +130,7 @@ async fn folders_list_by_position_and_claims_follow_holds() {
         .write(move |tx| {
             tx.holds(scope)
                 .raise(HoldReason::Offline, Timestamp(1), Some(Timestamp(2)))?;
-            tx.holds(scope).access(Gate::Upload)
+            tx.holds(scope).access(Gate::Submit)
         })
         .await
         .unwrap();
@@ -154,37 +150,27 @@ async fn claims_follow_state_and_skip_in_flight_ids() {
     let claims = seed(&fx.store, |tx| {
         let scope = account(tx, "a");
         let batch = tx.batches(scope).open(&new_batch("S")).unwrap();
-        let file = tx
-            .source_files(scope)
-            .add(&new_file(batch, "a.tif"))
-            .unwrap();
-        let computation = tx
-            .computations(scope)
-            .add(&NewComputation {
-                batch_id: batch,
-                source_file_id: file,
-                model_choice_key: "grain:".to_owned(),
-                model_version: None,
-                app_version: "2.0.0".to_owned(),
-                next_attempt_at: Timestamp(1_000),
-                reused_from: None,
-            })
-            .unwrap();
+        let computation = uploaded_computation(tx, scope, batch);
         let now = Timestamp(2_000);
-        let submit = tx.computations(scope).due_for_submit(now, &[]).unwrap();
+        let submit = tx.pipeline(scope).submit_due(now, &[], &[]).unwrap();
         let in_flight = tx
-            .computations(scope)
-            .due_for_submit(now, &[computation])
+            .pipeline(scope)
+            .submit_due(now, &[computation], &[])
             .unwrap();
-        for event in [
-            ComputationEvent::SubmitClaimed,
-            ComputationEvent::Job(JobOutcome::Pending),
-        ] {
-            tx.computations(scope)
-                .apply(computation, event, now)
-                .unwrap();
-        }
-        let poll = tx.computations(scope).due_for_poll(now, &[]).unwrap();
+        tx.computations(scope)
+            .apply(computation, ComputationEvent::SubmitClaimed, now)
+            .unwrap();
+        let job = JobRecord {
+            job_id: "job-1".to_owned(),
+            outcome: JobOutcome::Pending,
+            result_id: None,
+            submitted_at: now,
+            next_poll_at: now,
+        };
+        tx.pipeline(scope)
+            .record_job(computation, &job, now)
+            .unwrap();
+        let poll = tx.pipeline(scope).poll_due(now, &[], 10).unwrap();
         let report = tx
             .reports(scope)
             .create(&NewReport {
@@ -208,9 +194,9 @@ async fn claims_follow_state_and_skip_in_flight_ids() {
         let busy = tx.reports(scope).in_flight().unwrap();
         let report_poll = tx.reports(scope).poll_due(now).unwrap();
         (
-            submit == [computation],
+            matches!(&submit[..], [row] if row.id == computation),
             in_flight.is_empty(),
-            poll == [computation],
+            matches!(&poll[..], [row] if row.id == computation),
             request == Some(parts[0]),
             idle_poll && busy,
             matches!(&report_poll[..], [Ok(row)] if row.server_id == "srv-1"),

@@ -44,41 +44,6 @@ fn gate_open(gate: Gate) -> String {
     format!("({}) < 2", gate_access(gate))
 }
 
-pub(crate) fn source_due_probe() -> String {
-    "SELECT id FROM source_file WHERE account_id = ?1 AND state = 'detected' \
-     AND next_attempt_at <= ?2 AND id NOT IN (SELECT value FROM json_each(?3)) \
-     ORDER BY next_attempt_at, id LIMIT ?4"
-        .to_owned()
-}
-
-pub(crate) fn source_due_upload() -> String {
-    format!(
-        "SELECT id FROM source_file WHERE account_id = ?1 AND state = 'ready' \
-         AND next_attempt_at <= ?2 AND id NOT IN (SELECT value FROM json_each(?3)) AND {} \
-         ORDER BY next_attempt_at, id LIMIT ?4",
-        gate_open(Gate::Upload)
-    )
-}
-
-pub(crate) fn computation_due_submit() -> String {
-    format!(
-        "SELECT id FROM computation WHERE state IN ('queued', 'submitting', 'computing') \
-         AND state = 'queued' AND next_attempt_at <= ?2 AND account_id = ?1 \
-         AND id NOT IN (SELECT value FROM json_each(?3)) AND {} \
-         ORDER BY next_attempt_at, id LIMIT ?4",
-        gate_open(Gate::Submit)
-    )
-}
-
-pub(crate) fn computation_due_poll() -> String {
-    format!(
-        "SELECT id FROM computation WHERE state = 'computing' AND account_id = ?1 \
-         AND next_poll_at <= ?2 AND id NOT IN (SELECT value FROM json_each(?3)) AND {} \
-         ORDER BY next_poll_at, id LIMIT ?4",
-        gate_open(Gate::StatusPoll)
-    )
-}
-
 pub(crate) const HOLD_DUE_PROBE: &str = "SELECT reason FROM account_hold \
      WHERE account_id = ?1 AND next_probe_at <= ?2 ORDER BY next_probe_at";
 
@@ -240,10 +205,6 @@ pub(crate) const MOVE_MEMBER: &str = "UPDATE source_file SET batch_id = ?2, \
 #[cfg(test)]
 pub(crate) fn planned() -> Vec<(&'static str, String)> {
     let mut queries = vec![
-        ("claim source probe", source_due_probe()),
-        ("claim source upload", source_due_upload()),
-        ("claim computation submit", computation_due_submit()),
-        ("claim computation poll", computation_due_poll()),
         ("claim hold probe", HOLD_DUE_PROBE.to_owned()),
         ("claim open batches", BATCH_OPEN.to_owned()),
         ("list history head", history_head()),

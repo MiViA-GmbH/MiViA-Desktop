@@ -129,12 +129,6 @@ pub struct NewSourceFile {
     pub next_attempt_at: Timestamp,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SourceClaim {
-    Probe,
-    Upload,
-}
-
 pub trait SourceFileRepo {
     fn add(&mut self, file: &NewSourceFile) -> Result<SourceFileId, TxError>;
     fn apply(
@@ -143,12 +137,6 @@ pub trait SourceFileRepo {
         event: SourceFileEvent,
         now: Timestamp,
     ) -> Result<SourceFileState, TxError>;
-    fn due(
-        &mut self,
-        claim: SourceClaim,
-        now: Timestamp,
-        exclude: &[SourceFileId],
-    ) -> Result<Vec<SourceFileId>, TxError>;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -170,14 +158,4 @@ pub trait ComputationRepo {
         event: ComputationEvent,
         now: Timestamp,
     ) -> Result<ComputationState, TxError>;
-    fn due_for_submit(
-        &mut self,
-        now: Timestamp,
-        exclude: &[ComputationId],
-    ) -> Result<Vec<ComputationId>, TxError>;
-    fn due_for_poll(
-        &mut self,
-        now: Timestamp,
-        exclude: &[ComputationId],
-    ) -> Result<Vec<ComputationId>, TxError>;
 }

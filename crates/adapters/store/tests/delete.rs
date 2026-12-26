@@ -75,7 +75,7 @@ async fn deleting_an_image_cancels_its_work_and_recounts_the_series() {
     assert_eq!(items.items, []);
     let pending = fx
         .store
-        .write(|tx| tx.computations(SCOPE).due_for_submit(LATER, &[]))
+        .write(|tx| tx.pipeline(SCOPE).submit_due(LATER, &[], &[]))
         .await
         .unwrap();
     assert_eq!(pending, []);

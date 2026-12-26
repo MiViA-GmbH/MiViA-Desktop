@@ -1,14 +1,13 @@
 use mivia_domain::ids::{SourceFileId, Timestamp};
 use mivia_domain::source_file::{SourceFileEvent, SourceFileState};
 use mivia_ports::ipc::change::Change;
-use mivia_ports::store::{NewSourceFile, SourceClaim, SourceFileRepo, TxError};
+use mivia_ports::store::{NewSourceFile, SourceFileRepo, TxError};
 use rusqlite::params;
 
+use super::SqlTx;
 use super::counters::{self, Counts};
-use super::{SqlTx, id_list};
 use crate::codec::{SOURCE_STATES, decode, source_state};
 use crate::errors::SqlResult;
-use crate::sql;
 
 const INSERT_FILE: &str = "INSERT INTO source_file (account_id, batch_id, path, label, size, \
      mtime, state, arrival_seq, next_attempt_at) \
@@ -99,27 +98,5 @@ impl SourceFileRepo for SqlTx<'_> {
         );
         self.batch_changed(batch_id, change, now)?;
         Ok(after)
-    }
-
-    fn due(
-        &mut self,
-        claim: SourceClaim,
-        now: Timestamp,
-        exclude: &[SourceFileId],
-    ) -> Result<Vec<SourceFileId>, TxError> {
-        let query = match claim {
-            SourceClaim::Probe => sql::source_due_probe(),
-            SourceClaim::Upload => sql::source_due_upload(),
-        };
-        let ids = self.column(
-            &query,
-            params![
-                self.account(),
-                now.0,
-                id_list(exclude, |id| id.0),
-                sql::CLAIM_LIMIT
-            ],
-        )?;
-        Ok(ids.into_iter().map(SourceFileId).collect())
     }
 }

@@ -20,7 +20,7 @@ use telemetry::TelemetryRepo;
 pub use reports::{NewReport, ReportRepo};
 pub use repos::{
     AccountRepo, AttentionCleared, BatchModelChoice, BatchRepo, ComputationRepo, FolderRepo,
-    HoldRepo, NewAccount, NewBatch, NewComputation, NewFolder, NewSourceFile, Origin, SourceClaim,
+    HoldRepo, NewAccount, NewBatch, NewComputation, NewFolder, NewSourceFile, Origin,
     SourceFileRepo,
 };
 

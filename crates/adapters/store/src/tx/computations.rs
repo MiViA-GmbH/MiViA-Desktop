@@ -3,11 +3,10 @@ use mivia_domain::ids::{ComputationId, Timestamp};
 use mivia_ports::store::{ComputationRepo, NewComputation, TxError};
 use rusqlite::params;
 
+use super::SqlTx;
 use super::counters;
-use super::{SqlTx, id_list};
 use crate::codec::{COMPUTATION_STATES, computation_state, decode};
 use crate::errors::SqlResult;
-use crate::sql;
 
 const INSERT_COMPUTATION: &str = "INSERT INTO computation (account_id, batch_id, source_file_id, \
      model_choice_key, model_version, state, reason, reused_from, done_at, next_attempt_at, \
@@ -103,39 +102,5 @@ impl ComputationRepo for SqlTx<'_> {
             self.stale_after_run_again(id)?;
         }
         Ok(after)
-    }
-
-    fn due_for_submit(
-        &mut self,
-        now: Timestamp,
-        exclude: &[ComputationId],
-    ) -> Result<Vec<ComputationId>, TxError> {
-        self.computations_due(&sql::computation_due_submit(), now, exclude)
-    }
-
-    fn due_for_poll(
-        &mut self,
-        now: Timestamp,
-        exclude: &[ComputationId],
-    ) -> Result<Vec<ComputationId>, TxError> {
-        self.computations_due(&sql::computation_due_poll(), now, exclude)
-    }
-}
-
-impl SqlTx<'_> {
-    fn computations_due(
-        &self,
-        query: &str,
-        now: Timestamp,
-        exclude: &[ComputationId],
-    ) -> Result<Vec<ComputationId>, TxError> {
-        let values = params![
-            self.account(),
-            now.0,
-            id_list(exclude, |id| id.0),
-            sql::CLAIM_LIMIT
-        ];
-        let ids = self.column(query, values)?;
-        Ok(ids.into_iter().map(ComputationId).collect())
     }
 }
