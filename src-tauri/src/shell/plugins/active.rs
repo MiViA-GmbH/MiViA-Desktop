@@ -10,6 +10,8 @@ use super::app::PluginApp;
 use super::{UseError, blocking, language, window};
 use crate::shell::cx::Cx;
 
+const EVENT_LIMIT: Duration = Duration::from_mins(10);
+
 async fn launch(app: &AppHandle, id: &str) -> Result<Running, UseError> {
     let name = id.to_owned();
     let opened = blocking(app, move |plugins| -> Result<_, PackageError> {
@@ -84,7 +86,15 @@ pub(super) async fn release(app: &AppHandle, id: &str) {
 }
 
 pub(super) async fn send_event(app: &AppHandle, id: &str, event: Event) -> Result<(), UseError> {
-    let sent = using(app, id, async |plugin| plugin.send_event(event).await).await;
+    let sent = using(app, id, async |plugin| {
+        let sent = tokio::time::timeout(EVENT_LIMIT, plugin.send_event(event)).await;
+        sent.unwrap_or_else(|_| {
+            tracing::warn!(plugin = id, "plugin.eventTimedOut");
+            plugin.kill();
+            Err(PluginError::Gone)
+        })
+    });
+    let sent = sent.await;
     release(app, id).await;
     sent
 }

@@ -169,6 +169,7 @@ fn builder(
             tauri::async_runtime::spawn(receive(app.handle().clone(), received, inbox));
             tauri::async_runtime::spawn(network::follow(app.handle().clone(), signals));
             tauri::async_runtime::spawn(plugins::run(app.handle().clone()));
+            tauri::async_runtime::spawn(plugins::run_deliveries(app.handle().clone()));
             tauri::async_runtime::spawn(plugins::run_sources(app.handle().clone()));
             Ok(())
         })

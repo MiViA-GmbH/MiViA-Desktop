@@ -3,6 +3,7 @@ mod active;
 mod app;
 mod convert;
 mod copy;
+mod deliveries;
 mod events;
 mod fields;
 mod files;
@@ -36,8 +37,10 @@ use tokio::sync::{Notify, RwLock};
 use super::cx::Cx;
 use super::setup;
 use active::{release, run_command, send_event, using, within};
+use deliveries::Deliveries;
 use source_state::Sources;
 
+pub(crate) use deliveries::run_deliveries;
 pub(crate) use events::run;
 pub(crate) use forms::{add_source, save_settings, save_source, settings, source};
 pub(crate) use manage::{command, install, list, open, pick, remove};
@@ -80,6 +83,8 @@ pub(crate) struct Plugins {
     offer: Mutex<Option<(String, PathBuf)>>,
     changes: Mutex<Vec<Change>>,
     wake: Notify,
+    deliveries: Mutex<Deliveries>,
+    wake_deliveries: Notify,
     keeping: Mutex<()>,
     sources: Mutex<Sources>,
     wake_sources: Notify,
@@ -131,6 +136,8 @@ impl Plugins {
             offer: Mutex::new(None),
             changes: Mutex::new(Vec::new()),
             wake: Notify::new(),
+            deliveries: Mutex::default(),
+            wake_deliveries: Notify::new(),
             keeping: Mutex::new(()),
             sources: Mutex::default(),
             wake_sources: Notify::new(),
@@ -163,7 +170,12 @@ impl Plugins {
         }
         *self.installed.lock() = installed;
         *self.rejected.lock() = rejected;
+        self.wake_all();
+    }
+
+    fn wake_all(&self) {
         self.wake.notify_one();
+        self.wake_deliveries.notify_one();
         self.wake_sources.notify_one();
     }
 
@@ -172,8 +184,7 @@ impl Plugins {
             return;
         }
         self.changes.lock().extend_from_slice(changes);
-        self.wake.notify_one();
-        self.wake_sources.notify_one();
+        self.wake_all();
     }
 
     pub(super) fn installed(&self) -> Vec<Manifest> {

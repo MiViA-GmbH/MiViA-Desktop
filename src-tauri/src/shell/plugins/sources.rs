@@ -38,8 +38,7 @@ impl Plugins {
         sources.held.remove(id);
         sources.forget(id);
         drop(sources);
-        self.wake_sources.notify_one();
-        self.wake.notify_one();
+        self.wake_all();
     }
 
     pub(super) fn status(&self, key: &Key, language: &str) -> Option<PluginStatus> {
