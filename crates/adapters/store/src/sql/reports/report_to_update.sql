@@ -1,5 +1,5 @@
 SELECT
-	batch_id,
+	batch_id AS series,
 	formats,
 	stale,
 	replaced_by

@@ -1,9 +1,6 @@
-use mivia_ports::store::TxError;
 use rusqlite::types::FromSql;
 use rusqlite::{Params, Transaction};
 use serde::de::DeserializeOwned;
-
-use crate::errors::record_error;
 
 pub(crate) type Read<T> = serde_rusqlite::Result<T>;
 
@@ -40,14 +37,4 @@ pub(crate) fn value<T: FromSql>(
     values: impl Params,
 ) -> Read<Option<T>> {
     Ok(column(tx, query, values)?.into_iter().next())
-}
-
-pub(crate) trait ReadResult<T> {
-    fn tx(self) -> Result<T, TxError>;
-}
-
-impl<T> ReadResult<T> for Read<T> {
-    fn tx(self) -> Result<T, TxError> {
-        self.map_err(|error| record_error(&error))
-    }
 }

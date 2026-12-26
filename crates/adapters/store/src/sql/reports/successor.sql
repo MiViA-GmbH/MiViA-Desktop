@@ -1,10 +1,10 @@
 SELECT
-	c.superseded_by,
-	c.state,
-	c.reason,
-	s.state = 'rejected'
+	computation.superseded_by AS superseded_by,
+	computation.state AS state,
+	computation.reason AS reason,
+	image.state = 'rejected' AS rejected
 FROM
-	computation c
-	JOIN source_file s ON s.id = c.source_file_id
+	computation
+	JOIN source_file image ON image.id = computation.source_file_id
 WHERE
-	c.id = ?1
+	computation.id = ?1

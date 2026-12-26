@@ -136,27 +136,21 @@ impl SqlTx<'_> {
 impl FolderRepo for SqlTx<'_> {
     fn add(&mut self, folder: &NewFolder) -> Result<FolderId, TxError> {
         let (mode, name, custom) = report_folder_columns(&folder.report_folder);
-        let id: i64 = self
-            .tx
-            .prepare_cached(sql!("folders/insert_folder"))
-            .and_then(|mut statement| {
-                statement.query_row(
-                    params![
-                        self.account(),
-                        folder.path.to_string(),
-                        folder.path.key(),
-                        folder.position,
-                        folder.quiet_period_ms,
-                        label_rule(folder.label_rule),
-                        folder.report_settings_json,
-                        mode,
-                        name,
-                        custom
-                    ],
-                    |row| row.get(0),
-                )
-            })
-            .tx()?;
+        let id: i64 = self.required(
+            sql!("folders/insert_folder"),
+            params![
+                self.account(),
+                folder.path.to_string(),
+                folder.path.key(),
+                folder.position,
+                folder.quiet_period_ms,
+                label_rule(folder.label_rule),
+                folder.report_settings_json,
+                mode,
+                name,
+                custom
+            ],
+        )?;
         self.insert_folder_choices(id, folder)?;
         self.record(Change::Folder { id: id.to_string() });
         Ok(FolderId(id))

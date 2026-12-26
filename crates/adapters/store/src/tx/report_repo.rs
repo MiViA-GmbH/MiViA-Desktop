@@ -6,6 +6,7 @@ use mivia_ports::store::reports::{
     PollRow, Readable, ReportSpec, RequestRow, Rerequest, SaveRow, SavedFile, WaitingReport,
 };
 use mivia_ports::store::{NewReport, ReportRepo, TxError};
+use rusqlite::params;
 
 use super::SqlTx;
 
@@ -48,7 +49,10 @@ impl ReportRepo for SqlTx<'_> {
     }
 
     fn begin_request(&mut self, id: ReportPartId, now: Timestamp) -> Result<(), TxError> {
-        self.part_update(id, "requested_at = ?2", now.0)
+        self.run(
+            "UPDATE report_part SET requested_at = ?2 WHERE id = ?1",
+            [id.0, now.0],
+        )
     }
 
     fn requested(
@@ -57,8 +61,10 @@ impl ReportRepo for SqlTx<'_> {
         server_id: &str,
         next_poll: Timestamp,
     ) -> Result<(), TxError> {
-        self.part_update(id, "server_report_id = ?2, attempts = 0", server_id)?;
-        self.set_poll(id, next_poll)
+        self.run(
+            sql!("reports/requested"),
+            params![id.0, server_id, next_poll.0],
+        )
     }
 
     fn request_retry(
@@ -67,8 +73,10 @@ impl ReportRepo for SqlTx<'_> {
         at: Timestamp,
         attempts: u32,
     ) -> Result<(), TxError> {
-        self.part_update(id, "next_attempt_at = ?2", at.0)?;
-        self.part_update(id, "attempts = ?2", attempts)
+        self.run(
+            "UPDATE report_part SET next_attempt_at = ?2, attempts = ?3 WHERE id = ?1",
+            params![id.0, at.0, attempts],
+        )
     }
 
     fn poll_due(&mut self, now: Timestamp) -> Result<Vec<Readable<PollRow>>, TxError> {
@@ -80,7 +88,10 @@ impl ReportRepo for SqlTx<'_> {
     }
 
     fn set_poll(&mut self, id: ReportPartId, at: Timestamp) -> Result<(), TxError> {
-        self.part_update(id, "next_poll_at = ?2", at.0)
+        self.run(
+            "UPDATE report_part SET next_poll_at = ?2 WHERE id = ?1",
+            [id.0, at.0],
+        )
     }
 
     fn rerequest(
@@ -122,7 +133,10 @@ impl ReportRepo for SqlTx<'_> {
     }
 
     fn intend(&mut self, id: ReportPartId, path: &WinPath) -> Result<(), TxError> {
-        self.part_update(id, "intended_name = ?2", path.to_string())
+        self.run(
+            "UPDATE report_part SET intended_name = ?2 WHERE id = ?1",
+            params![id.0, path.to_string()],
+        )
     }
 
     fn saved(&mut self, id: ReportPartId, path: &WinPath, now: Timestamp) -> Result<(), TxError> {

@@ -10,8 +10,8 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use super::SqlTx;
-use super::counters::Counts;
-use crate::errors::{SqlResult, record_error};
+use super::counters::{Counts, Shift};
+use crate::errors::SqlResult;
 
 #[derive(Deserialize)]
 pub(super) struct PartHead {
@@ -96,7 +96,7 @@ impl SqlTx<'_> {
         let mut parts = Vec::new();
         while let Some(row) = rows.next().tx()? {
             let id = ReportPartId(row.get("id").tx()?);
-            let part = serde_rusqlite::from_row(row).map_err(|error| record_error(&error));
+            let part = serde_rusqlite::from_row(row).tx();
             parts.push(readable(id, part)?);
         }
         Ok(parts)
@@ -171,18 +171,6 @@ impl SqlTx<'_> {
         Ok(next.into_iter().flatten().next().map(Timestamp))
     }
 
-    pub(super) fn part_update(
-        &self,
-        id: ReportPartId,
-        set: &str,
-        value: impl rusqlite::ToSql,
-    ) -> Result<(), TxError> {
-        self.run(
-            &format!("UPDATE report_part SET {set} WHERE id = ?1"),
-            params![id.0, value],
-        )
-    }
-
     pub(super) fn ask_again(
         &mut self,
         id: ReportPartId,
@@ -239,7 +227,7 @@ impl SqlTx<'_> {
             reports_total: 1,
             ..Counts::default()
         };
-        self.reports_changed(batch, (Counts::default(), added), now)?;
+        self.reports_changed(batch, Shift::added(added), now)?;
         let event = PartEvent::TooLarge {
             already_split: false,
         };

@@ -1,8 +1,16 @@
 use mivia_ports::store::TxError;
 use mivia_ports::store::pipeline::{Leftover, LeftoverKind};
 use rusqlite::params;
+use serde::Deserialize;
 
 use super::SqlTx;
+
+#[derive(Deserialize)]
+struct LeftoverRecord {
+    id: i64,
+    is_image: bool,
+    server_id: String,
+}
 
 impl SqlTx<'_> {
     pub(super) fn leftover(
@@ -22,17 +30,19 @@ impl SqlTx<'_> {
     }
 
     pub(super) fn server_leftovers(&self) -> Result<Vec<Leftover>, TxError> {
-        self.rows(sql!("pipeline/leftovers"), [self.account()], |row| {
-            let kind = if row.get(1)? {
-                LeftoverKind::Image
-            } else {
-                LeftoverKind::Job
-            };
-            Ok(Leftover {
-                id: row.get(0)?,
-                kind,
-                server_id: row.get(2)?,
+        let found: Vec<LeftoverRecord> =
+            self.records(sql!("pipeline/leftovers"), [self.account()])?;
+        Ok(found
+            .into_iter()
+            .map(|leftover| Leftover {
+                id: leftover.id,
+                kind: if leftover.is_image {
+                    LeftoverKind::Image
+                } else {
+                    LeftoverKind::Job
+                },
+                server_id: leftover.server_id,
             })
-        })
+            .collect())
     }
 }

@@ -10,7 +10,7 @@ use rusqlite::params;
 use serde::Deserialize;
 
 use super::SqlTx;
-use super::counters::Counts;
+use super::counters::{Counts, Shift};
 use super::reports::Member;
 use crate::codec::{COMPUTATION_STATES, computation_state, decode};
 
@@ -141,7 +141,7 @@ impl SqlTx<'_> {
             reports_total: parts,
             ..Counts::default()
         };
-        self.reports_changed(Some(report.series), (Counts::default(), added), now)?;
+        self.reports_changed(Some(report.series), Shift::added(added), now)?;
         Ok(u32::try_from(parts).unwrap_or(u32::MAX))
     }
 }

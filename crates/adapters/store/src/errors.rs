@@ -55,7 +55,17 @@ impl<T> SqlResult<T> for rusqlite::Result<T> {
     }
 }
 
-pub(crate) fn record_error(error: &serde_rusqlite::Error) -> TxError {
+impl<T> SqlResult<T> for serde_rusqlite::Result<T> {
+    fn tx(self) -> Result<T, TxError> {
+        self.map_err(|error| record_error(&error))
+    }
+
+    fn store(self) -> Result<T, StoreError> {
+        self.map_err(|error| read_error(&error))
+    }
+}
+
+fn record_error(error: &serde_rusqlite::Error) -> TxError {
     if let serde_rusqlite::Error::Rusqlite(error) = error {
         return tx_error(error);
     }
@@ -69,7 +79,7 @@ pub(crate) fn record_error(error: &serde_rusqlite::Error) -> TxError {
     TxError::Sql(error.to_string())
 }
 
-pub(crate) fn read_error(error: &serde_rusqlite::Error) -> StoreError {
+fn read_error(error: &serde_rusqlite::Error) -> StoreError {
     match record_error(error) {
         TxError::DiskFull => StoreError::DiskFull,
         TxError::Corrupt(problem) => StoreError::Tx(TxError::Corrupt(problem)),

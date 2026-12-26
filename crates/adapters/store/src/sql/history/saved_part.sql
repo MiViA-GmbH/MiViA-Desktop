@@ -1,26 +1,26 @@
 SELECT
-	r.batch_id,
-	r.id,
+	report.batch_id AS series,
+	report.id AS report,
 	json_object(
 		'part',
-		p.part_no,
+		part.part_no,
 		'parts',
-		p.part_count,
+		part.part_count,
 		'format',
-		p.format,
+		part.format,
 		'sha256',
-		lower(hex(p.sha256)),
+		lower(hex(part.sha256)),
 		'size',
-		p.size,
+		part.size,
 		'appVersion',
-		p.app_version,
+		part.app_version,
 		'serverVersion',
-		p.server_version,
+		part.server_version,
 		'serverReportId',
-		p.server_report_id
-	)
+		part.server_report_id
+	) AS details
 FROM
-	report_part p
-	JOIN report r ON r.id = p.report_id
+	report_part part
+	JOIN report ON report.id = part.report_id
 WHERE
-	p.id = ?1
+	part.id = ?1

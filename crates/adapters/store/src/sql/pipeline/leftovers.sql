@@ -1,6 +1,6 @@
 SELECT
 	id,
-	kind = 'image',
+	kind = 'image' AS is_image,
 	server_id
 FROM
 	server_cleanup

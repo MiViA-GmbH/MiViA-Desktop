@@ -6,7 +6,7 @@ use rusqlite::Transaction;
 use tokio::sync::Mutex;
 
 use crate::config::configure_reader;
-use crate::errors::{SqlResult, call_error, read_error};
+use crate::errors::{SqlResult, call_error};
 use crate::read::Read;
 
 type Slot = Mutex<Option<tokio_rusqlite::Connection>>;
@@ -56,7 +56,7 @@ impl Readers {
                 let revision: i64 = tx
                     .query_row("SELECT revision FROM meta", [], |row| row.get(0))
                     .store()?;
-                let value = work(&tx, revision.to_string()).map_err(|error| read_error(&error))?;
+                let value = work(&tx, revision.to_string()).store()?;
                 tx.commit().store()?;
                 Ok(value)
             })

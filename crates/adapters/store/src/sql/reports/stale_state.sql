@@ -1,8 +1,8 @@
 SELECT
-	batch_id,
+	batch_id AS series,
 	stale,
 	replaced_by IS NULL
-	AND deleted_at IS NULL,
+	AND deleted_at IS NULL AS counts,
 	(
 		SELECT
 			count(*)
@@ -10,7 +10,7 @@ SELECT
 			report_part
 		WHERE
 			report_id = report.id
-	)
+	) AS parts
 FROM
 	report
 WHERE

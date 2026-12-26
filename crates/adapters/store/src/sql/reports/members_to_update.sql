@@ -1,12 +1,12 @@
 SELECT
-	m.computation_id,
-	m.label
+	member.computation_id AS computation,
+	member.label AS label
 FROM
-	report_member m
-	JOIN computation c ON c.id = m.computation_id
-	JOIN batch b ON b.id = c.batch_id
+	report_member member
+	JOIN computation ON computation.id = member.computation_id
+	JOIN batch series ON series.id = computation.batch_id
 WHERE
-	m.report_id = ?1
-	AND b.deleted_at IS NULL
+	member.report_id = ?1
+	AND series.deleted_at IS NULL
 ORDER BY
-	m.seq
+	member.seq

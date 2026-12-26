@@ -1,11 +1,11 @@
 SELECT
-	r.batch_id,
-	r.id,
-	p.file_path
+	report.batch_id AS series,
+	report.id AS report,
+	part.file_path AS path
 FROM
-	report_part p
-	JOIN report r ON r.id = p.report_id
+	report_part part
+	JOIN report ON report.id = part.report_id
 WHERE
-	p.id = ?1
-	AND r.account_id = ?2
-	AND r.deleted_at IS NULL
+	part.id = ?1
+	AND report.account_id = ?2
+	AND report.deleted_at IS NULL

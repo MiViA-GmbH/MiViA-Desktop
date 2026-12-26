@@ -4,13 +4,12 @@ use mivia_domain::path::WinPath;
 use mivia_ports::ipc::change::Change;
 use mivia_ports::store::TxError;
 use mivia_ports::store::history::{MoveSet, Moved, NewEvent, Trigger};
-use rusqlite::{OptionalExtension, params};
+use rusqlite::params;
 use serde::Deserialize;
 
 use super::SqlTx;
-use super::counters::Counts;
+use super::counters::{Counts, Shift};
 use super::history::json;
-use crate::errors::SqlResult;
 
 #[derive(Deserialize)]
 struct MoveHead {
@@ -19,6 +18,13 @@ struct MoveHead {
     replacement_saved: bool,
     moved: bool,
     unsaved: u32,
+}
+
+#[derive(Deserialize)]
+struct PartToMove {
+    series: Option<BatchId>,
+    report: ReportId,
+    path: Option<String>,
 }
 
 impl SqlTx<'_> {
@@ -32,13 +38,10 @@ impl SqlTx<'_> {
             return Ok(());
         };
         let how = if keep_stale { "dismissed" } else { "opened" };
-        let changed = self
-            .tx
-            .execute(
-                sql!("reports/settle"),
-                params![batch, now.0, how, keep_stale],
-            )
-            .tx()?;
+        let changed = self.changed_rows(
+            sql!("reports/settle"),
+            params![batch, now.0, how, keep_stale],
+        )?;
         if changed > 0 {
             self.record(Change::NeedsAttention);
         }
@@ -50,16 +53,10 @@ impl SqlTx<'_> {
         id: ReportId,
         now: Timestamp,
     ) -> Result<Option<BatchId>, TxError> {
-        let batch: Option<Option<i64>> = self
-            .tx
-            .query_row(
-                sql!("reports/keep_report"),
-                params![id.0, self.account(), now.0],
-                |row| row.get(0),
-            )
-            .optional()
-            .tx()?;
-        let batch = batch.ok_or(TxError::NotFound)?;
+        let batch: Option<i64> = self.required(
+            sql!("reports/keep_report"),
+            params![id.0, self.account(), now.0],
+        )?;
         self.settle(batch, now, true)?;
         let mut event = NewEvent::new("attention_cleared", Trigger::User, now);
         event.batch = batch.map(BatchId);
@@ -91,14 +88,8 @@ impl SqlTx<'_> {
         path: &WinPath,
         how: Moved,
     ) -> Result<(), TxError> {
-        let (batch, report, before): (Option<i64>, i64, Option<String>) = self
-            .tx
-            .query_row(
-                sql!("reports/part_to_move"),
-                [part.0, self.account()],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .tx()?;
+        let moved: PartToMove =
+            self.first_record(sql!("reports/part_to_move"), [part.0, self.account()])?;
         self.run(
             sql!("reports/record_move"),
             params![part.0, path.to_string(), moved_at(how)],
@@ -108,13 +99,13 @@ impl SqlTx<'_> {
             Moved::Restored(at) => ("restored_from_replaced", at),
         };
         let mut event = NewEvent::new(action, Trigger::User, at);
-        event.batch = batch.map(BatchId);
-        event.report = Some(ReportId(report));
-        event.before = Some(json(&[("path", before.unwrap_or_default())]));
+        event.batch = moved.series;
+        event.report = Some(moved.report);
+        event.before = Some(json(&[("path", moved.path.unwrap_or_default())]));
         event.after = Some(json(&[("path", path.to_string())]));
         self.log_event(&event)?;
-        self.reports_changed(batch, (Counts::default(), Counts::default()), at)?;
-        Ok(())
+        let series = moved.series.map(|series| series.0);
+        self.reports_changed(series, Shift::added(Counts::default()), at)
     }
 }
 

@@ -310,8 +310,6 @@ impl PipelineRepo for SqlTx<'_> {
     }
 
     fn queued_choices(&mut self) -> Result<Vec<(ComputationId, String)>, TxError> {
-        self.rows(sql!("pipeline/queued_choices"), [self.account()], |row| {
-            Ok((ComputationId(row.get(0)?), row.get(1)?))
-        })
+        self.records(sql!("pipeline/queued_choices"), [self.account()])
     }
 }

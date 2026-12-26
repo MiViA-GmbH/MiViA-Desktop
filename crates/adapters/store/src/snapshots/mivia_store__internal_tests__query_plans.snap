@@ -177,8 +177,8 @@ folders/set_waiting:
 history/batch_events:
   SEARCH history_event USING INDEX history_event_batch (batch_id=? AND id<?)
 history/candidates:
-  SEARCH c USING INDEX computation_by_batch (batch_id=?)
-  SEARCH s USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH computation USING INDEX computation_by_batch (batch_id=?)
+  SEARCH image USING INTEGER PRIMARY KEY (rowid=?)
 history/custom_row:
   SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
   CORRELATED SCALAR SUBQUERY 1
@@ -211,8 +211,8 @@ history/saved_files:
   SEARCH r USING COVERING INDEX report_by_batch (batch_id=?)
   SEARCH p USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
 history/saved_part:
-  SEARCH p USING INTEGER PRIMARY KEY (rowid=?)
-  SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH part USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
 history/series_by_id:
   SEARCH batch USING INTEGER PRIMARY KEY (rowid=?)
   LIST SUBQUERY 1
@@ -304,6 +304,8 @@ intake/set_series_label:
   SEARCH batch USING INTEGER PRIMARY KEY (rowid=?)
 intake/store_read:
   SEARCH source_file USING INTEGER PRIMARY KEY (rowid=?)
+intake/stored_state:
+  SEARCH source_file USING INTEGER PRIMARY KEY (rowid=?)
 intake/touch_series:
   SEARCH batch USING INTEGER PRIMARY KEY (rowid=?)
 intake/update_state:
@@ -379,6 +381,8 @@ pipeline/store_attempt_key:
   SEARCH computation USING INTEGER PRIMARY KEY (rowid=?)
 pipeline/store_uploaded:
   SEARCH source_file USING INTEGER PRIMARY KEY (rowid=?)
+pipeline/stored_state:
+  SEARCH computation USING INTEGER PRIMARY KEY (rowid=?)
 pipeline/submit_due:
   SEARCH computation USING INDEX computation_claim (state=? AND next_attempt_at<?)
   LIST SUBQUERY 1
@@ -434,9 +438,9 @@ reports/keep_first_half:
 reports/keep_report:
   SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
 reports/members_to_update:
-  SEARCH m USING PRIMARY KEY (report_id=?)
-  SEARCH c USING INTEGER PRIMARY KEY (rowid=?)
-  SEARCH b USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH member USING PRIMARY KEY (report_id=?)
+  SEARCH computation USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH series USING INTEGER PRIMARY KEY (rowid=?)
 reports/move_head:
   SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
   CORRELATED SCALAR SUBQUERY 1
@@ -472,11 +476,11 @@ reports/part_members:
   SEARCH computation USING INTEGER PRIMARY KEY (rowid=?)
   SEARCH reused USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
 reports/part_row:
-  SEARCH p USING INTEGER PRIMARY KEY (rowid=?)
-  SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH part USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
 reports/part_to_move:
-  SEARCH p USING INTEGER PRIMARY KEY (rowid=?)
-  SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH part USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
 reports/poll_due:
   SEARCH p USING INDEX report_part_due (state=? AND next_poll_at<?)
   SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
@@ -500,6 +504,8 @@ reports/replaces:
   SEARCH o USING INDEX sqlite_autoindex_report_part_1 (report_id=? AND part_no=? AND format=?)
 reports/report_to_update:
   SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
+reports/requested:
+  SEARCH report_part USING INTEGER PRIMARY KEY (rowid=?)
 reports/save_due:
   SEARCH p USING INDEX report_part_save (next_attempt_at<?)
   SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
@@ -530,8 +536,8 @@ reports/stale_state:
   CORRELATED SCALAR SUBQUERY 1
   SEARCH report_part USING COVERING INDEX sqlite_autoindex_report_part_1 (report_id=?)
 reports/successor:
-  SEARCH c USING INTEGER PRIMARY KEY (rowid=?)
-  SEARCH s USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH computation USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH image USING INTEGER PRIMARY KEY (rowid=?)
 reports/take_next_numbers:
   SEARCH report_part USING INDEX sqlite_autoindex_report_part_1 (report_id=? AND part_no<?)
 reports/update_part:

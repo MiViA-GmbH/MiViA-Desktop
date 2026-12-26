@@ -1,13 +1,13 @@
 SELECT
-	r.batch_id,
-	p.state,
-	p.error,
-	r.stale = 1
-	AND r.replaced_by IS NULL
+	report.batch_id AS series,
+	part.state AS state,
+	part.error AS reason,
+	report.stale = 1
+	AND report.replaced_by IS NULL AS in_stale_report
 FROM
-	report_part p
-	JOIN report r ON r.id = p.report_id
+	report_part part
+	JOIN report ON report.id = part.report_id
 WHERE
-	p.id = ?1
-	AND r.account_id = ?2
-	AND r.deleted_at IS NULL
+	part.id = ?1
+	AND report.account_id = ?2
+	AND report.deleted_at IS NULL

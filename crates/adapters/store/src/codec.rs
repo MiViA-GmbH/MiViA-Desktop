@@ -138,16 +138,23 @@ const fn part_failure(failure: PartFailure) -> &'static str {
     }
 }
 
+#[derive(Deserialize)]
+pub(crate) struct StoredState {
+    pub(crate) series: i64,
+    pub(crate) state: String,
+    pub(crate) reason: Option<String>,
+}
+
 pub(crate) fn decode<T: Copy>(
     what: &str,
     all: &[T],
     encode: fn(T) -> Coded,
-    stored: (&str, Option<&str>),
+    (state, reason): (&str, Option<&str>),
 ) -> Result<T, TxError> {
     all.iter()
         .copied()
-        .find(|candidate| encode(*candidate) == stored)
-        .ok_or_else(|| corrupt(what, stored.0, stored.1))
+        .find(|candidate| encode(*candidate) == (state, reason))
+        .ok_or_else(|| corrupt(what, state, reason))
 }
 
 pub(crate) const fn closure_reason(reason: ClosureReason) -> &'static str {

@@ -1,4 +1,4 @@
-use mivia_domain::batch::{ClosureReason, closed_sort_at};
+use mivia_domain::batch::ClosureReason;
 use mivia_domain::ids::{BatchId, SourceFileId, Timestamp};
 use mivia_domain::natural::sort_key;
 use mivia_domain::source_file::SourceFileEvent;
@@ -7,7 +7,8 @@ use mivia_ports::store::history::{
     DeleteRequest, DeleteTarget, Deletion, MovablePart, NewEvent, Trigger,
 };
 use mivia_ports::store::{BatchRepo, SourceFileRepo, TxError};
-use rusqlite::{OptionalExtension, params};
+use rusqlite::params;
+use serde::Deserialize;
 
 use super::batches::write_search_doc;
 use super::history::json;
@@ -36,31 +37,22 @@ fn deleted_event(
     event
 }
 
+#[derive(Deserialize)]
+struct LiveSeries {
+    open: bool,
+    label: String,
+}
+
 impl SqlTx<'_> {
-    fn live_batch(&self, batch: BatchId) -> Result<(bool, String), TxError> {
-        let found = self
-            .tx
-            .query_row(
-                sql!("delete/live_batch"),
-                [batch.0, self.account()],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()
-            .tx()?;
-        found.ok_or(TxError::NotFound)
+    fn live_batch(&self, batch: BatchId) -> Result<LiveSeries, TxError> {
+        self.first_record(sql!("delete/live_batch"), [batch.0, self.account()])
     }
 
     fn image_label(&self, batch: BatchId, file: SourceFileId) -> Result<String, TxError> {
-        let found = self
-            .tx
-            .query_row(
-                sql!("delete/image_label"),
-                [file.0, batch.0, self.account()],
-                |row| row.get(0),
-            )
-            .optional()
-            .tx()?;
-        found.ok_or(TxError::NotFound)
+        self.required(
+            sql!("delete/image_label"),
+            [file.0, batch.0, self.account()],
+        )
     }
 
     fn stop_work(&mut self, files: &[i64], now: Timestamp) -> Result<(), TxError> {
@@ -102,21 +94,11 @@ impl SqlTx<'_> {
         server: bool,
         now: Timestamp,
     ) -> Result<(), TxError> {
-        let latest: Option<i64> = self
-            .tx
-            .query_row("SELECT max(sort_at) FROM batch WHERE open = 0", [], |row| {
-                row.get(0)
-            })
-            .tx()?;
-        let sort_at = closed_sort_at(now, latest);
-        let trash: i64 = self
-            .tx
-            .query_row(
-                sql!("delete/trash"),
-                params![batch.0, now.0, sort_at, sort_key(""), server],
-                |row| row.get(0),
-            )
-            .tx()?;
+        let sort_at = self.next_sort_at(now)?;
+        let trash: i64 = self.required(
+            sql!("delete/trash"),
+            params![batch.0, now.0, sort_at, sort_key(""), server],
+        )?;
         self.run(sql!("delete/move_member"), [file.0, trash])?;
         self.run(
             "UPDATE computation SET batch_id = ?2 WHERE source_file_id = ?1",
@@ -128,14 +110,7 @@ impl SqlTx<'_> {
     }
 
     fn trash_series(&self, batch: BatchId) -> Result<(), TxError> {
-        let sort_at: i64 = self
-            .tx
-            .query_row(
-                "SELECT sort_at FROM batch WHERE id = ?1",
-                [batch.0],
-                |row| row.get(0),
-            )
-            .tx()?;
+        let sort_at: i64 = self.required("SELECT sort_at FROM batch WHERE id = ?1", [batch.0])?;
         self.run("DELETE FROM batch_search WHERE rowid = ?1", [sort_at])
     }
 
@@ -173,7 +148,7 @@ impl SqlTx<'_> {
         now: Timestamp,
     ) -> Result<(Vec<i64>, String), TxError> {
         let batch = target.batch();
-        let (open, label) = self.live_batch(batch)?;
+        let LiveSeries { open, label } = self.live_batch(batch)?;
         match target {
             DeleteTarget::Series(_) => {
                 if open {

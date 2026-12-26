@@ -5,22 +5,22 @@ use mivia_ports::store::{NewSourceFile, SourceFileRepo, TxError};
 use rusqlite::params;
 
 use super::SqlTx;
-use super::counters::{self, Counts};
-use crate::codec::{SOURCE_STATES, decode, source_state};
+use super::counters::{self, Shift};
+use crate::codec::{SOURCE_STATES, StoredState, decode, source_state};
 use crate::errors::SqlResult;
 
 impl SqlTx<'_> {
     pub(super) fn batch_changed(
         &mut self,
         batch_id: i64,
-        change: (Counts, Counts),
+        change: Shift,
         now: Timestamp,
     ) -> Result<(), TxError> {
         counters::shift(self.tx, batch_id, change, now).tx()?;
         self.record(Change::BatchItems {
             batch_id: batch_id.to_string(),
         });
-        if change.1.problems > change.0.problems {
+        if change.after.problems > change.before.problems {
             self.record(Change::NeedsAttention);
         }
         Ok(())
@@ -30,28 +30,22 @@ impl SqlTx<'_> {
 impl SourceFileRepo for SqlTx<'_> {
     fn add(&mut self, file: &NewSourceFile) -> Result<SourceFileId, TxError> {
         let size = i64::try_from(file.size).map_err(|_| TxError::Conflict)?;
-        let id: i64 = self
-            .tx
-            .prepare_cached(sql!("intake/insert_file"))
-            .and_then(|mut statement| {
-                statement.query_row(
-                    params![
-                        self.account(),
-                        file.batch_id.0,
-                        file.path.to_string(),
-                        file.label,
-                        size,
-                        file.mtime.0,
-                        file.next_attempt_at.0
-                    ],
-                    |row| row.get(0),
-                )
-            })
-            .tx()?;
-        let change = (
-            counters::source_file(None),
-            counters::source_file(Some(SourceFileState::Detected)),
-        );
+        let id: i64 = self.required(
+            sql!("intake/insert_file"),
+            params![
+                self.account(),
+                file.batch_id.0,
+                file.path.to_string(),
+                file.label,
+                size,
+                file.mtime.0,
+                file.next_attempt_at.0
+            ],
+        )?;
+        let change = Shift {
+            before: counters::source_file(None),
+            after: counters::source_file(Some(SourceFileState::Detected)),
+        };
         self.batch_changed(file.batch_id.0, change, file.mtime)?;
         Ok(SourceFileId(id))
     }
@@ -62,31 +56,21 @@ impl SourceFileRepo for SqlTx<'_> {
         event: SourceFileEvent,
         now: Timestamp,
     ) -> Result<SourceFileState, TxError> {
-        let (batch_id, state, reason): (i64, String, Option<String>) = self
-            .tx
-            .query_row(
-                "SELECT batch_id, state, reason FROM source_file WHERE id = ?1 AND account_id = ?2",
-                [id.0, self.account()],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .tx()?;
-        let before = decode(
-            "source file",
-            &SOURCE_STATES,
-            source_state,
-            (&state, reason.as_deref()),
-        )?;
+        let stored: StoredState =
+            self.first_record(sql!("intake/stored_state"), [id.0, self.account()])?;
+        let state = (stored.state.as_str(), stored.reason.as_deref());
+        let before = decode("source file", &SOURCE_STATES, source_state, state)?;
         let after = before.apply(event)?;
         let (code, detail) = source_state(after);
-        self.tx
-            .prepare_cached(sql!("intake/update_state"))
-            .and_then(|mut statement| statement.execute(params![id.0, code, detail, now.0]))
-            .tx()?;
-        let change = (
-            counters::source_file(Some(before)),
-            counters::source_file(Some(after)),
-        );
-        self.batch_changed(batch_id, change, now)?;
+        self.run(
+            sql!("intake/update_state"),
+            params![id.0, code, detail, now.0],
+        )?;
+        let change = Shift {
+            before: counters::source_file(Some(before)),
+            after: counters::source_file(Some(after)),
+        };
+        self.batch_changed(stored.series, change, now)?;
         Ok(after)
     }
 }
