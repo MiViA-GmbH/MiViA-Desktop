@@ -200,6 +200,7 @@ NamedFile string staged_name = 1;
 NotifyRequest Text text = 2;
 NotifyRequest Text title = 1;
 NotifyRequest optional Target target = 3;
+NotifyResponse bool shown = 1;
 OpenRequest Target target = 1;
 OwnPlace OWN_PLACE_SETTINGS = 2;
 OwnPlace OWN_PLACE_UNSPECIFIED = 0;

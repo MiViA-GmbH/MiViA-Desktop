@@ -110,8 +110,9 @@ pub(super) async fn notify(
             open_later(&clicked, request.target.as_ref());
         })
     });
-    shown.await?;
-    Ok(NotifyResponse {})
+    Ok(NotifyResponse {
+        shown: shown.await?,
+    })
 }
 
 fn open_later(plugin: &PluginApp, target: Option<&Target>) {

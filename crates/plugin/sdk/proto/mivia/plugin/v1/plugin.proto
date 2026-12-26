@@ -188,7 +188,9 @@ message NotifyRequest {
   optional Target target = 3;
 }
 
-message NotifyResponse {}
+message NotifyResponse {
+  bool shown = 1;
+}
 
 message OpenRequest {
   Target target = 1;

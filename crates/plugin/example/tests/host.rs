@@ -119,7 +119,7 @@ impl AppApi for FakeApp {
     }
 
     async fn notify(&self, _: Request<NotifyRequest>) -> Result<Response<NotifyResponse>, Status> {
-        Ok(Response::new(NotifyResponse {}))
+        Ok(Response::new(NotifyResponse { shown: true }))
     }
 }
 
