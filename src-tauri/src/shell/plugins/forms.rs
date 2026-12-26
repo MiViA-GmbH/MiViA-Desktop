@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use mivia_plugin_host::{Manifest, PackageError, PluginError, Provided};
 use mivia_plugin_sdk::Capability;
 use mivia_plugin_sdk::v1::{CheckSettingsRequest, Event, EventKind};
@@ -9,16 +11,21 @@ use tauri::{AppHandle, Manager};
 use super::fields::{fill, views};
 use super::kept::{self, KeptSource, Sealed, Values};
 use super::manage::failed;
-use super::{UseError, language, release, send_event, using};
+use super::{UseError, language, release, send_event, using, within};
 use crate::shell::cx::Cx;
 use crate::shell::folders;
+
+const CHECK_LIMIT: Duration = Duration::from_mins(1);
 
 async fn check(
     app: &AppHandle,
     id: &str,
     request: CheckSettingsRequest,
 ) -> Result<FormOutcome, AppError> {
-    let checked = using(app, id, async |plugin| plugin.check_settings(request).await).await;
+    let checked = using(app, id, async |plugin| {
+        within(CHECK_LIMIT, plugin.check_settings(request)).await
+    })
+    .await;
     release(app, id).await;
     let language = language(app).await;
     let answer = match checked {

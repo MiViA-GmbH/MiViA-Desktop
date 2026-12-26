@@ -162,6 +162,7 @@ File names are lowercase ASCII. The app checks the signature and every file befo
 
 - `call` can run several times at once. Protect shared state, for example the connection to a device.
 - When the app cancels a call, its future is dropped. Leave devices in a safe state.
+- Answer `start_source` and `check_settings` within a minute and `stop_source` within 10 seconds. A plugin that hangs is ended when the user removes or updates it.
 - `run` returns when the app stops the plugin. Close devices after it returns; the app ends the process after 5 seconds.
 - One message can hold 64 MB. Pass images and other large data as files.
 - Write log lines to stderr, the app adds them to its log. Never log secrets or personal data.

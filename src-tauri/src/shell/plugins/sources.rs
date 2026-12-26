@@ -12,11 +12,13 @@ use tauri_specta::Event;
 
 use super::kept::{self, KeptSource};
 use super::source_state::{Key, Started, StatusEntry};
-use super::{Plugins, UseError, declares, using};
+use super::{Plugins, UseError, declares, using, within};
 use crate::shell::cx::Cx;
 use crate::shell::events::PluginsChanged;
 
 const TICK: Duration = Duration::from_secs(5);
+const START_LIMIT: Duration = Duration::from_mins(1);
+const STOP_LIMIT: Duration = Duration::from_secs(10);
 
 impl Plugins {
     pub(super) fn has_running_source(&self, id: &str) -> bool {
@@ -189,7 +191,7 @@ async fn start(app: &AppHandle, key: &Key, source: &KeptSource, name: &str) {
     let plugins = &app.state::<Cx>().plugins;
     let saved = plugins.starting(key);
     let started = using(app, &key.plugin, async |plugin| {
-        plugin.start_source(request).await?;
+        within(START_LIMIT, plugin.start_source(request)).await?;
         plugin.pid().ok_or(PluginError::Gone)
     });
     match started.await {
@@ -226,7 +228,9 @@ async fn stop(app: &AppHandle, key: &Key) {
     if let Some(source) = kept.sources.get(&key.source) {
         let request = request(source.provider.clone());
         let stopped = using(app, &key.plugin, async |plugin| {
-            plugin.stop_source(request).await.map(drop)
+            within(STOP_LIMIT, plugin.stop_source(request))
+                .await
+                .map(drop)
         });
         if let Err(error) = stopped.await {
             tracing::warn!(plugin = %key.plugin, %error, "plugin.sourceNotStopped");

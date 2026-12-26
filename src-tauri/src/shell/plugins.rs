@@ -1,4 +1,5 @@
 mod act;
+mod active;
 mod app;
 mod convert;
 mod copy;
@@ -23,19 +24,18 @@ use std::time::Duration;
 
 use mivia_domain::naming::Language;
 use mivia_plugin_host::{
-    Manifest, PackageError, Place, PluginError, PluginStore, Running, StartError, Trust, start,
+    Manifest, PackageError, PluginError, PluginStore, Running, StartError, Trust,
 };
 use mivia_plugin_sdk::Capability;
-use mivia_plugin_sdk::v1::{Event, Target};
 use mivia_ports::ipc::change::Change;
 use mivia_ports::ipc::plugins::RejectedPlugin;
 use parking_lot::Mutex;
 use tauri::{AppHandle, Manager};
-use tokio::sync::{Notify, RwLock, RwLockReadGuard};
+use tokio::sync::{Notify, RwLock};
 
 use super::cx::Cx;
 use super::setup;
-use app::PluginApp;
+use active::{release, run_command, send_event, using, within};
 use source_state::Sources;
 
 pub(crate) use events::run;
@@ -45,6 +45,7 @@ pub(crate) use sources::run as run_sources;
 pub(crate) use window::{CallFailure, SCHEME, call, closed, serve};
 
 const STOP_ALL: Duration = Duration::from_secs(4);
+const IN_USE: Duration = Duration::from_secs(5);
 const SUPPORTED: &[Capability] = &[
     Capability::AppRead,
     Capability::AccountRead,
@@ -209,6 +210,16 @@ impl Plugins {
         }
     }
 
+    async fn force_stop(&self, id: &str) {
+        let slot = self.slot(id);
+        let is_free = tokio::time::timeout(IN_USE, slot.write()).await.is_ok();
+        if !is_free && let Some(running) = slot.read().await.as_ref() {
+            tracing::warn!(plugin = id, "plugin.killedInUse");
+            running.kill();
+        }
+        self.stop(id).await;
+    }
+
     pub(crate) async fn stop_all(&self) {
         self.close_sources();
         let stopping = async {
@@ -238,81 +249,6 @@ pub(super) async fn blocking<T: Send + 'static>(
     tokio::task::spawn_blocking(move || work(&app.state::<Cx>().plugins))
         .await
         .map_err(|_| UseError::Task)
-}
-
-async fn launch(app: &AppHandle, id: &str) -> Result<Running, UseError> {
-    let name = id.to_owned();
-    let opened = blocking(app, move |plugins| -> Result<_, PackageError> {
-        let verified = plugins.store.open(&name)?;
-        let own = plugins.data_dir(&name);
-        Ok((verified, own))
-    });
-    let (verified, own) = opened.await??;
-    let language = language(app).await;
-    let service = PluginApp::new(app.clone(), id.to_owned(), &own);
-    let place = Place {
-        data_dir: own.join("files"),
-        inbox_dir: own.join("inbox"),
-        outbox_dir: own.join("outbox"),
-        language: language.to_owned(),
-    };
-    let running = start(verified, &place, Arc::new(service)).await?;
-    tracing::info!(plugin = id, version = %running.manifest().version, "plugin.started");
-    Ok(running)
-}
-
-async fn using<T>(
-    app: &AppHandle,
-    id: &str,
-    work: impl AsyncFnOnce(&Running) -> Result<T, PluginError>,
-) -> Result<T, UseError> {
-    let slot = app.state::<Cx>().plugins.slot(id);
-    let ready = |slot: &Option<Running>| slot.as_ref().is_some_and(|plugin| !plugin.has_ended());
-    let mut guard = slot.read().await;
-    if !ready(&guard) {
-        drop(guard);
-        let mut starting = slot.write().await;
-        if !ready(&starting) {
-            if let Some(ended) = starting.take() {
-                ended.stop().await;
-            }
-            *starting = Some(launch(app, id).await?);
-        }
-        guard = tokio::sync::RwLockWriteGuard::downgrade(starting);
-    }
-    let running: RwLockReadGuard<'_, Option<Running>> = guard;
-    match running.as_ref() {
-        Some(running) => Ok(work(running).await?),
-        None => Err(PluginError::Gone.into()),
-    }
-}
-
-async fn release(app: &AppHandle, id: &str) {
-    let plugins = &app.state::<Cx>().plugins;
-    let is_open = app.get_webview_window(&window::label(id)).is_some();
-    if !is_open && !plugins.has_running_source(id) {
-        plugins.stop(id).await;
-    }
-}
-
-pub(super) async fn send_event(app: &AppHandle, id: &str, event: Event) -> Result<(), UseError> {
-    let sent = using(app, id, async |plugin| plugin.send_event(event).await).await;
-    release(app, id).await;
-    sent
-}
-
-pub(super) async fn run_command(
-    app: &AppHandle,
-    id: &str,
-    command: &str,
-    target: Target,
-) -> Result<(), UseError> {
-    let ran = using(app, id, async |plugin| {
-        plugin.run_command(command, target).await.map(drop)
-    });
-    let ran = ran.await;
-    release(app, id).await;
-    ran
 }
 
 pub(super) fn declares(manifest: &Manifest, capability: Capability) -> bool {

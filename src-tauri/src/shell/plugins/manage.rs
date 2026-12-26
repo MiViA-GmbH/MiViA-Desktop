@@ -175,7 +175,7 @@ pub(crate) async fn install(app: &AppHandle, pick_id: &str) -> Result<PluginsVie
     let manifest = read.and_then(|manifest| Ok(manifest?)).map_err(failed)?;
     window::close(app, &manifest.id);
     cx.plugins.hold(&manifest.id);
-    cx.plugins.stop(&manifest.id).await;
+    cx.plugins.force_stop(&manifest.id).await;
     let done = blocking(app, move |plugins| {
         let installed = plugins.store.install(&path);
         plugins.refresh();
@@ -192,7 +192,7 @@ pub(crate) async fn remove(app: &AppHandle, id: String) -> Result<PluginsView, A
     let cx = app.state::<Cx>();
     window::close(app, &id);
     cx.plugins.hold(&id);
-    cx.plugins.stop(&id).await;
+    cx.plugins.force_stop(&id).await;
     tracing::info!(plugin = %id, "plugin.removing");
     let removing = id.clone();
     let done = blocking(app, move |plugins| {

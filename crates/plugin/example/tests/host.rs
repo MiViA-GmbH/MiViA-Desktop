@@ -358,6 +358,24 @@ async fn a_crashed_plugin_has_ended_although_its_helper_lives() {
 }
 
 #[tokio::test]
+async fn a_hanging_call_ends_when_the_plugin_is_killed() {
+    for method in ["wait", "block"] {
+        let dir = TempDir::new().unwrap();
+        let plugin = stubborn(&dir).await;
+        let pid = plugin.pid().unwrap();
+        let call = plugin.call(method, "null".to_owned());
+        let kill = async {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            plugin.kill();
+        };
+        let both = async { tokio::join!(call, kill).0 };
+        let answer = tokio::time::timeout(Duration::from_secs(5), both).await;
+        assert_eq!(answer.unwrap(), Err(PluginError::Gone));
+        assert!(gone(pid).await);
+    }
+}
+
+#[tokio::test]
 async fn a_program_that_is_no_plugin_fails_to_start() {
     let dir = TempDir::new().unwrap();
     let app = Arc::new(FakeApp {

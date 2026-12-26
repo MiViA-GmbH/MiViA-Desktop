@@ -251,6 +251,12 @@ impl Running {
         }
     }
 
+    pub fn kill(&self) {
+        if let Err(error) = self.job.terminate() {
+            tracing::warn!(%error, "plugin.killFailed");
+        }
+    }
+
     pub async fn stop(self) {
         let Self {
             client,
