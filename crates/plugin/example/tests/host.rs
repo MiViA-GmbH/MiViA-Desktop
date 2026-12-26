@@ -511,7 +511,10 @@ fn an_interrupted_update_keeps_the_old_version() {
     std::fs::rename(root.join("example"), root.join(".outgoing-example")).unwrap();
 
     assert_eq!(store.list().unwrap().len(), 1);
+    let of_another = root.join(".outgoing-camera");
+    std::fs::create_dir(&of_another).unwrap();
     store.open("example").unwrap();
+    assert!(of_another.exists());
 }
 
 #[test]
