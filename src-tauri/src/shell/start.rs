@@ -19,7 +19,7 @@ use mivia_ports::store::SettingsScope;
 use mivia_ports::store::history::Actor;
 use mivia_preview::Renderer;
 use mivia_server::{ClientRoute, build_clients, user_agent};
-use mivia_store::{SqliteStore, StoreConfig};
+use mivia_store::{OpenError, SqliteStore, StoreConfig};
 use tauri::async_runtime::spawn;
 use tauri::{AppHandle, Manager};
 
@@ -29,7 +29,8 @@ use super::launch::Launch;
 use super::shutdown::Shutdown;
 use super::telemetry::{self, Telemetry};
 use super::{
-    account, e2e, integration, locale, mark, one_off, pipeline, setup, tray, update, window,
+    account, e2e, integration, locale, mark, one_off, pipeline, recovery, setup, tray, update,
+    window,
 };
 use crate::instance;
 
@@ -42,13 +43,16 @@ const DEFAULT_ORIGIN: &str = "https://app.mivia.ai";
 pub(super) async fn init(app: AppHandle, shutdown: Arc<Shutdown>, launch: Launch) {
     let (observer, commits) = feed::channel();
     spawn(feed::run(app.clone(), commits));
-    let Some(store) = open_store(&launch, observer).await else {
+    let Some(store) = open_store(&launch, Arc::new(observer)).await else {
+        app.exit(1);
         return;
     };
     shutdown.attach_store(Arc::clone(&store));
     mark("db_ready");
     e2e::prepare(&app, &store, &launch).await;
     let Some(services) = services(store, &launch) else {
+        super::show_start_error();
+        app.exit(1);
         return;
     };
     shutdown.attach_services(Arc::clone(&services));
@@ -71,12 +75,20 @@ pub(super) async fn init(app: AppHandle, shutdown: Arc<Shutdown>, launch: Launch
     spawn(background(services, app, completed));
 }
 
-async fn open_store(launch: &Launch, observer: Feed) -> Option<Arc<SqliteStore>> {
+async fn open_store(launch: &Launch, observer: Arc<Feed>) -> Option<Arc<SqliteStore>> {
     let path = launch.data_dir.join("mivia.db");
-    let opened = SqliteStore::open(&path, StoreConfig::production(), Arc::new(observer)).await;
-    let store = opened
-        .inspect_err(|error| tracing::error!(?error, "store.openFailed"))
-        .ok()?;
+    let open = || SqliteStore::open(&path, StoreConfig::production(), Arc::clone(&observer) as _);
+    let log = |error: &OpenError| tracing::error!(?error, "store.openFailed");
+    let store = match open().await.inspect_err(log) {
+        Ok(store) => store,
+        Err(error) => {
+            let backups = launch.data_dir.join("backups");
+            if !recovery::recover(path.clone(), backups, error).await {
+                return None;
+            }
+            open().await.inspect_err(log).ok()?
+        }
+    };
     store.set_actor(Actor {
         windows_user: mivia_os::windows_user().unwrap_or_default(),
         tz: SystemClock.time_zone(),

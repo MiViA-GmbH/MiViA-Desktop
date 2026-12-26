@@ -267,3 +267,17 @@ fn daily_retention_keeps_seven_days_and_six_months() {
         ]
     );
 }
+
+#[tokio::test]
+async fn a_damaged_file_is_told_apart_from_other_failures() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = db_path(dir.path());
+    std::fs::write(&path, vec![7; 8192]).unwrap();
+    let opened = SqliteStore::open(
+        &path,
+        StoreConfig::for_tests(),
+        Arc::new(Recorder::default()),
+    )
+    .await;
+    assert!(matches!(opened.err(), Some(OpenError::Corrupt(_))));
+}

@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, ErrorCode, OptionalExtension};
 use rusqlite_migration::{M, Migrations};
 
 use crate::backup;
@@ -20,12 +20,24 @@ pub enum OpenError {
     NewerSchema { min_reader_major: i64 },
     Backup(String),
     Migration(String),
+    Corrupt(String),
     Sqlite(String),
+}
+
+fn is_damaged(error: &rusqlite::Error) -> bool {
+    matches!(
+        error.sqlite_error_code(),
+        Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase)
+    )
 }
 
 impl From<rusqlite::Error> for OpenError {
     fn from(error: rusqlite::Error) -> Self {
-        Self::Sqlite(error.to_string())
+        if is_damaged(&error) {
+            Self::Corrupt(error.to_string())
+        } else {
+            Self::Sqlite(error.to_string())
+        }
     }
 }
 
@@ -45,9 +57,14 @@ pub(crate) fn prepare(conn: &mut Connection, db_path: &Path) -> Result<(), OpenE
     if version > 0 && version < latest_version() {
         backup::before_migration(conn, db_path, version)?;
     }
-    migrations()
-        .to_latest(conn)
-        .map_err(|error| OpenError::Migration(error.to_string()))
+    migrations().to_latest(conn).map_err(|error| {
+        if let rusqlite_migration::Error::RusqliteError { err, .. } = &error
+            && is_damaged(err)
+        {
+            return OpenError::Corrupt(err.to_string());
+        }
+        OpenError::Migration(error.to_string())
+    })
 }
 
 fn accept_newer(conn: &Connection) -> Result<(), OpenError> {

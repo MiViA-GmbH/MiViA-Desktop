@@ -15,6 +15,12 @@ const DAILY_PREFIX: &str = "mivia-";
 const DAILY_SUFFIX: &str = ".db";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DailyBackup {
+    pub date: String,
+    pub path: PathBuf,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RestoreError {
     Unreadable(String),
     Corrupt(Vec<String>),
@@ -116,6 +122,26 @@ pub fn prune_daily(dir: &Path) -> std::io::Result<()> {
         fs::remove_file(dir.join(daily_backup_name(&date)))?;
     }
     Ok(())
+}
+
+pub fn newest_backup(dir: &Path) -> Option<DailyBackup> {
+    let mut backups: Vec<DailyBackup> = list_names(dir)
+        .ok()?
+        .iter()
+        .filter_map(|name| {
+            let date = name
+                .strip_prefix(DAILY_PREFIX)?
+                .strip_suffix(DAILY_SUFFIX)?;
+            Some(DailyBackup {
+                date: date.to_owned(),
+                path: dir.join(name),
+            })
+        })
+        .collect();
+    backups.sort_by(|a, b| b.date.cmp(&a.date));
+    backups
+        .into_iter()
+        .find(|backup| verify_backup(&backup.path).is_ok())
 }
 
 pub fn verify_backup(candidate: &Path) -> Result<i64, RestoreError> {

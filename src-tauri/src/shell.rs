@@ -22,6 +22,7 @@ mod pipeline;
 pub(crate) mod plugins;
 pub(crate) mod preview;
 pub(crate) mod privacy;
+mod recovery;
 pub(crate) mod series_actions;
 pub(crate) mod setup;
 mod shutdown;
@@ -45,10 +46,14 @@ pub(crate) fn run(primary: Primary, hardening: Option<&io::Result<()>>) -> ExitC
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             tracing::error!(%error, "session.startFailed");
-            mivia_os::show_error("MiViA Desktop", "MiViA Desktop could not start.");
+            show_start_error();
             ExitCode::FAILURE
         }
     }
+}
+
+fn show_start_error() {
+    mivia_os::show_error("MiViA Desktop", "MiViA Desktop could not start.");
 }
 
 fn mark(name: &str) {

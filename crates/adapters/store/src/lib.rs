@@ -34,8 +34,8 @@ mod history_gate_tests;
 mod internal_tests;
 
 pub use backup::{
-    RestoreError, backup_series, daily_backup_name, expired_daily_backups, prune_daily,
-    quarantine_corrupt, restore_backup, verify_backup,
+    DailyBackup, RestoreError, backup_series, daily_backup_name, expired_daily_backups,
+    newest_backup, prune_daily, quarantine_corrupt, restore_backup, verify_backup,
 };
 pub use config::StoreConfig;
 pub use open::{OpenError, SCHEMA_MAJOR};
