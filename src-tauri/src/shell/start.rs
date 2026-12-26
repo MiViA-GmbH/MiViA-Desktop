@@ -20,7 +20,7 @@ use mivia_ports::store::SettingsScope;
 use mivia_ports::store::history::Actor;
 use mivia_preview::Renderer;
 use mivia_server::{ClientRoute, build_clients, user_agent};
-use mivia_store::{OpenError, SqliteStore, StoreConfig};
+use mivia_store::SqliteStore;
 use tauri::async_runtime::spawn;
 use tauri::{AppHandle, Manager};
 
@@ -44,7 +44,7 @@ const DEFAULT_ORIGIN: &str = "https://app.mivia.ai";
 pub(super) async fn init(app: AppHandle, shutdown: Arc<Shutdown>, launch: Launch) {
     let (observer, commits) = feed::channel();
     spawn(feed::run(app.clone(), commits));
-    let Some(store) = open_store(&launch, Arc::new(observer)).await else {
+    let Some(store) = open_store(&launch, observer).await else {
         app.exit(1);
         return;
     };
@@ -52,7 +52,7 @@ pub(super) async fn init(app: AppHandle, shutdown: Arc<Shutdown>, launch: Launch
     mark("db_ready");
     e2e::prepare(&app, &store, &launch).await;
     let Some(services) = services(store, &launch) else {
-        super::show_start_error();
+        drop(tokio::task::spawn_blocking(super::show_start_error).await);
         app.exit(1);
         return;
     };
@@ -73,30 +73,17 @@ pub(super) async fn init(app: AppHandle, shutdown: Arc<Shutdown>, launch: Launch
     if completed && e2e::cdp_port().is_some() {
         window::open_from_task(&app);
     }
-    if matches!(launch.previous, PreviousSession::Unclean { .. }) {
+    if matches!(
+        launch.previous,
+        PreviousSession::Unclean { .. } | PreviousSession::SystemRestarted
+    ) {
         spawn(check_data(Arc::clone(&services)));
     }
     spawn(background(services, app, completed));
 }
 
-async fn open_store(launch: &Launch, observer: Arc<Feed>) -> Option<Arc<SqliteStore>> {
-    let path = launch.data_dir.join("mivia.db");
-    let open = || SqliteStore::open(&path, StoreConfig::production(), Arc::clone(&observer) as _);
-    let log = |error: &OpenError| tracing::error!(?error, "store.openFailed");
-    let store = match open().await.inspect_err(log) {
-        Ok(store) => store,
-        Err(error) => {
-            let backups = launch.data_dir.join("backups");
-            if !recovery::recover(path.clone(), backups, error).await {
-                return None;
-            }
-            let reopened = open().await.inspect_err(log);
-            if reopened.is_err() {
-                recovery::show_failed();
-            }
-            reopened.ok()?
-        }
-    };
+async fn open_store(launch: &Launch, observer: Feed) -> Option<Arc<SqliteStore>> {
+    let store = recovery::open_store(&launch.data_dir, observer).await?;
     store.set_actor(Actor {
         windows_user: mivia_os::windows_user().unwrap_or_default(),
         tz: SystemClock.time_zone(),
@@ -133,11 +120,7 @@ async fn setup_state(cx: &Cx, services: &Services) -> bool {
 
 async fn check_data(services: Arc<Services>) {
     tokio::time::sleep(BACKGROUND_DELAY).await;
-    match services.store.quick_check().await {
-        Ok(problems) if problems.is_empty() => tracing::info!("store.checked"),
-        Ok(problems) => tracing::error!(?problems, reportable = true, "store.damaged"),
-        Err(error) => tracing::warn!(?error, "store.checkFailed"),
-    }
+    recovery::check(&services.store, &services.data_dir).await;
 }
 
 async fn background(services: Arc<Services>, app: AppHandle, completed: bool) {

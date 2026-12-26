@@ -39,4 +39,4 @@ pub use backup::{
 };
 pub use config::StoreConfig;
 pub use open::{OpenError, SCHEMA_MAJOR};
-pub use writer::SqliteStore;
+pub use writer::{Health, SqliteStore};

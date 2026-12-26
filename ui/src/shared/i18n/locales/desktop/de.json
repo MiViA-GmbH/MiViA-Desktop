@@ -312,9 +312,10 @@
 		"native": {
 			"data": {
 				"close": "MiViA Desktop schließen",
-				"damaged": "Die Daten von MiViA Desktop sind beschädigt. Sicherung vom {{date}} wiederherstellen?",
+				"damaged": "Die Daten von MiViA Desktop sind beschädigt. Sicherung vom {{date}} wiederherstellen? Spätere Arbeit ist darin nicht enthalten.",
 				"empty": "Leer starten",
-				"failed": "Die Daten konnten nicht repariert werden. Wenden Sie sich an den MiViA Support.",
+				"failed": "Die Daten konnten nicht repariert werden. Wenden Sie sich an den MiViA-Support.",
+				"fullDisk": "Der Datenträger ist voll. Geben Sie Speicherplatz frei und starten Sie MiViA Desktop erneut.",
 				"newer": "Eine neuere Version von MiViA Desktop hat diese Daten geschrieben. Installieren Sie die neueste Version.",
 				"restore": "Sicherung wiederherstellen",
 				"skip": "Nicht wiederherstellen",

@@ -21,6 +21,7 @@ pub enum OpenError {
     Backup(String),
     Migration(String),
     Corrupt(String),
+    DiskFull,
     Sqlite(String),
 }
 
@@ -35,6 +36,8 @@ impl From<rusqlite::Error> for OpenError {
     fn from(error: rusqlite::Error) -> Self {
         if is_damaged(&error) {
             Self::Corrupt(error.to_string())
+        } else if error.sqlite_error_code() == Some(ErrorCode::DiskFull) {
+            Self::DiskFull
         } else {
             Self::Sqlite(error.to_string())
         }
@@ -58,10 +61,13 @@ pub(crate) fn prepare(conn: &mut Connection, db_path: &Path) -> Result<(), OpenE
         backup::before_migration(conn, db_path, version)?;
     }
     migrations().to_latest(conn).map_err(|error| {
-        if let rusqlite_migration::Error::RusqliteError { err, .. } = &error
-            && is_damaged(err)
-        {
-            return OpenError::Corrupt(err.to_string());
+        if let rusqlite_migration::Error::RusqliteError { err, .. } = error {
+            let query = err.to_string();
+            let known = OpenError::from(err);
+            if !matches!(known, OpenError::Sqlite(_)) {
+                return known;
+            }
+            return OpenError::Migration(query);
         }
         OpenError::Migration(error.to_string())
     })
@@ -78,11 +84,16 @@ fn accept_newer(conn: &Connection) -> Result<(), OpenError> {
     Ok(())
 }
 
+#[cfg(test)]
 pub(crate) fn migrate_in_memory() -> Result<Connection, String> {
+    schema_in_memory(MIGRATION_SQL.len())
+}
+
+pub(crate) fn schema_in_memory(version: usize) -> Result<Connection, String> {
     let mut conn = Connection::open_in_memory().map_err(|error| error.to_string())?;
     crate::config::harden(&conn).map_err(|error| error.to_string())?;
     migrations()
-        .to_latest(&mut conn)
+        .to_version(&mut conn, version)
         .map_err(|error| error.to_string())?;
     Ok(conn)
 }
