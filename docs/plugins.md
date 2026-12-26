@@ -2,7 +2,7 @@
 
 A plugin adds a function to MiViA Desktop without changing the app. It is a separate, signed Windows program by MiViA that the app starts, calls and stops. Plugins are planned for release 2.1.
 
-![Where plugins connect to MiViA Desktop](images/plugins.png)
+![Plugin architecture for MiViA Desktop](images/plugins.png)
 
 The SDK is meant to be flexible: a plugin can connect in every place where it makes sense, and it can read what the app knows. The places below follow from four general ways to connect, not from single plugins.
 
