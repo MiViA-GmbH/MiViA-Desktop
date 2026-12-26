@@ -26,11 +26,16 @@ pub(super) async fn recover(database: PathBuf, backups: PathBuf, error: OpenErro
         let ask = |question: &Question| confirm(question, language);
         repair(&database, &backups, now(), ask).unwrap_or_else(|problem| {
             tracing::error!(%problem, "store.repairFailed");
-            mivia_os::show_error(TITLE, &t!("desktop.native.data.failed", language));
+            show_failed();
             false
         })
     });
     recovered.await.unwrap_or(false)
+}
+
+pub(super) fn show_failed() {
+    let text = t!("desktop.native.data.failed", system_language());
+    mivia_os::show_error(TITLE, &text);
 }
 
 fn refusal(error: &OpenError, language: Language) -> String {

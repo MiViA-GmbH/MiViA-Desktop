@@ -8,6 +8,7 @@ use mivia_application::network::Network;
 use mivia_application::policy::{self, IssueReporting, Policies};
 use mivia_application::settings::global_settings;
 use mivia_application::setup::SetupDraft;
+use mivia_diagnostics::PreviousSession;
 use mivia_domain::path::WinPath;
 use mivia_os::{SystemClock, WinHttpProxyResolver};
 use mivia_ports::auth::ServerOrigin;
@@ -72,6 +73,9 @@ pub(super) async fn init(app: AppHandle, shutdown: Arc<Shutdown>, launch: Launch
     if completed && e2e::cdp_port().is_some() {
         window::open_from_task(&app);
     }
+    if matches!(launch.previous, PreviousSession::Unclean { .. }) {
+        spawn(check_data(Arc::clone(&services)));
+    }
     spawn(background(services, app, completed));
 }
 
@@ -86,7 +90,11 @@ async fn open_store(launch: &Launch, observer: Arc<Feed>) -> Option<Arc<SqliteSt
             if !recovery::recover(path.clone(), backups, error).await {
                 return None;
             }
-            open().await.inspect_err(log).ok()?
+            let reopened = open().await.inspect_err(log);
+            if reopened.is_err() {
+                recovery::show_failed();
+            }
+            reopened.ok()?
         }
     };
     store.set_actor(Actor {
@@ -121,6 +129,15 @@ async fn setup_state(cx: &Cx, services: &Services) -> bool {
         telemetry::restarted(services, draft.step);
     }
     completed
+}
+
+async fn check_data(services: Arc<Services>) {
+    tokio::time::sleep(BACKGROUND_DELAY).await;
+    match services.store.quick_check().await {
+        Ok(problems) if problems.is_empty() => tracing::info!("store.checked"),
+        Ok(problems) => tracing::error!(?problems, reportable = true, "store.damaged"),
+        Err(error) => tracing::warn!(?error, "store.checkFailed"),
+    }
 }
 
 async fn background(services: Arc<Services>, app: AppHandle, completed: bool) {
