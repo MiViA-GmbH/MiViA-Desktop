@@ -155,7 +155,7 @@ impl SqlTx<'_> {
     pub(super) fn read_save_row(&self, id: ReportPartId) -> Result<SaveRow, TxError> {
         let raw = self
             .tx
-            .prepare_cached(sql::SAVE_ROW)
+            .prepare_cached(&sql::save_row())
             .and_then(|mut statement| statement.query_row([id.0, self.account()], raw_save))
             .tx()?;
         save_row(id, raw)
