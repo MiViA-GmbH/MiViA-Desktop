@@ -8,6 +8,7 @@ use super::kept::KeptSource;
 
 const FIRST_RETRY: Duration = Duration::from_secs(10);
 const LAST_RETRY: Duration = Duration::from_hours(1);
+const STEADY: Duration = Duration::from_mins(10);
 const NOTICED_BY_THEN: Duration = Duration::from_mins(10);
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -54,6 +55,7 @@ pub(super) struct Wait {
 pub(super) struct Started {
     pub(super) pid: u32,
     pub(super) with: KeptSource,
+    pub(super) at: Instant,
 }
 
 impl Started {
@@ -125,6 +127,13 @@ impl Sources {
         self.waiting.insert(key.clone(), Wait { pause, until });
     }
 
+    pub(super) fn ended(&mut self, key: &Key, now: Instant) {
+        let started = self.running.remove(key);
+        if started.is_some_and(|started| now.duration_since(started.at) >= STEADY) {
+            self.waiting.remove(key);
+        }
+    }
+
     pub(super) fn try_again(&mut self, plugin: &str) {
         *self.saved.entry(plugin.to_owned()).or_default() += 1;
         self.waiting.retain(|key, _| key.plugin != plugin);
@@ -142,9 +151,38 @@ impl Sources {
 mod tests {
     use super::super::kept::Sealed;
     use super::{
-        FIRST_RETRY, Instant, KeptSource, Key, LAST_RETRY, NOTICED_BY_THEN, ProblemKind, Sources,
-        Started,
+        FIRST_RETRY, Instant, KeptSource, Key, LAST_RETRY, NOTICED_BY_THEN, ProblemKind, STEADY,
+        Sources, Started,
     };
+
+    fn kept(address: &str) -> KeptSource {
+        KeptSource {
+            provider: "camera".to_owned(),
+            values: [("address".to_owned(), address.into())].into(),
+            secrets: Sealed::default(),
+        }
+    }
+
+    #[test]
+    fn only_a_source_that_ran_for_a_while_starts_again_soon() {
+        let mut sources = Sources::default();
+        let key = Key::new("a", "7");
+        let now = Instant::now();
+        let mut crash_after = |lasted| {
+            let started = Started {
+                pid: 5,
+                with: kept("a"),
+                at: now,
+            };
+            sources.running.insert(key.clone(), started);
+            sources.ended(&key, now + lasted);
+            sources.failed(&key, ProblemKind::Other, now);
+            sources.may_start(&key, now + FIRST_RETRY)
+        };
+        assert!(crash_after(FIRST_RETRY));
+        assert!(!crash_after(FIRST_RETRY));
+        assert!(crash_after(STEADY));
+    }
 
     #[test]
     fn a_failed_source_waits_longer_each_time() {
@@ -181,18 +219,14 @@ mod tests {
 
     #[test]
     fn a_source_with_other_settings_is_started_again() {
-        let with = |address: &str| KeptSource {
-            provider: "camera".to_owned(),
-            values: [("address".to_owned(), address.into())].into(),
-            secrets: Sealed::default(),
-        };
         let started = Started {
             pid: 5,
-            with: with("a"),
+            with: kept("a"),
+            at: Instant::now(),
         };
-        assert!(started.is_current(Some(5), Some(&with("a"))));
-        assert!(!started.is_current(Some(5), Some(&with("b"))));
-        assert!(!started.is_current(Some(6), Some(&with("a"))));
+        assert!(started.is_current(Some(5), Some(&kept("a"))));
+        assert!(!started.is_current(Some(5), Some(&kept("b"))));
+        assert!(!started.is_current(Some(6), Some(&kept("a"))));
         assert!(!started.is_current(Some(5), None));
     }
 

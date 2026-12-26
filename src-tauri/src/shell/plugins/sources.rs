@@ -65,7 +65,6 @@ impl Plugins {
         let mut sources = self.sources.lock();
         sources.starting.remove(key);
         sources.running.insert(key.clone(), started);
-        sources.waiting.remove(key);
         let status = sources.statuses.get(key);
         status.is_some_and(|status| status.problem.is_some())
     }
@@ -157,7 +156,7 @@ async fn reconcile(app: &AppHandle) -> bool {
         if started.is_current(pid, source) {
             continue;
         }
-        plugins.sources.lock().running.remove(&key);
+        plugins.sources.lock().ended(&key, Instant::now());
         if pid == Some(started.pid) {
             stop(app, &key).await;
         } else if source.is_some() {
@@ -202,7 +201,8 @@ async fn start(app: &AppHandle, key: &Key, source: &KeptSource, name: &str) {
         Ok(pid) => {
             tracing::info!(plugin = %key.plugin, "plugin.sourceStarted");
             let with = source.clone();
-            if plugins.started(key, Started { pid, with }) {
+            let at = Instant::now();
+            if plugins.started(key, Started { pid, with, at }) {
                 plugins.show_status(app, key.clone(), StatusEntry::default());
             }
         }
