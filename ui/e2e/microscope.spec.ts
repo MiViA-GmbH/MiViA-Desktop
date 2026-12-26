@@ -85,6 +85,9 @@ test.describe
 			const before = count();
 			await page.getByRole('button', { name: 'Resume' }).click();
 			await expect.poll(count, { timeout: 30_000 }).toBe(before + 3);
+			await page.getByRole('link', { name: 'History', exact: true }).click();
+			const series = page.getByRole('row').filter({ hasText: 'Keyence' });
+			await expect(series).toHaveCount(before / 3 + 1, { timeout: 30_000 });
 		});
 
 		test('a plugin that ended is shown and started again', async () => {
