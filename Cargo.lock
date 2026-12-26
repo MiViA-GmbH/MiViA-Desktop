@@ -2799,6 +2799,7 @@ dependencies = [
  "mivia-ports",
  "mivia-store",
  "mivia-testkit",
+ "rusqlite",
  "tempfile",
  "tokio",
 ]

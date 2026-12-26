@@ -224,9 +224,11 @@ async fn a_custom_report_is_still_saved_after_its_first_image_is_deleted() {
         .write(|tx| tx.reports(SCOPE).save_due(NOW))
         .await
         .unwrap();
-    let ids: Vec<_> = due.iter().map(|row| row.id).collect();
-    assert_eq!(ids, [part]);
-    assert_eq!(due[0].analysis_json, r#"{"en":"grain","de":"grain"}"#);
+    let [Ok(row)] = &due[..] else {
+        panic!("one readable report expected: {due:?}");
+    };
+    assert_eq!(row.id, part);
+    assert_eq!(row.analysis_json, r#"{"en":"grain","de":"grain"}"#);
     fx.store.close().await.unwrap();
 }
 
@@ -256,7 +258,12 @@ async fn updating_a_stale_report_replaces_it_and_moves_need_a_saved_replacement(
         let waiting = tx.history(SCOPE).update_stale(ReportId(1), NOW);
         finish(tx, SCOPE, again, DONE);
         let new = tx.history(SCOPE).update_stale(ReportId(1), NOW).unwrap();
-        let request = tx.reports(SCOPE).next_request(NOW).unwrap().unwrap();
+        let request = tx
+            .reports(SCOPE)
+            .next_request(NOW)
+            .unwrap()
+            .unwrap()
+            .unwrap();
         assert_eq!(
             request.replaces.as_deref(),
             Some("0190f3a1-7c2e-7d4b-9a10-1234567890ab")

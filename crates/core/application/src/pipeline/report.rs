@@ -2,7 +2,7 @@ use mivia_domain::hold::{Access, Gate};
 use mivia_domain::ids::{HOUR_MS, Timestamp};
 use mivia_domain::report::{PartEvent, poll_delay_ms, supports_v2};
 use mivia_ports::server::{ReportExtras, ReportRequest, ServerError};
-use mivia_ports::store::reports::RequestRow;
+use mivia_ports::store::reports::{Readable, RequestRow, UnreadablePart};
 
 use super::effects::{Call, Item};
 use super::{Pipeline, PipelineError, Tick};
@@ -86,7 +86,10 @@ impl Pipeline {
         version.is_some_and(|version| supports_v2(&version, Some(&min)))
     }
 
-    async fn next_part(&self, now: Timestamp) -> Result<Option<RequestRow>, PipelineError> {
+    async fn next_part(
+        &self,
+        now: Timestamp,
+    ) -> Result<Option<Readable<RequestRow>>, PipelineError> {
         let paused = *self.reports.paused_until.lock();
         if paused.is_some_and(|until| until > now) {
             return Ok(None);
@@ -105,6 +108,13 @@ impl Pipeline {
         let now = self.now();
         let Some(row) = self.next_part(now).await? else {
             return Ok(false);
+        };
+        let row = match row {
+            Ok(row) => row,
+            Err(part) => {
+                self.set_aside(part).await?;
+                return Ok(true);
+            }
         };
         if row.members.is_empty() {
             self.part_event(row.id, PartEvent::NothingLeft).await?;
@@ -237,6 +247,12 @@ impl Pipeline {
         if let Err(error) = self.ports.fs.remove(path).await {
             tracing::debug!(?error, "report.removeFailed");
         }
+    }
+
+    pub(super) async fn set_aside(&self, part: UnreadablePart) -> Result<(), PipelineError> {
+        let UnreadablePart { id, problem } = part;
+        tracing::error!(part = id.0, %problem, reportable = true, "report.unreadable");
+        self.part_event(id, PartEvent::BadContent).await
     }
 
     pub(super) async fn part_event(

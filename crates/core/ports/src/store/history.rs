@@ -5,6 +5,7 @@ use mivia_domain::ids::{
 use mivia_domain::naming::Language;
 use mivia_domain::path::WinPath;
 use mivia_domain::report::OmittedReason;
+use serde::Deserialize;
 
 use super::TxError;
 use super::reports::ReportSpec;
@@ -89,7 +90,7 @@ pub struct NewCustomReport {
     pub members: Vec<CustomMember>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct MovablePart {
     pub id: ReportPartId,
     pub path: WinPath,

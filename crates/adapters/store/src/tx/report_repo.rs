@@ -3,7 +3,7 @@ use mivia_domain::path::WinPath;
 use mivia_domain::report::{PartEvent, PartState, SaveError};
 use mivia_ports::fs::Staged;
 use mivia_ports::store::reports::{
-    PollRow, ReportSpec, RequestRow, Rerequest, SaveRow, SavedFile, WaitingReport,
+    PollRow, Readable, ReportSpec, RequestRow, Rerequest, SaveRow, SavedFile, WaitingReport,
 };
 use mivia_ports::store::{NewReport, ReportRepo, TxError};
 
@@ -43,7 +43,7 @@ impl ReportRepo for SqlTx<'_> {
         self.report_in_flight()
     }
 
-    fn next_request(&mut self, now: Timestamp) -> Result<Option<RequestRow>, TxError> {
+    fn next_request(&mut self, now: Timestamp) -> Result<Option<Readable<RequestRow>>, TxError> {
         self.first_request(now)
     }
 
@@ -71,7 +71,7 @@ impl ReportRepo for SqlTx<'_> {
         self.part_update(id, "attempts = ?2", attempts)
     }
 
-    fn poll_due(&mut self, now: Timestamp) -> Result<Vec<PollRow>, TxError> {
+    fn poll_due(&mut self, now: Timestamp) -> Result<Vec<Readable<PollRow>>, TxError> {
         self.polls_due(now)
     }
 
@@ -109,7 +109,7 @@ impl ReportRepo for SqlTx<'_> {
         self.record_download(id, staging, staged)
     }
 
-    fn save_due(&mut self, now: Timestamp) -> Result<Vec<SaveRow>, TxError> {
+    fn save_due(&mut self, now: Timestamp) -> Result<Vec<Readable<SaveRow>>, TxError> {
         self.saves_due(now)
     }
 

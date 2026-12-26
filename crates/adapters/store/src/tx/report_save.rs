@@ -5,12 +5,13 @@ use mivia_domain::path::WinPath;
 use mivia_domain::report::{PartEvent, PartState, SAVE_RETRY_MS, SaveError};
 use mivia_ports::fs::Staged;
 use mivia_ports::store::TxError;
-use mivia_ports::store::reports::{SaveRow, SavedFile};
+use mivia_ports::store::reports::{Readable, SaveRow, SavedFile};
 use rusqlite::params;
 use serde::Deserialize;
 
 use super::SqlTx;
 use super::batches::write_search_doc;
+use super::report_parts::readable;
 use crate::codec::{known_code, report_folder};
 use crate::errors::SqlResult;
 use crate::sql::reports as sql;
@@ -105,10 +106,11 @@ impl SqlTx<'_> {
         )
     }
 
-    pub(super) fn saves_due(&self, now: Timestamp) -> Result<Vec<SaveRow>, TxError> {
+    pub(super) fn saves_due(&self, now: Timestamp) -> Result<Vec<Readable<SaveRow>>, TxError> {
         let ids: Vec<i64> = self.column(sql::SAVE_DUE, params![self.account(), now.0])?;
         ids.into_iter()
-            .map(|id| self.read_save_row(ReportPartId(id)))
+            .map(ReportPartId)
+            .map(|id| readable(id, self.read_save_row(id)))
             .collect()
     }
 

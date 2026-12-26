@@ -12,7 +12,24 @@ fn tx_error(error: &rusqlite::Error) -> TxError {
     if code == Some(ErrorCode::ConstraintViolation) {
         return TxError::Conflict;
     }
+    if let Some(column) = unreadable_column(error) {
+        return TxError::Corrupt(format!("column {column}"));
+    }
     TxError::Sql(error.to_string())
+}
+
+fn unreadable_column(error: &rusqlite::Error) -> Option<String> {
+    use rusqlite::Error as E;
+    if let E::InvalidColumnType(_, name, _) = error {
+        return Some(name.clone());
+    }
+    if let E::FromSqlConversionFailure(index, ..)
+    | E::IntegralValueOutOfRange(index, _)
+    | E::Utf8Error(index, _) = error
+    {
+        return Some(index.to_string());
+    }
+    None
 }
 
 fn store_error(error: &rusqlite::Error) -> StoreError {

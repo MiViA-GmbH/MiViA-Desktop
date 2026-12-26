@@ -215,19 +215,31 @@ next report part save:
   SEARCH p USING INDEX report_part_save
   SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
 get save row:
-  SEARCH p USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH part USING INTEGER PRIMARY KEY (rowid=?)
   SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
-  SEARCH b USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
-  SEARCH f USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
+  SEARCH series USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
+  SEARCH folder USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
   SEARCH model USING PRIMARY KEY (account_id=? AND model_id=? AND customization_id=?) LEFT-JOIN
   SEARCH variant USING PRIMARY KEY (account_id=? AND model_id=? AND customization_id=?) LEFT-JOIN
   CORRELATED SCALAR SUBQUERY 1
-  SEARCH c USING PRIMARY KEY (batch_id=?)
+  SEARCH choice USING PRIMARY KEY (batch_id=?)
   CORRELATED SCALAR SUBQUERY 2
-  SEARCH s USING INDEX source_file_by_batch (batch_id=?)
+  SEARCH image USING INDEX source_file_by_batch (batch_id=?)
+get report to move:
+  SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
+  CORRELATED SCALAR SUBQUERY 1
+  SEARCH part USING COVERING INDEX sqlite_autoindex_report_part_1 (report_id=?)
+  CORRELATED SCALAR SUBQUERY 2
+  SEARCH part USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
+  CORRELATED SCALAR SUBQUERY 3
+  SEARCH part USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
+  CORRELATED SCALAR SUBQUERY 4
+  SEARCH part USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
+list parts to move:
+  SEARCH report_part USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
 get saved file:
-  SEARCH p USING INTEGER PRIMARY KEY (rowid=?)
-  SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH part USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
 find replaced report id:
   SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
   SEARCH o USING INDEX sqlite_autoindex_report_part_1 (report_id=? AND part_no=? AND format=?)

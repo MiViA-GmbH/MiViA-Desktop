@@ -198,7 +198,11 @@ async fn claims_follow_state_and_skip_in_flight_ids() {
             })
             .unwrap();
         let parts = tx.reports(scope).parts(report).unwrap();
-        let request = tx.reports(scope).next_request(now).unwrap().map(|r| r.id);
+        let request = tx
+            .reports(scope)
+            .next_request(now)
+            .unwrap()
+            .map(|r| r.unwrap().id);
         let idle_poll = tx.reports(scope).poll_due(now).unwrap().is_empty();
         tx.reports(scope).requested(parts[0], "srv-1", now).unwrap();
         let busy = tx.reports(scope).in_flight().unwrap();
@@ -209,7 +213,7 @@ async fn claims_follow_state_and_skip_in_flight_ids() {
             poll == [computation],
             request == Some(parts[0]),
             idle_poll && busy,
-            report_poll.len() == 1 && report_poll[0].server_id == "srv-1",
+            matches!(&report_poll[..], [Ok(row)] if row.server_id == "srv-1"),
         )
     })
     .await;

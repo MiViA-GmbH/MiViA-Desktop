@@ -50,7 +50,7 @@ pub struct RequestRow {
     pub replaces: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct PollRow {
     pub id: ReportPartId,
     pub server_id: String,
@@ -88,6 +88,14 @@ pub struct SavedFile {
     pub sha256: Fingerprint,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnreadablePart {
+    pub id: ReportPartId,
+    pub problem: String,
+}
+
+pub type Readable<T> = Result<T, UnreadablePart>;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rerequest {
     Expired,
@@ -108,7 +116,7 @@ pub trait ReportRepo {
     fn waiting(&mut self) -> Result<Vec<WaitingReport>, TxError>;
     fn build(&mut self, id: ReportId, spec: &ReportSpec, now: Timestamp) -> Result<u32, TxError>;
     fn in_flight(&mut self) -> Result<bool, TxError>;
-    fn next_request(&mut self, now: Timestamp) -> Result<Option<RequestRow>, TxError>;
+    fn next_request(&mut self, now: Timestamp) -> Result<Option<Readable<RequestRow>>, TxError>;
     fn begin_request(&mut self, id: ReportPartId, now: Timestamp) -> Result<(), TxError>;
     fn requested(
         &mut self,
@@ -122,7 +130,7 @@ pub trait ReportRepo {
         at: Timestamp,
         attempts: u32,
     ) -> Result<(), TxError>;
-    fn poll_due(&mut self, now: Timestamp) -> Result<Vec<PollRow>, TxError>;
+    fn poll_due(&mut self, now: Timestamp) -> Result<Vec<Readable<PollRow>>, TxError>;
     fn next_poll(&mut self) -> Result<Option<Timestamp>, TxError>;
     fn set_poll(&mut self, id: ReportPartId, at: Timestamp) -> Result<(), TxError>;
     fn rerequest(
@@ -139,7 +147,7 @@ pub trait ReportRepo {
         staging: &WinPath,
         staged: &Staged,
     ) -> Result<(), TxError>;
-    fn save_due(&mut self, now: Timestamp) -> Result<Vec<SaveRow>, TxError>;
+    fn save_due(&mut self, now: Timestamp) -> Result<Vec<Readable<SaveRow>>, TxError>;
     fn save_row(&mut self, id: ReportPartId) -> Result<SaveRow, TxError>;
     fn next_save(&mut self) -> Result<Option<Timestamp>, TxError>;
     fn intend(&mut self, id: ReportPartId, path: &WinPath) -> Result<(), TxError>;

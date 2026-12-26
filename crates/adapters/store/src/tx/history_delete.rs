@@ -1,5 +1,5 @@
 use mivia_domain::batch::{ClosureReason, closed_sort_at};
-use mivia_domain::ids::{BatchId, Fingerprint, ReportPartId, SourceFileId, Timestamp};
+use mivia_domain::ids::{BatchId, SourceFileId, Timestamp};
 use mivia_domain::natural::sort_key;
 use mivia_domain::source_file::SourceFileEvent;
 use mivia_ports::ipc::change::Change;
@@ -12,7 +12,6 @@ use rusqlite::{OptionalExtension, params};
 use super::batches::write_search_doc;
 use super::history::json;
 use super::{SqlTx, id_list};
-use crate::codec::parse_path;
 use crate::errors::SqlResult;
 use crate::sql;
 
@@ -51,7 +50,8 @@ const MEMBER_REPORTS: &str = "SELECT DISTINCT r.id FROM computation c \
 const BATCH_REPORTS: &str =
     "SELECT id FROM report WHERE batch_id = ?1 AND deleted_at IS NULL ORDER BY id";
 
-const SAVED_PARTS: &str = "SELECT id, file_path, size, sha256 FROM report_part \
+const SAVED_PARTS: &str = "SELECT id, file_path AS path, max(size, 0) AS size, sha256 \
+     FROM report_part \
      WHERE report_id IN (SELECT value FROM json_each(?1)) AND state = 'saved' \
      AND file_path IS NOT NULL AND size IS NOT NULL AND sha256 IS NOT NULL ORDER BY id";
 
@@ -84,21 +84,6 @@ const RECOUNT: &str = "UPDATE batch SET \
      reports_stale = (SELECT count(*) FROM report_part p JOIN report r ON r.id = p.report_id \
      WHERE r.batch_id = ?1 AND r.deleted_at IS NULL AND r.stale = 1 AND r.replaced_by IS NULL) \
      WHERE id = ?1";
-
-type RawPart = (i64, String, i64, Vec<u8>);
-
-fn movable(raw: RawPart) -> Result<MovablePart, TxError> {
-    let (id, path, size, sha) = raw;
-    let sha: [u8; 32] = sha
-        .try_into()
-        .map_err(|_| TxError::Corrupt("part hash".to_owned()))?;
-    Ok(MovablePart {
-        id: ReportPartId(id),
-        path: parse_path(&path)?,
-        size: u64::try_from(size).unwrap_or_default(),
-        sha256: Fingerprint(sha),
-    })
-}
 
 fn deleted_event(
     request: DeleteRequest,
@@ -158,10 +143,7 @@ impl SqlTx<'_> {
     }
 
     fn saved_parts(&self, reports: &str) -> Result<Vec<MovablePart>, TxError> {
-        let raws: Vec<RawPart> = self.rows(SAVED_PARTS, [reports], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-        })?;
-        raws.into_iter().map(movable).collect()
+        self.records(SAVED_PARTS, [reports])
     }
 
     fn hide_reports(

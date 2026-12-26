@@ -74,6 +74,13 @@ impl Pipeline {
             return Ok(next.map_or(Tick::Idle, Tick::DueAt));
         }
         for row in rows {
+            let row = match row {
+                Ok(row) => row,
+                Err(part) => {
+                    self.set_aside(part).await?;
+                    continue;
+                }
+            };
             let Some(plan) = self.plan(&row, None) else {
                 tracing::warn!(part = row.id.0, "report.noFolder");
                 continue;

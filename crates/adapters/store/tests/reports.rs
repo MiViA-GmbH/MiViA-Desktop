@@ -142,7 +142,12 @@ async fn closing_waits_for_terminal_computations_then_builds_in_natural_order() 
             .reports(scope)
             .build(report, &spec(vec![Format::Csv, Format::Pdf]), NOW)
             .unwrap();
-        let first = tx.reports(scope).next_request(NOW).unwrap().unwrap();
+        let first = tx
+            .reports(scope)
+            .next_request(NOW)
+            .unwrap()
+            .unwrap()
+            .unwrap();
         let left = tx.reports(scope).waiting().unwrap();
         (
             pending[0].pending,
@@ -184,7 +189,14 @@ async fn a_report_without_done_images_has_nothing_to_report() {
             .reports(scope)
             .build(report, &spec(vec![Format::Pdf]), NOW)
             .unwrap();
-        (parts, tx.reports(scope).next_request(NOW).unwrap())
+        (
+            parts,
+            tx.reports(scope)
+                .next_request(NOW)
+                .unwrap()
+                .transpose()
+                .unwrap(),
+        )
     })
     .await;
     assert_eq!(parts, (0, None));
@@ -212,15 +224,15 @@ async fn one_request_is_in_flight_and_retries_wait() {
         let scope = account(tx, "a");
         let parts = built_report(tx, scope, 150);
         let repo = tx.reports(scope);
-        let first = repo.next_request(NOW).unwrap().unwrap().id;
+        let first = repo.next_request(NOW).unwrap().unwrap().unwrap().id;
         repo.request_retry(first, NOW.plus_ms(30_000), 0).unwrap();
-        let second = repo.next_request(NOW).unwrap().unwrap().id;
+        let second = repo.next_request(NOW).unwrap().unwrap().unwrap().id;
         repo.requested(second, "srv-2", NOW).unwrap();
         let blocked = repo.in_flight().unwrap();
         let later = repo
             .next_request(NOW.plus_ms(30_000))
             .unwrap()
-            .map(|r| r.id);
+            .map(|r| r.unwrap().id);
         (parts, first, second, blocked, later)
     })
     .await;
@@ -241,7 +253,7 @@ async fn a_too_large_part_splits_once_and_renumbers_the_rest() {
         repo.requested(parts[1], "srv", NOW).unwrap();
         let state = repo.split(parts[1], NOW).unwrap();
         let mut order = Vec::new();
-        while let Some(request) = repo.next_request(NOW).unwrap() {
+        while let Some(Ok(request)) = repo.next_request(NOW).unwrap() {
             order.push((request.part, request.members.len()));
             repo.requested(request.id, "srv", NOW).unwrap();
             repo.rerequest(request.id, Rerequest::Expired, NOW).unwrap();
@@ -268,12 +280,12 @@ async fn lost_members_leave_the_part_and_join_the_omitted_list() {
         let scope = account(tx, "a");
         let parts = built_report(tx, scope, 3);
         let repo = tx.reports(scope);
-        let jobs: Vec<String> = repo.next_request(NOW).unwrap().unwrap().members[..2]
+        let jobs: Vec<String> = repo.next_request(NOW).unwrap().unwrap().unwrap().members[..2]
             .iter()
             .map(|(job, _)| job.clone())
             .collect();
         let left = repo.members_lost(parts[0], &jobs).unwrap();
-        let after = repo.next_request(NOW).unwrap().unwrap();
+        let after = repo.next_request(NOW).unwrap().unwrap().unwrap();
         (left, after)
     })
     .await;
@@ -301,7 +313,7 @@ async fn downloaded_parts_carry_what_saving_needs() {
         };
         repo.downloaded(parts[0], &staging, &staged).unwrap();
         let free = !repo.in_flight().unwrap();
-        let row = repo.save_due(NOW).unwrap().remove(0);
+        let row = repo.save_due(NOW).unwrap().remove(0).unwrap();
         let failed = repo
             .save_failed(parts[0], SaveError::Retryable(SaveProblem::Busy), NOW)
             .unwrap();

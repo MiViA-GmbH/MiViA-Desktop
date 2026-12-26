@@ -166,7 +166,9 @@ impl PartState {
                 },
             )
             | (Self::Failed(_), E::TryAgain) => Ok(Self::Requested),
-            (Self::Requested, E::BadContent) => Ok(Self::Failed(PartFailure::Contract)),
+            (Self::Requested | Self::NotSaved, E::BadContent) => {
+                Ok(Self::Failed(PartFailure::Contract))
+            }
             (Self::Requested, E::NothingLeft) => Ok(Self::Failed(PartFailure::NothingLeft)),
             (Self::Requested | Self::NotSaved, E::SaveFailed(error)) => Ok(save_failed(error)),
             (Self::NotSaved, E::Discard) => Ok(Self::Failed(PartFailure::Discarded)),

@@ -150,6 +150,15 @@ async fn a_probe_result_from_a_newer_version_does_not_stop_saving() {
 }
 
 #[tokio::test]
+async fn a_missing_value_is_reported_with_its_column() {
+    let read = read_after("UPDATE report_part SET size = NULL;").await;
+    assert!(
+        matches!(&read, Err(StoreError::Tx(TxError::Corrupt(problem))) if problem == "column size"),
+        "{read:?}"
+    );
+}
+
+#[tokio::test]
 async fn an_unreadable_value_is_reported_with_its_column() {
     let read = read_after("UPDATE report_part SET format = 'exe';").await;
     let expected = TxError::Corrupt("column format".to_owned());

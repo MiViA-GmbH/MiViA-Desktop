@@ -3,12 +3,14 @@ use mivia_domain::naming::Language;
 use mivia_domain::output::Format;
 use mivia_domain::report::{OmittedReason, PartEvent, PartState, halve};
 use mivia_ports::store::TxError;
-use mivia_ports::store::reports::{PollRow, RequestRow, Rerequest};
-use rusqlite::{OptionalExtension, Row, params};
+use mivia_ports::store::reports::{PollRow, Readable, RequestRow, Rerequest, UnreadablePart};
+use rusqlite::params;
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
 
 use super::SqlTx;
 use super::counters::Counts;
-use crate::errors::SqlResult;
+use crate::errors::{SqlResult, record_error};
 use crate::sql::reports as sql;
 
 pub(super) struct PartHead {
@@ -25,16 +27,15 @@ fn corrupt(what: &str) -> TxError {
     TxError::Corrupt(format!("report part {what}"))
 }
 
-pub(super) fn format_of(code: &str) -> Result<Format, TxError> {
-    code.parse().map_err(|_| corrupt(code))
-}
-
-pub(super) fn language_of(code: &str) -> Result<Language, TxError> {
-    code.parse().map_err(|_| corrupt(code))
-}
-
-fn count(value: i64) -> u32 {
-    u32::try_from(value).unwrap_or_default()
+pub(super) fn readable<T>(
+    id: ReportPartId,
+    read: Result<T, TxError>,
+) -> Result<Readable<T>, TxError> {
+    match read {
+        Ok(row) => Ok(Ok(row)),
+        Err(TxError::Corrupt(problem)) => Ok(Err(UnreadablePart { id, problem })),
+        Err(other) => Err(other),
+    }
 }
 
 fn narrow(value: i64) -> usize {
@@ -46,32 +47,21 @@ fn wide(value: usize) -> i64 {
 }
 
 type PartMember = (i64, Option<String>, String);
-type RawPoll = (i64, String, String, i64, i64, bool);
 
-type RawRequest = (
-    (i64, String, i64, i64, String, bool),
-    (String, String, i64, i64, i64, i64),
-);
-
-fn raw_request(row: &Row<'_>) -> rusqlite::Result<RawRequest> {
-    Ok((
-        (
-            row.get(0)?,
-            row.get(1)?,
-            row.get(2)?,
-            row.get(3)?,
-            row.get(4)?,
-            row.get(5)?,
-        ),
-        (
-            row.get(6)?,
-            row.get(7)?,
-            row.get(8)?,
-            row.get(9)?,
-            row.get(10)?,
-            row.get(11)?,
-        ),
-    ))
+#[derive(Deserialize)]
+struct RequestRecord {
+    id: ReportPartId,
+    format: Format,
+    part_no: u32,
+    part_count: u32,
+    language: Language,
+    include_images: bool,
+    decimal_comma: bool,
+    timezone: String,
+    member_from: i64,
+    member_to: i64,
+    report_id: i64,
+    attempts: u32,
 }
 
 impl SqlTx<'_> {
@@ -108,47 +98,63 @@ impl SqlTx<'_> {
         )
     }
 
-    pub(super) fn first_request(&self, now: Timestamp) -> Result<Option<RequestRow>, TxError> {
-        let raw = self
-            .tx
-            .prepare_cached(&sql::next_request())
-            .and_then(|mut statement| {
-                statement
-                    .query_row(params![self.account(), now.0], raw_request)
-                    .optional()
-            })
-            .tx()?;
-        let Some(((id, format, number, total, language, images), rest)) = raw else {
-            return Ok(None);
-        };
-        let (separator, timezone, from, to, report, attempts) = rest;
+    fn readable_parts<T: DeserializeOwned>(
+        &self,
+        query: &str,
+        values: impl rusqlite::Params,
+    ) -> Result<Vec<Readable<T>>, TxError> {
+        let mut statement = self.tx.prepare_cached(query).tx()?;
+        let mut rows = statement.query(values).tx()?;
+        let mut parts = Vec::new();
+        while let Some(row) = rows.next().tx()? {
+            let id = ReportPartId(row.get("id").tx()?);
+            let part = serde_rusqlite::from_row(row).map_err(|error| record_error(&error));
+            parts.push(readable(id, part)?);
+        }
+        Ok(parts)
+    }
+
+    pub(super) fn first_request(
+        &self,
+        now: Timestamp,
+    ) -> Result<Option<Readable<RequestRow>>, TxError> {
+        let due = params![self.account(), now.0];
+        let found = self.readable_parts::<RequestRecord>(&sql::next_request(), due)?;
+        match found.into_iter().next() {
+            None => Ok(None),
+            Some(Err(part)) => Ok(Some(Err(part))),
+            Some(Ok(record)) => readable(record.id, self.request_row(record)).map(Some),
+        }
+    }
+
+    fn request_row(&self, record: RequestRecord) -> Result<RequestRow, TxError> {
+        let report = record.report_id;
         let members = self
-            .part_members(report, (from, to))?
+            .part_members(report, (record.member_from, record.member_to))?
             .into_iter()
             .map(|(_, job, label)| (job.unwrap_or_default(), label))
             .collect();
-        let omitted = if number == 1 {
+        let omitted = if record.part_no == 1 {
             self.omitted(report)?
         } else {
             Vec::new()
         };
         let replaces = self
-            .column(sql::REPLACES, params![report, format])?
-            .into_iter()
-            .next();
-        Ok(Some(RequestRow {
-            replaces,
-            id: ReportPartId(id),
-            format: format_of(&format)?,
-            part: (count(number), count(total)),
-            language: language_of(&language)?,
-            include_images: images,
-            decimal_comma: separator == ",",
-            timezone,
+            .column(sql::REPLACES, params![report, record.format.into_str()])?
+            .pop();
+        Ok(RequestRow {
+            id: record.id,
+            format: record.format,
+            part: (record.part_no, record.part_count),
+            language: record.language,
+            include_images: record.include_images,
+            decimal_comma: record.decimal_comma,
+            timezone: record.timezone,
             members,
             omitted,
-            attempts: count(attempts),
-        }))
+            attempts: record.attempts,
+            replaces,
+        })
     }
 
     fn omitted(&self, report: i64) -> Result<Vec<(String, OmittedReason)>, TxError> {
@@ -163,30 +169,8 @@ impl SqlTx<'_> {
             .collect()
     }
 
-    pub(super) fn polls_due(&self, now: Timestamp) -> Result<Vec<PollRow>, TxError> {
-        let raws: Vec<RawPoll> =
-            self.rows(&sql::poll_due(), params![self.account(), now.0], |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                    row.get(5)?,
-                ))
-            })?;
-        raws.into_iter()
-            .map(|(id, server_id, format, requested_at, rerequests, split)| {
-                Ok(PollRow {
-                    id: ReportPartId(id),
-                    server_id,
-                    format: format_of(&format)?,
-                    requested_at: Timestamp(requested_at),
-                    rerequests: count(rerequests),
-                    split,
-                })
-            })
-            .collect()
+    pub(super) fn polls_due(&self, now: Timestamp) -> Result<Vec<Readable<PollRow>>, TxError> {
+        self.readable_parts(&sql::poll_due(), params![self.account(), now.0])
     }
 
     pub(super) fn first_poll(&self) -> Result<Option<Timestamp>, TxError> {

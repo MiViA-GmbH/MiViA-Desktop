@@ -26,8 +26,11 @@ pub(crate) const IN_FLIGHT: &str = "SELECT 1 FROM report_part INDEXED BY report_
 
 pub(crate) fn next_request() -> String {
     format!(
-        "SELECT p.id, p.format, p.part_no, p.part_count, r.language, r.include_images, \
-         r.decimal_separator, r.timezone, p.member_from, p.member_to, p.report_id, p.attempts \
+        "SELECT p.id AS id, p.format AS format, p.part_no AS part_no, \
+         p.part_count AS part_count, r.language AS language, r.include_images AS include_images, \
+         r.decimal_separator = ',' AS decimal_comma, r.timezone AS timezone, \
+         p.member_from AS member_from, p.member_to AS member_to, p.report_id AS report_id, \
+         p.attempts AS attempts \
          FROM report_part p INDEXED BY report_part_queue JOIN report r ON r.id = p.report_id \
          WHERE p.state = 'requested' AND p.server_report_id IS NULL AND p.next_attempt_at <= ?2 \
          AND r.account_id = ?1 AND r.deleted_at IS NULL AND {} \
@@ -49,8 +52,9 @@ const POLLABLE: &str = "p.state = 'requested' AND p.server_report_id IS NOT NULL
 
 pub(crate) fn poll_due() -> String {
     format!(
-        "SELECT p.id, p.server_report_id, p.format, COALESCE(p.requested_at, 0), p.rerequests, \
-         p.split FROM report_part p JOIN report r ON r.id = p.report_id \
+        "SELECT p.id AS id, p.server_report_id AS server_id, p.format AS format, \
+         COALESCE(p.requested_at, 0) AS requested_at, p.rerequests AS rerequests, \
+         p.split AS split FROM report_part p JOIN report r ON r.id = p.report_id \
          WHERE {POLLABLE} AND p.next_poll_at <= ?2 AND r.account_id = ?1 AND r.deleted_at IS NULL AND {} \
          ORDER BY p.next_poll_at, p.id LIMIT 10",
         gate_open(Gate::ReportDownload)
@@ -76,6 +80,10 @@ pub(crate) const NEXT_SAVE: &str = "SELECT min(p.next_attempt_at) \
      AND r.account_id = ?1 AND r.deleted_at IS NULL";
 
 pub(crate) const SAVE_ROW: &str = include_str!("save_row.sql");
+
+pub(crate) const MOVE_HEAD: &str = include_str!("move_head.sql");
+
+pub(crate) const MOVE_PARTS: &str = include_str!("move_parts.sql");
 
 pub(crate) const SAVED_FILE: &str = include_str!("saved_file.sql");
 
@@ -113,6 +121,8 @@ pub(crate) fn planned() -> Vec<(&'static str, String)> {
         ("claim report part save", SAVE_DUE.to_owned()),
         ("next report part save", NEXT_SAVE.to_owned()),
         ("get save row", SAVE_ROW.to_owned()),
+        ("get report to move", MOVE_HEAD.to_owned()),
+        ("list parts to move", MOVE_PARTS.to_owned()),
         ("get saved file", SAVED_FILE.to_owned()),
         ("find replaced report id", REPLACES.to_owned()),
         ("find stale candidates", STALE_CANDIDATES.to_owned()),
