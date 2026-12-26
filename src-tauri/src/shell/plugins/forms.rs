@@ -13,7 +13,7 @@ use super::kept::{self, KeptSource, Sealed, Values};
 use super::manage::failed;
 use super::{UseError, language, release, send_event, using, within};
 use crate::shell::cx::Cx;
-use crate::shell::folders;
+use crate::shell::{folders, series_actions};
 
 const CHECK_LIMIT: Duration = Duration::from_mins(1);
 
@@ -158,8 +158,14 @@ pub(crate) async fn add_source(
     let plugin = input.plugin.clone();
     let (mut outcome, source) = checked_source(app, input, None).await?;
     if outcome.problems.is_empty() {
+        let writable = kept::change(app, &plugin, |_| Ok(())).await;
+        writable.map_err(failed)?;
         let id = folders::add(&app.state::<Cx>(), folder).await?;
-        keep_source(app, &plugin, id.clone(), source).await?;
+        let saved = keep_source(app, &plugin, id.clone(), source).await;
+        if saved.is_err() {
+            series_actions::take_back_folder(&app.state::<Cx>(), &id).await;
+        }
+        saved?;
         outcome.folder_id = Some(id);
     }
     Ok(outcome)
