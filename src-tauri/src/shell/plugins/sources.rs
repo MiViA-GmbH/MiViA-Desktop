@@ -1,7 +1,7 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use mivia_plugin_host::{PluginError, Provided};
+use mivia_plugin_host::{Manifest, PluginError, Provided};
 use mivia_plugin_sdk::Capability;
 use mivia_plugin_sdk::v1::{Problem, ProblemKind, StartSourceRequest, StopSourceRequest};
 use mivia_ports::ipc::plugins::PluginStatus;
@@ -120,33 +120,96 @@ fn is_active(folder: &FolderView) -> bool {
     !folder.paused && !folder.missing && folder.waiting_since.is_none()
 }
 
-async fn wanted(app: &AppHandle) -> Option<Vec<(Key, KeptSource, String)>> {
+struct WantedSource {
+    key: Key,
+    source: KeptSource,
+    folder_name: String,
+}
+
+impl WantedSource {
+    fn start_request(&self) -> StartSourceRequest {
+        StartSourceRequest {
+            provider: self.source.provider.clone(),
+            source_id: self.key.source.clone(),
+            name: self.folder_name.clone(),
+            options: kept::settings(&self.source.values),
+            secrets: self.source.secrets.open_all(),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Wanted {
+    sources: Vec<WantedSource>,
+    unknown_plugins: HashSet<String>,
+}
+
+impl Wanted {
+    fn source(&self, key: &Key) -> Option<&KeptSource> {
+        let found = self.sources.iter().find(|wanted| wanted.key == *key);
+        found.map(|wanted| &wanted.source)
+    }
+
+    fn is_unknown(&self, key: &Key) -> bool {
+        self.unknown_plugins.contains(&key.plugin)
+    }
+
+    fn is_empty(&self) -> bool {
+        self.sources.is_empty() && self.unknown_plugins.is_empty()
+    }
+}
+
+async fn wanted(app: &AppHandle) -> Option<Wanted> {
     let cx = app.state::<Cx>();
     let ready = cx.ready().await;
     let folders = ready.store.list_folders(ready.scope).await.ok()?.folders;
-    let mut found = Vec::new();
+    let mut wanted = Wanted::default();
     for manifest in cx.plugins.installed() {
         if !declares(&manifest, Capability::SourceProvide) {
             continue;
         }
-        let kept = kept::read(app, &manifest.id).await;
-        let kept = kept.inspect_err(|error| tracing::warn!(%error, "plugin.settingsUnreadable"));
-        for (id, mut source) in kept.unwrap_or_default().sources {
-            let folder = folders.iter().find(|folder| folder.id == id);
-            if let Some(folder) = folder.filter(|folder| is_active(folder)) {
-                let point = Capability::SourceProvide.as_str();
-                let mut offers = manifest.provides.iter();
-                let is_used =
-                    |offer: &&Provided| offer.point == point && offer.id == source.provider;
-                if let Some(offer) = offers.find(is_used) {
-                    add_defaults(&offer.options, &mut source.values);
+        match kept::read(app, &manifest.id).await {
+            Ok(kept) => wanted
+                .sources
+                .extend(active_sources(&manifest, kept.sources, &folders)),
+            Err(error) => {
+                tracing::warn!(plugin = %manifest.id, %error, "plugin.settingsUnreadable");
+                if !kept::is_broken(&error) {
+                    wanted.unknown_plugins.insert(manifest.id);
                 }
-                let key = Key::new(&manifest.id, &id);
-                found.push((key, source, folder.name.clone()));
             }
         }
     }
-    Some(found)
+    Some(wanted)
+}
+
+fn active_sources(
+    manifest: &Manifest,
+    kept: BTreeMap<String, KeptSource>,
+    folders: &[FolderView],
+) -> Vec<WantedSource> {
+    kept.into_iter()
+        .filter_map(|(id, mut source)| {
+            let folder = folders.iter().find(|folder| folder.id == id)?;
+            if !is_active(folder) {
+                return None;
+            }
+            if let Some(offer) = offer_of(manifest, &source) {
+                add_defaults(&offer.options, &mut source.values);
+            }
+            Some(WantedSource {
+                key: Key::new(&manifest.id, &id),
+                source,
+                folder_name: folder.name.clone(),
+            })
+        })
+        .collect()
+}
+
+fn offer_of<'a>(manifest: &'a Manifest, source: &KeptSource) -> Option<&'a Provided> {
+    let point = Capability::SourceProvide.as_str();
+    let mut offers = manifest.provides.iter();
+    offers.find(|offer| offer.point == point && offer.id == source.provider)
 }
 
 async fn reconcile(app: &AppHandle) -> bool {
@@ -158,26 +221,36 @@ async fn reconcile(app: &AppHandle) -> bool {
         return false;
     };
     for (key, started) in running {
-        let pid = plugins.pid(&key.plugin).await;
-        let found = wanted.iter().find(|(wanted, ..)| *wanted == key);
-        let source = found.map(|(_, source, _)| source);
-        if started.is_current(pid, source) {
-            continue;
-        }
-        plugins.sources.lock().ended(&key, Instant::now());
-        if pid == Some(started.pid) {
-            stop(app, &key).await;
-        } else if source.is_some() {
-            tracing::warn!(plugin = %key.plugin, "plugin.sourceEnded");
-            fail(app, &key, Problem::new(ProblemKind::Other, ""));
+        if !wanted.is_unknown(&key) {
+            end_if_outdated(app, &key, &started, wanted.source(&key)).await;
         }
     }
-    for (key, source, name) in &wanted {
-        if plugins.is_startable(key) {
-            start(app, key, source, name).await;
+    for wanted in &wanted.sources {
+        if plugins.is_startable(&wanted.key) {
+            start(app, wanted).await;
         }
     }
     !wanted.is_empty()
+}
+
+async fn end_if_outdated(
+    app: &AppHandle,
+    key: &Key,
+    started: &Started,
+    wanted: Option<&KeptSource>,
+) {
+    let plugins = &app.state::<Cx>().plugins;
+    let pid = plugins.pid(&key.plugin).await;
+    if started.is_current(pid, wanted) {
+        return;
+    }
+    plugins.sources.lock().ended(key, Instant::now());
+    if pid == Some(started.pid) {
+        stop(app, key).await;
+    } else if wanted.is_some() {
+        tracing::warn!(plugin = %key.plugin, "plugin.sourceEnded");
+        fail(app, key, Problem::new(ProblemKind::Other, ""));
+    }
 }
 
 fn fail(app: &AppHandle, key: &Key, problem: Problem) {
@@ -191,14 +264,9 @@ fn fail(app: &AppHandle, key: &Key, problem: Problem) {
     plugins.show_status(app, key.clone(), status);
 }
 
-async fn start(app: &AppHandle, key: &Key, source: &KeptSource, name: &str) {
-    let request = StartSourceRequest {
-        provider: source.provider.clone(),
-        source_id: key.source.clone(),
-        name: name.to_owned(),
-        options: kept::settings(&source.values),
-        secrets: source.secrets.open_all(),
-    };
+async fn start(app: &AppHandle, wanted: &WantedSource) {
+    let key = &wanted.key;
+    let request = wanted.start_request();
     let plugins = &app.state::<Cx>().plugins;
     let saved = plugins.starting(key);
     let started = using(app, &key.plugin, async |plugin| {
@@ -208,7 +276,7 @@ async fn start(app: &AppHandle, key: &Key, source: &KeptSource, name: &str) {
     match started.await {
         Ok(pid) => {
             tracing::info!(plugin = %key.plugin, "plugin.sourceStarted");
-            let with = source.clone();
+            let with = wanted.source.clone();
             let at = Instant::now();
             if plugins.started(key, Started { pid, with, at }) {
                 plugins.show_status(app, key.clone(), StatusEntry::default());
@@ -216,19 +284,19 @@ async fn start(app: &AppHandle, key: &Key, source: &KeptSource, name: &str) {
         }
         Err(error) => {
             tracing::warn!(plugin = %key.plugin, %error, "plugin.sourceFailed");
-            let problem = match error {
-                UseError::Plugin(PluginError::Failed(problem)) => problem,
-                UseError::Plugin(_)
-                | UseError::Package(_)
-                | UseError::Start(_)
-                | UseError::Task
-                | UseError::Held => Problem::new(ProblemKind::Other, ""),
-            };
             plugins.sources.lock().starting.remove(key);
-            fail(app, key, problem);
+            fail(app, key, problem(error));
             plugins.retry_if_saved(key, saved);
             super::release(app, &key.plugin);
         }
+    }
+}
+
+fn problem(error: UseError) -> Problem {
+    if let UseError::Plugin(PluginError::Failed(problem)) = error {
+        problem
+    } else {
+        Problem::new(ProblemKind::Other, "")
     }
 }
 

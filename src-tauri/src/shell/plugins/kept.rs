@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
 
+use mivia_plugin_host::PackageError;
 use mivia_plugin_sdk::v1::setting::Value as Set;
 use mivia_plugin_sdk::v1::{Secret, Setting};
 use serde::{Deserialize, Serialize};
@@ -133,10 +134,20 @@ impl Plugins {
     }
 }
 
+pub(super) fn is_broken(error: &UseError) -> bool {
+    let UseError::Package(PackageError::Io(error)) = error else {
+        return false;
+    };
+    matches!(
+        error.kind(),
+        io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof
+    )
+}
+
 pub(super) async fn read(app: &AppHandle, id: &str) -> Result<Kept, UseError> {
     let id = id.to_owned();
     let kept = blocking(app, move |plugins| plugins.kept(&id)).await?;
-    Ok(kept.map_err(mivia_plugin_host::PackageError::Io)?)
+    Ok(kept.map_err(PackageError::Io)?)
 }
 
 pub(super) async fn change(
@@ -146,12 +157,12 @@ pub(super) async fn change(
 ) -> Result<(), UseError> {
     let id = id.to_owned();
     let changed = blocking(app, move |plugins| plugins.change(&id, change)).await?;
-    Ok(changed.map_err(mivia_plugin_host::PackageError::Io)?)
+    Ok(changed.map_err(PackageError::Io)?)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{KeptSource, Plugins, Sealed, Values};
+    use super::{KeptSource, PackageError, Plugins, Sealed, Values, is_broken};
 
     #[test]
     fn a_plugin_is_held_until_its_files_are_in_place() {
@@ -204,6 +215,10 @@ mod tests {
         assert_eq!(plugins.kept("a").unwrap(), kept);
 
         std::fs::write(&file, "broken").unwrap();
+        let broken = PackageError::Io(plugins.kept("a").unwrap_err());
+        assert!(is_broken(&broken.into()));
+        let locked = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        assert!(!is_broken(&PackageError::Io(locked).into()));
         let delivered = plugins.data_dir("a").join(super::DELIVERED);
         std::fs::write(&delivered, "{}").unwrap();
         assert!(plugins.change("a", |_| Ok(())).is_err());
