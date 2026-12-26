@@ -250,3 +250,30 @@ async fn preview_reads_stay_inside_the_account() {
         )
     );
 }
+
+#[tokio::test]
+async fn an_unknown_hold_of_a_newer_version_stops_new_work() {
+    let fx = fixture(StoreConfig::for_tests()).await;
+    let scope = seed(&fx.store, |tx| {
+        let scope = account(tx, "a");
+        let batch = tx.batches(scope).open(&new_batch("S")).unwrap();
+        uploaded_computation(tx, scope, batch);
+        scope
+    })
+    .await;
+    let database = rusqlite::Connection::open(fx.db()).unwrap();
+    database
+        .execute_batch(
+            "INSERT INTO account_hold (account_id, reason, since) VALUES (1, 'from-the-future', 0)",
+        )
+        .unwrap();
+    let (due, access) = fx
+        .store
+        .write(move |tx| {
+            let due = tx.pipeline(scope).submit_due(Timestamp(5_000), &[], &[])?;
+            Ok((due, tx.holds(scope).access(Gate::Submit)?))
+        })
+        .await
+        .unwrap();
+    assert_eq!((due, access), (Vec::new(), Access::Blocked));
+}

@@ -3,46 +3,11 @@ pub(crate) mod pipeline;
 pub(crate) mod reports;
 pub(crate) mod screens;
 
-use mivia_domain::hold::Gate;
-
 pub(crate) const CLAIM_LIMIT: i64 = 50;
 pub(crate) const PAGE_SIZE: i64 = 100;
 
-const BLOCKED: &str = "2";
-
-fn hold_case(gate: Gate) -> &'static str {
-    match gate {
-        Gate::Upload => BLOCKED,
-        Gate::Submit => {
-            "CASE WHEN h.reason IN ('license_invalid.uploads', 'client_too_old') THEN 0 ELSE 2 END"
-        }
-        Gate::StatusPoll => {
-            "CASE WHEN h.reason = 'service_unavailable' THEN 1 \
-             WHEN h.reason GLOB 'license_invalid.*' OR h.reason = 'client_too_old' THEN 0 ELSE 2 END"
-        }
-        Gate::ReportRequest => {
-            "CASE WHEN h.reason GLOB 'license_invalid.*' OR h.reason = 'client_too_old' THEN 0 ELSE 2 END"
-        }
-        Gate::ReportDownload | Gate::Catalogue => {
-            "CASE WHEN h.reason IN ('service_unavailable', 'client_too_old') \
-             OR h.reason GLOB 'license_invalid.*' THEN 0 ELSE 2 END"
-        }
-        Gate::Labels => {
-            "CASE WHEN h.reason = 'offline' OR h.reason GLOB 'network_blocked.*' THEN 2 ELSE 0 END"
-        }
-    }
-}
-
-pub(crate) fn gate_access(gate: Gate) -> String {
-    format!(
-        "SELECT COALESCE(MAX({}), 0) FROM account_hold h WHERE h.account_id = ?1",
-        hold_case(gate)
-    )
-}
-
-fn gate_open(gate: Gate) -> String {
-    format!("({}) < 2", gate_access(gate))
-}
+pub(crate) const ACTIVE_HOLDS: &str =
+    "SELECT reason FROM account_hold WHERE account_id = ?1 ORDER BY reason";
 
 pub(crate) const HOLD_DUE_PROBE: &str = "SELECT reason FROM account_hold \
      WHERE account_id = ?1 AND next_probe_at <= ?2 ORDER BY next_probe_at";
@@ -205,6 +170,7 @@ pub(crate) const MOVE_MEMBER: &str = "UPDATE source_file SET batch_id = ?2, \
 #[cfg(test)]
 pub(crate) fn planned() -> Vec<(&'static str, String)> {
     let mut queries = vec![
+        ("list active holds", ACTIVE_HOLDS.to_owned()),
         ("claim hold probe", HOLD_DUE_PROBE.to_owned()),
         ("claim open batches", BATCH_OPEN.to_owned()),
         ("list history head", history_head()),

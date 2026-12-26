@@ -1,7 +1,3 @@
-use mivia_domain::hold::Gate;
-
-use super::gate_open;
-
 pub(crate) const WAITING: &str = "SELECT r.id, b.report_settings, \
      EXISTS (SELECT 1 FROM source_file s WHERE s.batch_id = r.batch_id \
      AND s.state IN ('detected', 'ready', 'uploading')) \
@@ -24,20 +20,15 @@ pub(crate) const BUILD_MEMBERS: &str = "SELECT c.id, c.state, c.reason, s.label,
 pub(crate) const IN_FLIGHT: &str = "SELECT 1 FROM report_part INDEXED BY report_part_due \
      WHERE state = 'requested' AND server_report_id IS NOT NULL AND staging_path IS NULL LIMIT 1";
 
-pub(crate) fn next_request() -> String {
-    format!(
-        "SELECT p.id AS id, p.format AS format, p.part_no AS part_no, \
-         p.part_count AS part_count, r.language AS language, r.include_images AS include_images, \
-         r.decimal_separator = ',' AS decimal_comma, r.timezone AS timezone, \
-         p.member_from AS member_from, p.member_to AS member_to, p.report_id AS report_id, \
-         p.attempts AS attempts \
-         FROM report_part p INDEXED BY report_part_queue JOIN report r ON r.id = p.report_id \
-         WHERE p.state = 'requested' AND p.server_report_id IS NULL AND p.next_attempt_at <= ?2 \
-         AND r.account_id = ?1 AND r.deleted_at IS NULL AND {} \
-         ORDER BY p.part_no, p.report_id, p.format DESC LIMIT 1",
-        gate_open(Gate::ReportRequest)
-    )
-}
+pub(crate) const NEXT_REQUEST: &str = "SELECT p.id AS id, p.format AS format, p.part_no AS part_no, \
+     p.part_count AS part_count, r.language AS language, r.include_images AS include_images, \
+     r.decimal_separator = ',' AS decimal_comma, r.timezone AS timezone, \
+     p.member_from AS member_from, p.member_to AS member_to, p.report_id AS report_id, \
+     p.attempts AS attempts \
+     FROM report_part p INDEXED BY report_part_queue JOIN report r ON r.id = p.report_id \
+     WHERE p.state = 'requested' AND p.server_report_id IS NULL AND p.next_attempt_at <= ?2 \
+     AND r.account_id = ?1 AND r.deleted_at IS NULL \
+     ORDER BY p.part_no, p.report_id, p.format DESC LIMIT 1";
 
 pub(crate) const PART_MEMBERS: &str = "SELECT m.seq, COALESCE(c.server_job_id, o.server_job_id), \
      m.label FROM report_member m JOIN computation c ON c.id = m.computation_id \
@@ -47,26 +38,16 @@ pub(crate) const PART_MEMBERS: &str = "SELECT m.seq, COALESCE(c.server_job_id, o
 pub(crate) const OMITTED: &str = "SELECT label, omitted FROM report_member \
      WHERE report_id = ?1 AND omitted IS NOT NULL ORDER BY seq";
 
-const POLLABLE: &str = "p.state = 'requested' AND p.server_report_id IS NOT NULL \
-     AND p.staging_path IS NULL";
+pub(crate) const POLL_DUE: &str = "SELECT p.id AS id, p.server_report_id AS server_id, p.format AS format, \
+     COALESCE(p.requested_at, 0) AS requested_at, p.rerequests AS rerequests, \
+     p.split AS split FROM report_part p JOIN report r ON r.id = p.report_id \
+     WHERE p.state = 'requested' AND p.server_report_id IS NOT NULL \
+     AND p.staging_path IS NULL AND p.next_poll_at <= ?2 AND r.account_id = ?1 AND r.deleted_at IS NULL \
+     ORDER BY p.next_poll_at, p.id LIMIT 10";
 
-pub(crate) fn poll_due() -> String {
-    format!(
-        "SELECT p.id AS id, p.server_report_id AS server_id, p.format AS format, \
-         COALESCE(p.requested_at, 0) AS requested_at, p.rerequests AS rerequests, \
-         p.split AS split FROM report_part p JOIN report r ON r.id = p.report_id \
-         WHERE {POLLABLE} AND p.next_poll_at <= ?2 AND r.account_id = ?1 AND r.deleted_at IS NULL AND {} \
-         ORDER BY p.next_poll_at, p.id LIMIT 10",
-        gate_open(Gate::ReportDownload)
-    )
-}
-
-pub(crate) fn next_poll() -> String {
-    format!(
-        "SELECT min(p.next_poll_at) FROM report_part p JOIN report r ON r.id = p.report_id \
-         WHERE {POLLABLE} AND r.account_id = ?1 AND r.deleted_at IS NULL"
-    )
-}
+pub(crate) const NEXT_POLL: &str = "SELECT min(p.next_poll_at) FROM report_part p JOIN report r ON r.id = p.report_id \
+     WHERE p.state = 'requested' AND p.server_report_id IS NOT NULL \
+     AND p.staging_path IS NULL AND r.account_id = ?1 AND r.deleted_at IS NULL";
 
 pub(crate) const SAVE_DUE: &str = "SELECT p.id FROM report_part p INDEXED BY report_part_save \
      JOIN report r ON r.id = p.report_id \
@@ -113,11 +94,11 @@ pub(crate) fn planned() -> Vec<(&'static str, String)> {
         ("list waiting reports", WAITING.to_owned()),
         ("list build members", BUILD_MEMBERS.to_owned()),
         ("find report in flight", IN_FLIGHT.to_owned()),
-        ("claim report part request", next_request()),
+        ("claim report part request", NEXT_REQUEST.to_owned()),
         ("list part members", PART_MEMBERS.to_owned()),
         ("list omitted members", OMITTED.to_owned()),
-        ("claim report part poll", poll_due()),
-        ("next report part poll", next_poll()),
+        ("claim report part poll", POLL_DUE.to_owned()),
+        ("next report part poll", NEXT_POLL.to_owned()),
         ("claim report part save", SAVE_DUE.to_owned()),
         ("next report part save", NEXT_SAVE.to_owned()),
         ("get save row", SAVE_ROW.to_owned()),

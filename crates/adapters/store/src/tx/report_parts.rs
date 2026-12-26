@@ -1,3 +1,4 @@
+use mivia_domain::hold::Gate;
 use mivia_domain::ids::{ReportPartId, Timestamp};
 use mivia_domain::naming::Language;
 use mivia_domain::output::Format;
@@ -118,8 +119,11 @@ impl SqlTx<'_> {
         &self,
         now: Timestamp,
     ) -> Result<Option<Readable<RequestRow>>, TxError> {
+        if self.is_blocked(Gate::ReportRequest)? {
+            return Ok(None);
+        }
         let due = params![self.account(), now.0];
-        let found = self.readable_parts::<RequestRecord>(&sql::next_request(), due)?;
+        let found = self.readable_parts::<RequestRecord>(sql::NEXT_REQUEST, due)?;
         match found.into_iter().next() {
             None => Ok(None),
             Some(Err(part)) => Ok(Some(Err(part))),
@@ -170,11 +174,14 @@ impl SqlTx<'_> {
     }
 
     pub(super) fn polls_due(&self, now: Timestamp) -> Result<Vec<Readable<PollRow>>, TxError> {
-        self.readable_parts(&sql::poll_due(), params![self.account(), now.0])
+        if self.is_blocked(Gate::ReportDownload)? {
+            return Ok(Vec::new());
+        }
+        self.readable_parts(sql::POLL_DUE, params![self.account(), now.0])
     }
 
     pub(super) fn first_poll(&self) -> Result<Option<Timestamp>, TxError> {
-        let next: Vec<Option<i64>> = self.column(&sql::next_poll(), [self.account()])?;
+        let next: Vec<Option<i64>> = self.column(sql::NEXT_POLL, [self.account()])?;
         Ok(next.into_iter().flatten().next().map(Timestamp))
     }
 

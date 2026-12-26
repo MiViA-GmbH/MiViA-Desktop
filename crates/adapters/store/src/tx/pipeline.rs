@@ -1,4 +1,5 @@
 use mivia_domain::computation::ComputationEvent;
+use mivia_domain::hold::Gate;
 use mivia_domain::ids::{BatchId, ComputationId, SourceFileId, Timestamp};
 use mivia_domain::source_file::SourceFileEvent;
 use mivia_ports::store::pipeline::{
@@ -21,6 +22,9 @@ impl PipelineRepo for SqlTx<'_> {
         exclude: &[SourceFileId],
         skip_batches: &[BatchId],
     ) -> Result<Vec<UploadRow>, TxError> {
+        if self.is_blocked(Gate::Upload)? {
+            return Ok(Vec::new());
+        }
         let values = params![
             self.account(),
             now.0,
@@ -28,13 +32,13 @@ impl PipelineRepo for SqlTx<'_> {
             CLAIM_LIMIT,
             id_list(skip_batches, |id| id.0)
         ];
-        let raws = self.rows(&sql::upload_due(true), values, raw_upload)?;
+        let raws = self.rows(sql::UPLOAD_DUE, values, raw_upload)?;
         raws.into_iter().map(upload_row).collect()
     }
 
     fn upload_canary(&mut self, now: Timestamp) -> Result<Vec<UploadRow>, TxError> {
         let values = params![self.account(), now.0, "[]", CLAIM_LIMIT, "[]"];
-        let raws = self.rows(&sql::upload_due(false), values, raw_upload)?;
+        let raws = self.rows(sql::UPLOAD_DUE, values, raw_upload)?;
         raws.into_iter().map(upload_row).collect()
     }
 
@@ -102,6 +106,9 @@ impl PipelineRepo for SqlTx<'_> {
         exclude: &[ComputationId],
         skip_batches: &[BatchId],
     ) -> Result<Vec<SubmitRow>, TxError> {
+        if self.is_blocked(Gate::Submit)? {
+            return Ok(Vec::new());
+        }
         let values = params![
             self.account(),
             now.0,
@@ -109,12 +116,12 @@ impl PipelineRepo for SqlTx<'_> {
             CLAIM_LIMIT,
             id_list(skip_batches, |id| id.0)
         ];
-        self.rows(&sql::submit_due(true), values, submit_row)
+        self.rows(sql::SUBMIT_DUE, values, submit_row)
     }
 
     fn submit_canary(&mut self, now: Timestamp) -> Result<Vec<SubmitRow>, TxError> {
         let values = params![self.account(), now.0, "[]", 1, "[]"];
-        self.rows(&sql::submit_due(false), values, submit_row)
+        self.rows(sql::SUBMIT_DUE, values, submit_row)
     }
 
     fn next_poll(&mut self) -> Result<Option<Timestamp>, TxError> {
@@ -252,8 +259,11 @@ impl PipelineRepo for SqlTx<'_> {
         exclude: &[ComputationId],
         limit: u32,
     ) -> Result<Vec<PollRow>, TxError> {
+        if self.is_blocked(Gate::StatusPoll)? {
+            return Ok(Vec::new());
+        }
         let values = params![self.account(), now.0, id_list(exclude, |id| id.0), limit];
-        self.rows(&sql::poll_due(), values, poll_row)
+        self.rows(sql::POLL_DUE, values, poll_row)
     }
 
     fn set_next_poll(&mut self, id: ComputationId, at: Timestamp) -> Result<(), TxError> {

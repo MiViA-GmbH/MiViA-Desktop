@@ -1,4 +1,4 @@
-use mivia_domain::hold::{Access, Gate, HoldReason, SERVICE_UNAVAILABLE_POLL_MS};
+use mivia_domain::hold::{Access, Gate, HoldReason, can_claim};
 use mivia_domain::ids::{AccountId, Timestamp};
 use mivia_ports::ipc::change::Change;
 use mivia_ports::store::{AccountRepo, HoldRepo, NewAccount, TxError};
@@ -125,26 +125,12 @@ impl HoldRepo for SqlTx<'_> {
     }
 
     fn active(&mut self) -> Result<Vec<HoldReason>, TxError> {
-        let texts: Vec<String> = self.column(
-            "SELECT reason FROM account_hold WHERE account_id = ?1 ORDER BY reason",
-            params![self.account()],
-        )?;
+        let texts: Vec<String> = self.column(sql::ACTIVE_HOLDS, [self.account()])?;
         texts.iter().map(|text| parse_hold_reason(text)).collect()
     }
 
     fn access(&mut self, gate: Gate) -> Result<Access, TxError> {
-        let level: i64 = self
-            .tx
-            .prepare_cached(&sql::gate_access(gate))
-            .and_then(|mut statement| statement.query_row([self.account()], |row| row.get(0)))
-            .tx()?;
-        Ok(match level {
-            0 => Access::Allowed,
-            1 => Access::Throttled {
-                min_interval_ms: SERVICE_UNAVAILABLE_POLL_MS,
-            },
-            _ => Access::Blocked,
-        })
+        self.gate_access(gate)
     }
 
     fn due_for_probe(&mut self, now: Timestamp) -> Result<Vec<HoldReason>, TxError> {
@@ -155,6 +141,19 @@ impl HoldRepo for SqlTx<'_> {
 }
 
 impl SqlTx<'_> {
+    fn gate_access(&self, gate: Gate) -> Result<Access, TxError> {
+        let texts: Vec<String> = self.column(sql::ACTIVE_HOLDS, [self.account()])?;
+        let known: Option<Vec<HoldReason>> = texts
+            .iter()
+            .map(|text| parse_hold_reason(text).ok())
+            .collect();
+        Ok(known.map_or(Access::Blocked, |holds| can_claim(gate, &holds)))
+    }
+
+    pub(super) fn is_blocked(&self, gate: Gate) -> Result<bool, TxError> {
+        Ok(self.gate_access(gate)? == Access::Blocked)
+    }
+
     pub(super) fn records<T: DeserializeOwned>(
         &self,
         query: &str,

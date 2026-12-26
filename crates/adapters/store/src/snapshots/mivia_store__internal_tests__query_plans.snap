@@ -2,6 +2,8 @@
 source: crates/adapters/store/src/internal_tests.rs
 expression: report
 ---
+list active holds:
+  SEARCH account_hold USING PRIMARY KEY (account_id=?)
 claim hold probe:
   SEARCH account_hold USING COVERING INDEX account_hold_probe (account_id=? AND next_probe_at<?)
 claim open batches:
@@ -74,19 +76,6 @@ claim pipeline upload:
   LIST SUBQUERY 1
   SCAN json_each VIRTUAL TABLE INDEX 1:
   CREATE BLOOM FILTER
-  SCALAR SUBQUERY 4
-  SEARCH h USING PRIMARY KEY (account_id=?)
-  LIST SUBQUERY 2
-  SCAN json_each VIRTUAL TABLE INDEX 1:
-  CREATE BLOOM FILTER
-  SEARCH b USING INTEGER PRIMARY KEY (rowid=?)
-  SEARCH c EXISTS USING INDEX computation_by_source (source_file_id=?)
-  SEARCH f USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
-claim upload canary:
-  SEARCH s USING INDEX source_file_due (account_id=? AND state=? AND next_attempt_at<?)
-  LIST SUBQUERY 1
-  SCAN json_each VIRTUAL TABLE INDEX 1:
-  CREATE BLOOM FILTER
   LIST SUBQUERY 2
   SCAN json_each VIRTUAL TABLE INDEX 1:
   CREATE BLOOM FILTER
@@ -94,18 +83,6 @@ claim upload canary:
   SEARCH c EXISTS USING INDEX computation_by_source (source_file_id=?)
   SEARCH f USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
 claim pipeline submit:
-  SEARCH c USING INDEX computation_claim (state=? AND next_attempt_at<?)
-  LIST SUBQUERY 1
-  SCAN json_each VIRTUAL TABLE INDEX 1:
-  CREATE BLOOM FILTER
-  SCALAR SUBQUERY 3
-  SEARCH h USING PRIMARY KEY (account_id=?)
-  LIST SUBQUERY 2
-  SCAN json_each VIRTUAL TABLE INDEX 1:
-  CREATE BLOOM FILTER
-  SEARCH s USING INTEGER PRIMARY KEY (rowid=?)
-  SEARCH b USING INTEGER PRIMARY KEY (rowid=?)
-claim submit canary:
   SEARCH c USING INDEX computation_claim (state=? AND next_attempt_at<?)
   LIST SUBQUERY 1
   SCAN json_each VIRTUAL TABLE INDEX 1:
@@ -122,8 +99,6 @@ claim pipeline poll:
   LIST SUBQUERY 1
   SCAN json_each VIRTUAL TABLE INDEX 1:
   CREATE BLOOM FILTER
-  SCALAR SUBQUERY 2
-  SEARCH h USING PRIMARY KEY (account_id=?)
 claim recovery attempts:
   SEARCH computation USING INDEX computation_claim (state=? AND next_attempt_at<?)
   LIST SUBQUERY 1
@@ -165,8 +140,6 @@ find report in flight:
   SEARCH report_part USING INDEX report_part_due (state=?)
 claim report part request:
   SEARCH p USING INDEX report_part_queue (state=?)
-  SCALAR SUBQUERY 1
-  SEARCH h USING PRIMARY KEY (account_id=?)
   SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
 list part members:
   SEARCH m USING PRIMARY KEY (report_id=? AND seq>? AND seq<?)
@@ -176,8 +149,6 @@ list omitted members:
   SEARCH report_member USING PRIMARY KEY (report_id=?)
 claim report part poll:
   SEARCH p USING INDEX report_part_due (state=? AND next_poll_at<?)
-  SCALAR SUBQUERY 1
-  SEARCH h USING PRIMARY KEY (account_id=?)
   SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
 next report part poll:
   SEARCH p USING INDEX report_part_due (state=?)
