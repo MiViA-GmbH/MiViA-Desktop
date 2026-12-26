@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use mivia_domain::ids::Timestamp;
 use mivia_domain::update::{
-    FIRST_CHECK_MS, MANUAL_GAP_MS, Offer, Rules, after_check, next_check, parse, vet,
+    Channel, FIRST_CHECK_MS, MANUAL_GAP_MS, Offer, Rules, after_check, next_check, vet,
 };
 use mivia_ports::clock::Clock;
 use mivia_ports::id_gen::IdGen;
@@ -133,10 +133,9 @@ impl Updates {
     }
 
     fn channel(&self, stored: UpdateChannel) -> UpdateChannel {
-        if parse(&self.config.current).is_some_and(|version| version.is_prerelease()) {
-            UpdateChannel::Beta
-        } else {
-            stored
+        match Channel::of_version(&self.config.current) {
+            Channel::Beta => UpdateChannel::Beta,
+            Channel::Stable => stored,
         }
     }
 

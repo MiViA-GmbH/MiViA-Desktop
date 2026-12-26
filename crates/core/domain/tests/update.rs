@@ -190,3 +190,10 @@ fn versions_follow_semver_precedence() {
 fn a_waiting_update_is_announced_after_three_days() {
     assert_eq!(NOTICE_AFTER_MS, 259_200_000);
 }
+
+#[test]
+fn a_test_version_belongs_to_the_beta_channel() {
+    assert_eq!(Channel::of_version("2.1.0-beta.3").to_string(), "beta");
+    assert_eq!(Channel::of_version("2.1.0").to_string(), "stable");
+    assert_eq!(Channel::of_version("unknown").to_string(), "stable");
+}

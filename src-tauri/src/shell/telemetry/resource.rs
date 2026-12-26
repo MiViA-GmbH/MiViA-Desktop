@@ -1,4 +1,5 @@
 use mivia_application::settings::{global_settings, locale};
+use mivia_domain::update::Channel;
 use mivia_os::SystemClock;
 use mivia_ports::clock::Clock;
 use mivia_ports::ipc::screens::Language;
@@ -48,7 +49,7 @@ pub(super) async fn json(services: &Services) -> String {
     let cores = std::thread::available_parallelism().map_or(0, std::num::NonZero::get);
     json!({
         "appVersion": services.version,
-        "channel": "stable",
+        "channel": Channel::of_version(&services.version),
         "installScope": "user",
         "arch": arch(),
         "osLang": os_language,

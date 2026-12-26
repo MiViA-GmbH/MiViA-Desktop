@@ -1,5 +1,8 @@
 use std::cmp::Ordering;
 
+use serde::Serialize;
+use serde_plain::derive_display_from_serialize;
+
 use crate::ids::{HOUR_MS, MINUTE_MS, SECOND_MS, Timestamp};
 
 pub const FIRST_CHECK_MS: i64 = 60 * SECOND_MS;
@@ -14,11 +17,24 @@ pub const IDLE_RECHECK_MS: i64 = 30 * MINUTE_MS;
 pub const MAX_DOWNLOAD_BYTES: u64 = 300 * 1024 * 1024;
 pub const DOWNLOAD_TIMEOUT_MS: i64 = 10 * MINUTE_MS;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Channel {
     #[default]
     Stable,
     Beta,
+}
+
+derive_display_from_serialize!(Channel);
+
+impl Channel {
+    pub fn of_version(version: &str) -> Self {
+        if parse(version).is_some_and(|version| version.is_prerelease()) {
+            Self::Beta
+        } else {
+            Self::Stable
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

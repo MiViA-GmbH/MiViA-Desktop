@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -178,25 +179,33 @@ pub(crate) fn on_event(window: &Window, event: &WindowEvent) {
 }
 
 fn on_main_event(window: &Window, event: &WindowEvent) {
+    let app = window.app_handle();
     if let WindowEvent::DragDrop(drop) = event {
-        dropped(window.app_handle(), drop);
+        dropped(app, drop);
     }
     if let WindowEvent::CloseRequested { api, .. } = event {
         api.prevent_close();
-        let app = window.app_handle();
-        if app.state::<Cx>().completed() {
-            hide(app);
-        } else if let Err(error) = QuitRequested.emit(app) {
-            tracing::warn!(%error, "ipc.emitFailed");
-        }
+        close_or_ask(app);
     }
     if matches!(event, WindowEvent::Destroyed) {
-        if let Some(ready) = window.app_handle().state::<Cx>().get() {
-            let store = std::sync::Arc::clone(&ready.store);
-            tauri::async_runtime::spawn(async move { store.close_readers().await });
-        }
-        tracing::info!("window.destroyed");
+        destroyed(app);
     }
+}
+
+fn close_or_ask(app: &AppHandle) {
+    if app.state::<Cx>().completed() {
+        hide(app);
+    } else if let Err(error) = QuitRequested.emit(app) {
+        tracing::warn!(%error, "ipc.emitFailed");
+    }
+}
+
+fn destroyed(app: &AppHandle) {
+    if let Some(ready) = app.state::<Cx>().get() {
+        let store = Arc::clone(&ready.store);
+        tauri::async_runtime::spawn(async move { store.close_readers().await });
+    }
+    tracing::info!("window.destroyed");
 }
 
 fn hide(app: &AppHandle) {

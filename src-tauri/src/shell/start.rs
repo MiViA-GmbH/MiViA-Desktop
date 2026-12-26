@@ -10,6 +10,7 @@ use mivia_application::settings::global_settings;
 use mivia_application::setup::SetupDraft;
 use mivia_diagnostics::PreviousSession;
 use mivia_domain::path::WinPath;
+use mivia_domain::update::Channel;
 use mivia_os::{SystemClock, WinHttpProxyResolver};
 use mivia_ports::auth::ServerOrigin;
 use mivia_ports::clock::Clock;
@@ -169,7 +170,8 @@ fn origin(policies: &Policies) -> ServerOrigin {
 }
 
 pub(super) fn agent(version: &str) -> String {
-    user_agent(version, "10.0", "stable")
+    let channel = Channel::of_version(version).to_string();
+    user_agent(version, "10.0", &channel)
 }
 
 fn renderer(data_dir: &Path) -> Option<Arc<dyn PreviewRenderer>> {
