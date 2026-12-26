@@ -216,17 +216,18 @@ next report part save:
   SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
 get save row:
   SEARCH p USING INTEGER PRIMARY KEY (rowid=?)
-  SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
   SEARCH b USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
   SEARCH f USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
+  SEARCH model USING PRIMARY KEY (account_id=? AND model_id=? AND customization_id=?) LEFT-JOIN
+  SEARCH variant USING PRIMARY KEY (account_id=? AND model_id=? AND customization_id=?) LEFT-JOIN
   CORRELATED SCALAR SUBQUERY 1
-  SEARCH k USING PRIMARY KEY (account_id=? AND model_id=? AND customization_id=?)
+  SEARCH c USING PRIMARY KEY (batch_id=?)
   CORRELATED SCALAR SUBQUERY 2
-  SEARCH k USING PRIMARY KEY (account_id=? AND model_id=? AND customization_id=?)
-  CORRELATED SCALAR SUBQUERY 3
-  SEARCH x USING PRIMARY KEY (batch_id=?)
-  CORRELATED SCALAR SUBQUERY 4
   SEARCH s USING INDEX source_file_by_batch (batch_id=?)
+get saved file:
+  SEARCH p USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
 find replaced report id:
   SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
   SEARCH o USING INDEX sqlite_autoindex_report_part_1 (report_id=? AND part_no=? AND format=?)

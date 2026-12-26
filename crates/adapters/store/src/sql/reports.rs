@@ -75,30 +75,9 @@ pub(crate) const NEXT_SAVE: &str = "SELECT min(p.next_attempt_at) \
      WHERE p.staging_path IS NOT NULL AND p.state IN ('requested', 'not_saved') \
      AND r.account_id = ?1 AND r.deleted_at IS NULL";
 
-const MODEL_ID: &str = "substr(r.model_choice_key, 1, instr(r.model_choice_key, ':') - 1)";
-const CUSTOMIZATION_ID: &str = "substr(r.model_choice_key, instr(r.model_choice_key, ':') + 1)";
+pub(crate) const SAVE_ROW: &str = include_str!("save_row.sql");
 
-pub(crate) fn save_row() -> String {
-    format!(
-        "SELECT p.format, p.part_no, p.part_count, r.language, \
-         COALESCE(r.custom_name, b.label), COALESCE(b.closed_at, r.created_at), \
-         (SELECT names FROM model_catalogue k WHERE k.account_id = r.account_id \
-         AND k.model_id = {MODEL_ID} AND k.customization_id = ''), \
-         (SELECT names FROM model_catalogue k WHERE k.account_id = r.account_id \
-         AND k.model_id = {MODEL_ID} AND k.customization_id = {CUSTOMIZATION_ID}), \
-         {MODEL_ID}, \
-         CASE WHEN b.id IS NULL THEN 1 \
-         ELSE f.variant_in_file_name OR (SELECT count(*) FROM batch_model_choice x \
-         WHERE x.batch_id = b.id AND x.model_id = {MODEL_ID}) > 1 END, \
-         f.path, f.report_folder_mode, f.report_folder_name, f.report_folder_path, f.probe_result, \
-         (SELECT s.path FROM source_file s WHERE s.batch_id = b.id ORDER BY s.arrival_seq LIMIT 1), \
-         p.staging_path, p.size, p.sha256, p.intended_name, NULLIF({CUSTOMIZATION_ID}, ''), \
-         json_extract(b.report_settings, '$.oneOffFolder'), r.folder, r.update_no \
-         FROM report_part p JOIN report r ON r.id = p.report_id \
-         LEFT JOIN batch b ON b.id = r.batch_id \
-         LEFT JOIN watched_folder f ON f.id = b.folder_id WHERE p.id = ?1 AND r.account_id = ?2"
-    )
-}
+pub(crate) const SAVED_FILE: &str = include_str!("saved_file.sql");
 
 pub(crate) const REPLACES: &str = "SELECT o.server_report_id FROM report r \
      JOIN report_part o ON o.report_id = r.replaces WHERE r.id = ?1 AND o.part_no = 1 \
@@ -133,7 +112,8 @@ pub(crate) fn planned() -> Vec<(&'static str, String)> {
         ("next report part poll", next_poll()),
         ("claim report part save", SAVE_DUE.to_owned()),
         ("next report part save", NEXT_SAVE.to_owned()),
-        ("get save row", save_row()),
+        ("get save row", SAVE_ROW.to_owned()),
+        ("get saved file", SAVED_FILE.to_owned()),
         ("find replaced report id", REPLACES.to_owned()),
         ("find stale candidates", STALE_CANDIDATES.to_owned()),
     ]

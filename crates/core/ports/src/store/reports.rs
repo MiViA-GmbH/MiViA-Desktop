@@ -3,6 +3,7 @@ use mivia_domain::naming::Language;
 use mivia_domain::output::{Format, ProbeResult, ReportFolder};
 use mivia_domain::path::WinPath;
 use mivia_domain::report::{OmittedReason, PartEvent, PartState, SaveError};
+use serde::Deserialize;
 
 use super::TxError;
 use crate::fs::Staged;
@@ -80,7 +81,7 @@ pub struct SaveRow {
     pub update: Option<u32>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct SavedFile {
     pub path: WinPath,
     pub size: u64,

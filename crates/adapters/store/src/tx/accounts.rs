@@ -4,10 +4,11 @@ use mivia_ports::ipc::change::Change;
 use mivia_ports::store::{AccountRepo, HoldRepo, NewAccount, TxError};
 use rusqlite::params;
 use rusqlite::types::FromSql;
+use serde::de::DeserializeOwned;
 
 use super::SqlTx;
 use crate::codec::{hold_reason, parse_hold_reason};
-use crate::errors::SqlResult;
+use crate::errors::{SqlResult, record_error};
 use crate::sql;
 
 impl AccountRepo for SqlTx<'_> {
@@ -154,6 +155,18 @@ impl HoldRepo for SqlTx<'_> {
 }
 
 impl SqlTx<'_> {
+    pub(super) fn records<T: DeserializeOwned>(
+        &self,
+        query: &str,
+        values: impl rusqlite::Params,
+    ) -> Result<Vec<T>, TxError> {
+        let mut statement = self.tx.prepare_cached(query).tx()?;
+        let rows = statement.query(values).tx()?;
+        serde_rusqlite::from_rows(rows)
+            .collect::<serde_rusqlite::Result<_>>()
+            .map_err(|error| record_error(&error))
+    }
+
     pub(super) fn column<T: FromSql>(
         &self,
         query: &str,

@@ -2966,7 +2966,9 @@ dependencies = [
  "proptest",
  "rusqlite",
  "rusqlite_migration",
+ "serde",
  "serde_json",
+ "serde_rusqlite",
  "tempfile",
  "tokio",
  "tokio-rusqlite",
@@ -4544,6 +4546,16 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.6",
+]
+
+[[package]]
+name = "serde_rusqlite"
+version = "0.45.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "97802a13b286a23838e5d4ce495ad82c98be4756e40ff0608596399bc0b2f625"
+dependencies = [
+ "rusqlite",
+ "serde_core",
 ]
 
 [[package]]

@@ -1,3 +1,5 @@
+use std::str::FromStr;
+
 use mivia_domain::batch::ClosureReason;
 use mivia_domain::computation::{ComputationState, FailReason};
 use mivia_domain::hold::{HoldReason, KeyProblem, LicenseScope, NetworkBlock};
@@ -7,6 +9,7 @@ use mivia_domain::path::WinPath;
 use mivia_domain::report::{PartFailure, PartState};
 use mivia_domain::source_file::{RejectReason, SourceFileState, UnreadableReason};
 use mivia_ports::store::TxError;
+use serde::{Deserialize, Deserializer};
 
 pub(crate) type Coded = (&'static str, Option<&'static str>);
 
@@ -192,6 +195,15 @@ pub(crate) fn report_folder(
 
 pub(crate) fn parse_path(text: &str) -> Result<WinPath, TxError> {
     WinPath::parse(text).map_err(|_| corrupt("path", text, None))
+}
+
+pub(crate) fn known_code<'de, D, T>(source: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: FromStr,
+{
+    let code = Option::<String>::deserialize(source)?;
+    Ok(code.and_then(|code| code.parse().ok()))
 }
 
 pub(crate) fn root_of(folder: Option<&str>, file: &WinPath) -> Result<WinPath, TxError> {

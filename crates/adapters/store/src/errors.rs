@@ -38,6 +38,20 @@ impl<T> SqlResult<T> for rusqlite::Result<T> {
     }
 }
 
+pub(crate) fn record_error(error: &serde_rusqlite::Error) -> TxError {
+    if let serde_rusqlite::Error::Rusqlite(error) = error {
+        return tx_error(error);
+    }
+    if let serde_rusqlite::Error::Deserialization {
+        column: Some(column),
+        ..
+    } = error
+    {
+        return TxError::Corrupt(format!("column {column}"));
+    }
+    TxError::Sql(error.to_string())
+}
+
 pub(crate) fn call_error(error: tokio_rusqlite::Error<StoreError>) -> StoreError {
     if let tokio_rusqlite::Error::Error(inner) = error {
         inner

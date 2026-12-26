@@ -3,8 +3,8 @@ use mivia_domain::naming::Language;
 use mivia_domain::output::{Format, ProbeResult, ReportFolder};
 use mivia_domain::path::WinPath;
 use mivia_ports::fs::Staged;
-use mivia_ports::store::StoreExt;
 use mivia_ports::store::reports::SaveRow;
+use mivia_ports::store::{StoreError, StoreExt, TxError};
 use mivia_store::StoreConfig;
 use rusqlite::Connection;
 
@@ -42,7 +42,7 @@ async fn downloaded_part(fx: &Fixture) -> ReportPartId {
     .await
 }
 
-async fn save_row_after(changes: &str) -> SaveRow {
+async fn read_after(changes: &str) -> Result<SaveRow, StoreError> {
     let fx = fixture(StoreConfig::for_tests()).await;
     let part = downloaded_part(&fx).await;
     let conn = Connection::open(fx.db()).unwrap();
@@ -51,10 +51,13 @@ async fn save_row_after(changes: &str) -> SaveRow {
     let row = fx
         .store
         .write(move |tx| tx.reports(SCOPE).save_row(part))
-        .await
-        .unwrap();
+        .await;
     fx.store.close().await.unwrap();
     row
+}
+
+async fn save_row_after(changes: &str) -> SaveRow {
+    read_after(changes).await.unwrap()
 }
 
 #[tokio::test]
@@ -144,4 +147,11 @@ async fn the_variant_is_named_only_when_the_folder_asks_for_it() {
 async fn a_probe_result_from_a_newer_version_does_not_stop_saving() {
     let row = save_row_after("UPDATE watched_folder SET probe_result = 'from-the-future';").await;
     assert_eq!(row.probe, None);
+}
+
+#[tokio::test]
+async fn an_unreadable_value_is_reported_with_its_column() {
+    let read = read_after("UPDATE report_part SET format = 'exe';").await;
+    let expected = TxError::Corrupt("column format".to_owned());
+    assert_eq!(read, Err(StoreError::Tx(expected)));
 }
