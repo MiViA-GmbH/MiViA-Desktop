@@ -58,6 +58,11 @@ impl Names<'_> {
         (!name.is_empty()).then(|| Text::new(name, name))
     }
 
+    fn message(&self, key: &str) -> Option<Text> {
+        let translated = self.0.get(&format!("message.{key}"));
+        translated.map_or_else(|| self.name(key), |text| Some(Text::new(text, text)))
+    }
+
     fn axis(&self, label: &str, unit: String) -> Axis {
         Axis {
             label: self.name(label),
@@ -213,8 +218,8 @@ impl Names<'_> {
         };
         Remark {
             label: self.name(&message.label),
-            title: self.name(&message.data.title),
-            text: self.name(&message.data.content),
+            title: self.message(&message.data.title),
+            text: self.message(&message.data.content),
             level: level.into(),
         }
     }
