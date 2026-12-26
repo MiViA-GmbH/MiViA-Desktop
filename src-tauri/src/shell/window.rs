@@ -118,6 +118,13 @@ pub(crate) fn open(app: &AppHandle) {
     open_at(app, Route::Overview);
 }
 
+pub(super) fn open_from_task(app: &AppHandle) {
+    let handle = app.clone();
+    if let Err(error) = app.run_on_main_thread(move || open(&handle)) {
+        tracing::error!(%error, "window.openFailed");
+    }
+}
+
 pub(crate) fn open_at(app: &AppHandle, route: Route) {
     let existed = app.get_webview_window(LABEL).is_some();
     reveal(app);

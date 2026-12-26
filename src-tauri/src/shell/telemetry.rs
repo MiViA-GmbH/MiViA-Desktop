@@ -9,7 +9,7 @@ use std::sync::Arc;
 use mivia_application::settings::global_settings;
 use mivia_application::setup::SetupDraft;
 use mivia_application::telemetry::effective;
-use mivia_diagnostics::{Sender, SqliteTelemetrySink, machine_id};
+use mivia_diagnostics::{PreviousSession, Sender, SqliteTelemetrySink, machine_id};
 use mivia_os::SystemClock;
 use mivia_ports::ipc::setup::SetupOption;
 use mivia_ports::server::ServerApi;
@@ -21,8 +21,8 @@ use tokio::sync::Notify;
 use mivia_application::pipeline::Pipeline;
 use mivia_ports::queries::Queries;
 
-use super::Launch;
 use super::cx::Services;
+use super::launch::Launch;
 
 use events::{Start, record_start};
 pub(crate) use events::{flush_on_stop, record_stop};
@@ -128,7 +128,7 @@ pub(super) fn run(services: &Arc<Services>, launch: &Launch, completed: bool) {
             StartState::User
         },
         first_run: !completed,
-        unclean: launch.previous_unclean,
+        unclean: matches!(launch.previous, PreviousSession::Unclean { .. }),
         duration_ms: mivia_os::process_age_ms(),
     };
     let started = Arc::clone(services);

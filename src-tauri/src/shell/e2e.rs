@@ -17,7 +17,7 @@ use mivia_store::SqliteStore;
 use secrecy::SecretString;
 use tauri::{AppHandle, Manager};
 
-use super::Launch;
+use super::launch::Launch;
 use super::setup::SessionCredentials;
 
 const SECOND_MS: i64 = 1000;

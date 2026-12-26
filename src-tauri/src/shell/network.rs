@@ -1,3 +1,4 @@
+use std::io;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,9 +15,10 @@ use mivia_ports::ipc::network::{NetworkView, ProxySetting};
 use mivia_ports::time::{iso_with_offset, offset_minutes, utc_stamp};
 
 use tauri::{AppHandle, Manager};
-use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 use super::cx::{Cx, Ready, Services, now};
+use super::shutdown::Shutdown;
 use super::start::agent;
 
 const REFRESH: Duration = Duration::from_mins(30);
@@ -55,6 +57,22 @@ pub(super) async fn begin(services: &Arc<Services>) -> Route {
         }
     });
     route
+}
+
+pub(super) fn watch_system(
+    shutdown: &Arc<Shutdown>,
+) -> io::Result<UnboundedReceiver<SystemSignal>> {
+    let shutdown = Arc::clone(shutdown);
+    let (sender, signals) = unbounded_channel();
+    mivia_os::spawn_session_watcher(move |signal| match signal {
+        SystemSignal::SessionEnding => shutdown.session_ending(),
+        SystemSignal::Resumed | SystemSignal::NetworkChanged | SystemSignal::ThemeChanged => {
+            if sender.send(signal).is_err() {
+                tracing::debug!("system.signalDropped");
+            }
+        }
+    })?;
+    Ok(signals)
 }
 
 pub(super) async fn follow(app: AppHandle, mut signals: UnboundedReceiver<SystemSignal>) {
