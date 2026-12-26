@@ -170,7 +170,7 @@ impl Sources {
 
 #[cfg(test)]
 mod tests {
-    use super::super::kept::Sealed;
+    use super::super::kept::Settings;
     use super::{
         Added, Closed, FIRST_RETRY, Instant, KeptSource, Key, LAST_RETRY, NOTICED_BY_THEN,
         ProblemKind, STEADY, Sources, Started,
@@ -179,8 +179,10 @@ mod tests {
     fn kept(address: &str) -> KeptSource {
         KeptSource {
             provider: "camera".to_owned(),
-            values: [("address".to_owned(), address.into())].into(),
-            secrets: Sealed::default(),
+            settings: Settings {
+                values: [("address".to_owned(), address.into())].into(),
+                ..Settings::default()
+            },
         }
     }
 

@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use super::convert::capped;
 use super::fields::{title, views};
-use super::kept::{self, Kept, Sealed, Values};
+use super::kept::{self, Kept, Settings};
 use super::source_state::Key;
 use super::{UseError, blocking, language, run_command, window};
 use crate::shell::cx::Cx;
@@ -83,7 +83,7 @@ fn view(manifest: &Manifest, language: &str) -> PluginView {
             .map(|offer| SourceOffer {
                 id: offer.id.clone(),
                 title: title(&offer.title, language),
-                fields: views(&offer.options, &Values::new(), &Sealed::default(), language),
+                fields: views(&offer.options, &Settings::default(), language),
             })
             .collect(),
         status: None,
@@ -258,14 +258,13 @@ pub(crate) async fn command(
 
 #[cfg(test)]
 mod tests {
-    use super::{Kept, RejectedPlugin, Sealed, Values, kept::KeptSource, stopped};
+    use super::{Kept, RejectedPlugin, Settings, kept::KeptSource, stopped};
 
     #[test]
     fn the_sources_of_a_refused_plugin_say_why_they_stopped() {
         let source = KeptSource {
             provider: "camera".to_owned(),
-            values: Values::new(),
-            secrets: Sealed::default(),
+            settings: Settings::default(),
         };
         let stored = Kept {
             sources: [("7".to_owned(), source)].into(),

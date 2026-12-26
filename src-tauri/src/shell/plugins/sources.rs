@@ -132,8 +132,8 @@ impl WantedSource {
             provider: self.source.provider.clone(),
             source_id: self.key.source.clone(),
             name: self.folder_name.clone(),
-            options: kept::settings(&self.source.values),
-            secrets: self.source.secrets.open_all(),
+            options: kept::settings(&self.source.settings.values),
+            secrets: self.source.settings.secrets.open_all(),
         }
     }
 }
@@ -195,7 +195,7 @@ fn active_sources(
                 return None;
             }
             if let Some(offer) = offer_of(manifest, &source) {
-                add_defaults(&offer.options, &mut source.values);
+                add_defaults(&offer.options, &mut source.settings.values);
             }
             Some(WantedSource {
                 key: Key::new(&manifest.id, &id),

@@ -9,7 +9,7 @@ use mivia_ports::ipc::plugins::{FieldInput, FieldProblem, FieldView, FormOutcome
 use tauri::{AppHandle, Manager};
 
 use super::fields::{fill, views};
-use super::kept::{self, KeptSource, Sealed, Values};
+use super::kept::{self, KeptSource, Settings};
 use super::manage::failed;
 use super::{UseError, language, release, send_event, using, within};
 use crate::shell::cx::Cx;
@@ -71,7 +71,7 @@ pub(crate) async fn settings(app: &AppHandle, id: &str) -> Result<Vec<FieldView>
     let fields = manifest(&app.state::<Cx>(), id)?.settings;
     let kept = kept::read(app, id).await.map_err(failed)?;
     let language = language(app).await;
-    Ok(views(&fields, &kept.values, &kept.secrets, language))
+    Ok(views(&fields, &kept.settings, language))
 }
 
 pub(crate) async fn save_settings(
@@ -82,13 +82,14 @@ pub(crate) async fn save_settings(
     let cx = app.state::<Cx>();
     let fields = manifest(&cx, id)?.settings;
     let mut kept = kept::read(app, id).await.map_err(failed)?;
-    fill(&fields, inputs, (&mut kept.values, &mut kept.secrets), &cx)?;
-    kept.values
+    fill(&fields, inputs, &mut kept.settings, &cx)?;
+    kept.settings
+        .values
         .retain(|name, _| fields.iter().any(|field| field.name == *name));
     let request = CheckSettingsRequest {
         provider: String::new(),
-        settings: kept::settings(&kept.values),
-        secrets: kept.secrets.open_all(),
+        settings: kept::settings(&kept.settings.values),
+        secrets: kept.settings.secrets.open_all(),
     };
     let outcome = check(app, id, request).await?;
     if !outcome.problems.is_empty() {
@@ -96,10 +97,13 @@ pub(crate) async fn save_settings(
     }
     let saved = kept::change(app, id, move |stored| {
         for field in &fields {
-            stored.values.remove(&field.name);
-            stored.secrets.copy(&kept.secrets, &field.name);
+            stored.settings.values.remove(&field.name);
+            stored
+                .settings
+                .secrets
+                .copy(&kept.settings.secrets, &field.name);
         }
-        stored.values.extend(kept.values);
+        stored.settings.values.extend(kept.settings.values);
         Ok(())
     });
     saved.await.map_err(failed)?;
@@ -123,15 +127,13 @@ async fn checked_source(
     let offer = offer(manifest(&cx, &input.plugin)?, &input.provider)?;
     let mut source = before.unwrap_or_else(|| KeptSource {
         provider: input.provider.clone(),
-        values: Values::new(),
-        secrets: Sealed::default(),
+        settings: Settings::default(),
     });
-    let kept = (&mut source.values, &mut source.secrets);
-    fill(&offer.options, input.values, kept, &cx)?;
+    fill(&offer.options, input.values, &mut source.settings, &cx)?;
     let request = CheckSettingsRequest {
         provider: input.provider,
-        settings: kept::settings(&source.values),
-        secrets: source.secrets.open_all(),
+        settings: kept::settings(&source.settings.values),
+        secrets: source.settings.secrets.open_all(),
     };
     Ok((check(app, &input.plugin, request).await?, source))
 }
@@ -186,7 +188,7 @@ pub(crate) async fn source(
     let kept = kept_source(app, plugin, folder).await?;
     let offer = offer(manifest(&app.state::<Cx>(), plugin)?, &kept.provider)?;
     let language = language(app).await;
-    Ok(views(&offer.options, &kept.values, &kept.secrets, language))
+    Ok(views(&offer.options, &kept.settings, language))
 }
 
 pub(crate) async fn save_source(

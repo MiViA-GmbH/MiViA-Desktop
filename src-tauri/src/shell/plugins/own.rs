@@ -35,10 +35,10 @@ pub(super) async fn get_settings(plugin: &PluginApp) -> Result<GetSettingsRespon
         .await
         .map_err(|error| failed(&error))?;
     if let Some(manifest) = window::manifest(&plugin.app, &plugin.id) {
-        add_defaults(&manifest.settings, &mut kept.values);
+        add_defaults(&manifest.settings, &mut kept.settings.values);
     }
     Ok(GetSettingsResponse {
-        settings: kept::settings(&kept.values),
+        settings: kept::settings(&kept.settings.values),
     })
 }
 
@@ -50,7 +50,7 @@ pub(super) async fn get_secret(
         .await
         .map_err(|error| failed(&error))?;
     Ok(GetSecretResponse {
-        secret: kept.secrets.open(&request.name),
+        secret: kept.settings.secrets.open(&request.name),
     })
 }
 
@@ -65,17 +65,17 @@ pub(super) async fn save_settings(
     }
     let saved = kept::change(&plugin.app, &plugin.id, move |kept| {
         for name in &request.removed {
-            kept.values.remove(name);
-            kept.secrets.remove(name);
+            kept.settings.values.remove(name);
+            kept.settings.secrets.remove(name);
         }
         for (name, value) in request.settings.into_iter().map(kept::value) {
             match value {
-                Some(value) => kept.values.insert(name, value),
-                None => kept.values.remove(&name),
+                Some(value) => kept.settings.values.insert(name, value),
+                None => kept.settings.values.remove(&name),
             };
         }
         for secret in &request.secrets {
-            kept.secrets.set(&secret.name, &secret.text)?;
+            kept.settings.secrets.set(&secret.name, &secret.text)?;
         }
         Ok(())
     });
@@ -168,30 +168,64 @@ async fn closed_since(
     Ok(found)
 }
 
+struct Seen {
+    folder: FolderView,
+    added: Vec<Added>,
+    open: Vec<String>,
+    closed: Vec<Closed>,
+}
+
+impl Seen {
+    async fn now(plugin: &PluginApp, key: &Key) -> Result<Self, Status> {
+        let folder = folder(plugin, &key.source).await?;
+        let added = plugin.unnoticed(key);
+        let open = match &folder.open_series {
+            Some(series) => labels_in(plugin, series).await?,
+            None => Vec::new(),
+        };
+        let closed = closed_since(plugin, &folder, &added).await?;
+        Ok(Self {
+            folder,
+            added,
+            open,
+            closed,
+        })
+    }
+
+    fn has_every_image(&self) -> bool {
+        self.added
+            .iter()
+            .all(|image| self.open.contains(&image.label) || image.is_in(&self.closed))
+    }
+
+    fn series_to_finish(&self) -> Option<&BatchSummary> {
+        let is_meant = self.added.is_empty()
+            || self
+                .added
+                .iter()
+                .any(|image| self.open.contains(&image.label));
+        self.folder.open_series.as_ref().filter(|_| is_meant)
+    }
+}
+
 pub(super) async fn finish_source_series(
     plugin: &PluginApp,
     request: FinishSourceSeriesRequest,
 ) -> Result<FinishSourceSeriesResponse, Status> {
     let key = Key::new(&plugin.id, &request.source_id);
     for _ in 0..NOTICES {
-        let folder = folder(plugin, &request.source_id).await?;
-        let added = plugin.unnoticed(&key);
-        let open = match &folder.open_series {
-            Some(series) => labels_in(plugin, series).await?,
-            None => Vec::new(),
-        };
-        let closed = closed_since(plugin, &folder, &added).await?;
-        let is_noticed = |image: &Added| open.contains(&image.label) || image.is_in(&closed);
-        if added.iter().all(is_noticed) {
-            let is_open = added.is_empty() || added.iter().any(|image| open.contains(&image.label));
-            if let Some(series) = folder.open_series.filter(|_| is_open) {
-                let finished = series_actions::finish_series(&plugin.cx(), &series.id).await;
-                finished.map_err(refused)?;
-            }
-            plugin.cx().plugins.sources.lock().noticed(&key, &added);
-            return Ok(FinishSourceSeriesResponse {});
+        let seen = Seen::now(plugin, &key).await?;
+        if !seen.has_every_image() {
+            tokio::time::sleep(NOTICE).await;
+            continue;
         }
-        tokio::time::sleep(NOTICE).await;
+        if let Some(series) = seen.series_to_finish() {
+            let finished = series_actions::finish_series(&plugin.cx(), &series.id).await;
+            finished.map_err(refused)?;
+        }
+        let cx = plugin.cx();
+        cx.plugins.sources.lock().noticed(&key, &seen.added);
+        return Ok(FinishSourceSeriesResponse {});
     }
     Err(Status::unavailable("the app has not seen all images yet"))
 }
