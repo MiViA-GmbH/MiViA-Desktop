@@ -38,6 +38,7 @@ impl StatusEntry {
         let shown = problem.or(text).filter(|text| !text.is_empty());
         PluginStatus {
             text: shown.map(str::to_owned),
+            code: None,
             problem: self.problem.is_some(),
         }
     }

@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { PluginForm } from '../../entities/plugin/plugin-form';
 import { PLUGINS, pluginSettingsQuery, pluginsQuery } from '../../entities/plugin/queries';
 import { StatusText } from '../../entities/plugin/source-status';
-import { messageKey } from '../../entities/support/toasts';
+import { messageKey } from '../../shared/i18n/error-messages';
 import { commands } from '../../shared/ipc';
 import type { PluginOffer, PluginsView, PluginView, RejectedPlugin } from '../../shared/ipc/bindings';
 

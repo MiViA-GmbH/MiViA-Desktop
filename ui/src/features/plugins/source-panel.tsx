@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { PluginForm } from '../../entities/plugin/plugin-form';
 import { pluginsQuery, sourceQuery } from '../../entities/plugin/queries';
-import { type SourceProblem, StatusText } from '../../entities/plugin/source-status';
+import { type SourceProblem, StatusText, useStatusText } from '../../entities/plugin/source-status';
 import { commands } from '../../shared/ipc';
 import type { SourceView } from '../../shared/ipc/bindings';
 import { Notice } from '../../shared/ui/notice';
@@ -29,7 +29,8 @@ function OpenPluginButton({ source }: { source: SourceView }) {
 export function SourcePanel({ source }: { source: SourceView }) {
 	const { t } = useTranslation();
 	const { pluginId, folderId } = source;
-	const fields = useQuery(sourceQuery(pluginId, folderId));
+	const isStopped = Boolean(source.status?.code);
+	const fields = useQuery({ ...sourceQuery(pluginId, folderId), enabled: !isStopped });
 	return (
 		<Panel extra={<OpenPluginButton source={source} />} title={t('desktop.folder.sourcePanel', { name: source.title })}>
 			<Stack gap="md">
@@ -46,12 +47,13 @@ export function SourcePanel({ source }: { source: SourceView }) {
 	);
 }
 
-export function SourceProblems({ problems }: { problems: SourceProblem[] }) {
+function ProblemNotice({ source, folder }: SourceProblem) {
 	const { t } = useTranslation();
 	const navigate = useNavigate();
-	return problems.map(({ source, folder }) => (
-		<Notice key={folder.id} title={`${source.title}: ${folder.name}`} tone="error">
-			<Text size="sm">{source.status?.text ?? t('desktop.plugins.problem')}</Text>
+	const text = useStatusText(source.status);
+	return (
+		<Notice title={`${source.title}: ${folder.name}`} tone="error">
+			<Text size="sm">{text}</Text>
 			<Button
 				mt="xs"
 				onClick={() => navigate({ to: '/folders/$folderId/settings', params: { folderId: folder.id } })}
@@ -61,5 +63,9 @@ export function SourceProblems({ problems }: { problems: SourceProblem[] }) {
 				{t('desktop.plugins.settings')}
 			</Button>
 		</Notice>
-	));
+	);
+}
+
+export function SourceProblems({ problems }: { problems: SourceProblem[] }) {
+	return problems.map(({ source, folder }) => <ProblemNotice folder={folder} key={folder.id} source={source} />);
 }

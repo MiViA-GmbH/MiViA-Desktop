@@ -28,6 +28,7 @@ pub struct PluginView {
 #[serde(rename_all = "camelCase")]
 pub struct PluginStatus {
     pub text: Option<String>,
+    pub code: Option<String>,
     pub problem: bool,
 }
 

@@ -670,6 +670,7 @@ export type PluginOffer = {
 
 export type PluginStatus = {
 	text: string | null,
+	code: string | null,
 	problem: boolean,
 };
 

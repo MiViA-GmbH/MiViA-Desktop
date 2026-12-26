@@ -1,7 +1,7 @@
 import { Text } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-
+import { messageKey } from '../../shared/i18n/error-messages';
 import type { FolderView, PluginStatus, SourceView } from '../../shared/ipc/bindings';
 import { pluginsQuery } from './queries';
 
@@ -9,15 +9,19 @@ export function useSource(folderId: string): SourceView | undefined {
 	return useQuery(pluginsQuery).data?.sources.find((source) => source.folderId === folderId);
 }
 
-export function StatusText({ status }: { status: PluginStatus | null }) {
+export function useStatusText(status: PluginStatus | null): string | null {
 	const { t } = useTranslation();
-	if (!status) {
-		return null;
+	if (status?.code) {
+		return t(messageKey(status.code));
 	}
-	const text = status.text ?? (status.problem ? t('desktop.plugins.problem') : null);
+	return status?.text ?? (status?.problem ? t('desktop.plugins.problem') : null);
+}
+
+export function StatusText({ status }: { status: PluginStatus | null }) {
+	const text = useStatusText(status);
 	return (
 		text && (
-			<Text c={status.problem ? 'red.8' : 'stone.7'} size="xs">
+			<Text c={status?.problem ? 'red.8' : 'stone.7'} size="xs">
 				{text}
 			</Text>
 		)

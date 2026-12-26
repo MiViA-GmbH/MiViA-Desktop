@@ -6,13 +6,14 @@ use mivia_plugin_sdk::v1::Target;
 use mivia_plugin_sdk::v1::target::Target as On;
 use mivia_ports::ipc::error::{AppError, AppErrorKind};
 use mivia_ports::ipc::plugins::{
-    PluginCommandView, PluginOffer, PluginView, PluginsView, SourceOffer, SourceView,
+    PluginCommandView, PluginOffer, PluginStatus, PluginView, PluginsView, RejectedPlugin,
+    SourceOffer, SourceView,
 };
 use tauri::{AppHandle, Manager};
 use uuid::Uuid;
 
 use super::fields::{title, views};
-use super::kept::{self, Sealed, Values};
+use super::kept::{self, Kept, Sealed, Values};
 use super::source_state::Key;
 use super::{UseError, blocking, language, run_command, window};
 use crate::shell::cx::Cx;
@@ -109,6 +110,21 @@ async fn sources(app: &AppHandle, manifest: &Manifest, language: &str) -> Vec<So
     entries.map(view).collect()
 }
 
+fn stopped(plugin: &RejectedPlugin, stored: Kept) -> Vec<SourceView> {
+    let folders = stored.sources.into_keys();
+    let view = |folder_id| SourceView {
+        folder_id,
+        plugin_id: plugin.id.clone(),
+        title: plugin.id.clone(),
+        status: Some(PluginStatus {
+            text: None,
+            code: Some(plugin.code.clone()),
+            problem: true,
+        }),
+    };
+    folders.map(view).collect()
+}
+
 pub(crate) async fn list(app: &AppHandle) -> PluginsView {
     let cx = app.state::<Cx>();
     let language = language(app).await;
@@ -125,6 +141,10 @@ pub(crate) async fn list(app: &AppHandle) -> PluginsView {
         listed
             .sources
             .extend(sources(app, &manifest, language).await);
+    }
+    for plugin in &listed.rejected {
+        let stored = kept::read(app, &plugin.id).await.unwrap_or_default();
+        listed.sources.extend(stopped(plugin, stored));
     }
     listed
 }
@@ -220,4 +240,33 @@ pub(crate) async fn command(
         target: Some(On::SeriesId(series)),
     };
     run_command(app, id, command, target).await.map_err(failed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Kept, RejectedPlugin, Sealed, Values, kept::KeptSource, stopped};
+
+    #[test]
+    fn the_sources_of_a_refused_plugin_say_why_they_stopped() {
+        let source = KeptSource {
+            provider: "camera".to_owned(),
+            values: Values::new(),
+            secrets: Sealed::default(),
+        };
+        let stored = Kept {
+            sources: [("7".to_owned(), source)].into(),
+            ..Kept::default()
+        };
+        let plugin = RejectedPlugin {
+            id: "microscope".to_owned(),
+            code: "pluginTooOld".to_owned(),
+        };
+        let views = stopped(&plugin, stored);
+        assert_eq!(views.len(), 1);
+        assert_eq!(views[0].folder_id, "7");
+        let status = views[0].status.as_ref().unwrap();
+        assert!(status.problem);
+        assert_eq!(status.code.as_deref(), Some("pluginTooOld"));
+        assert!(stopped(&plugin, Kept::default()).is_empty());
+    }
 }

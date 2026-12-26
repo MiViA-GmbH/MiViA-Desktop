@@ -234,6 +234,13 @@ for (const lang of ['en', 'de']) {
 		await page.screenshot({ path: `${SHOTS}/g9-plugin-old-${lang}.png` });
 		await expect(page.getByRole('button', { name: /^(Remove camera|camera entfernen)$/ })).toBeVisible();
 		await expect(page.getByRole('button', { name: /^(Open|Öffnen)/ })).toHaveCount(0);
+
+		await open(page, `/?scenario=plugins-old&lang=${lang}`);
+		await expect(page.getByRole('alert').filter({ hasText: /(is too old for|ist zu alt für)/ })).toBeVisible();
+		await page.getByRole('button', { name: /^(Settings|Einstellungen)$/ }).click();
+		await expect(page.getByRole('heading', { name: /^(Image source|Bildquelle): camera$/ })).toBeVisible();
+		await expect(page.getByText(/(is too old for|ist zu alt für)/)).toBeVisible();
+		await expect(page.getByRole('button', { name: /^(Save|Speichern)$/ })).toHaveCount(0);
 	});
 }
 

@@ -49,7 +49,18 @@ const MICROSCOPE: PluginView = {
 
 const NONE: PluginsView = { available: true, plugins: [], rejected: [], sources: [] };
 const ONE: PluginsView = { ...NONE, plugins: [PLUGIN] };
-const OLD: PluginsView = { ...NONE, rejected: [{ id: 'camera', code: 'pluginTooOld' }] };
+const OLD: PluginsView = {
+	...NONE,
+	rejected: [{ id: 'camera', code: 'pluginTooOld' }],
+	sources: [
+		{
+			folderId: '1',
+			pluginId: 'camera',
+			title: 'camera',
+			status: { text: null, code: 'pluginTooOld', problem: true },
+		},
+	],
+};
 const SOURCE: PluginsView = {
 	...NONE,
 	plugins: [MICROSCOPE],
@@ -58,13 +69,13 @@ const SOURCE: PluginsView = {
 			folderId: '1',
 			pluginId: 'microscope',
 			title: 'Example microscope',
-			status: { text: 'Connected to 10.0.0.7', problem: false },
+			status: { text: 'Connected to 10.0.0.7', problem: false, code: null },
 		},
 		{
 			folderId: '2',
 			pluginId: 'microscope',
 			title: 'Example microscope',
-			status: { text: 'The microscope does not answer.', problem: true },
+			status: { text: 'The microscope does not answer.', problem: true, code: null },
 		},
 	],
 };
