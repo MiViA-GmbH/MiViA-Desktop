@@ -114,7 +114,7 @@ pub enum Classified {
     New,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct OpenBatchRow {
     pub id: BatchId,
     pub folder: FolderId,

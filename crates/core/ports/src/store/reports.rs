@@ -19,7 +19,7 @@ pub struct NewReport {
     pub members: Vec<(ComputationId, String)>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct WaitingReport {
     pub id: ReportId,
     pub settings_json: String,

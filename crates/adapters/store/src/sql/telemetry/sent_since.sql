@@ -5,7 +5,7 @@ SELECT
 	recorded_at,
 	name,
 	category,
-	priority,
+	priority = 1 AS interaction,
 	payload,
 	batch_id,
 	sent_at

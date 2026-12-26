@@ -13,18 +13,15 @@ use super::SqlTx;
 use super::counters::Counts;
 use crate::errors::{SqlResult, record_error};
 
+#[derive(Deserialize)]
 pub(super) struct PartHead {
     pub(super) report: i64,
     format: String,
     number: i64,
-    from: i64,
-    to: i64,
+    member_from: i64,
+    member_to: i64,
     split: bool,
     rerequests: u32,
-}
-
-fn corrupt(what: &str) -> TxError {
-    TxError::Corrupt(format!("report part {what}"))
 }
 
 pub(super) fn readable<T>(
@@ -46,7 +43,18 @@ fn wide(value: usize) -> i64 {
     i64::try_from(value).unwrap_or(i64::MAX)
 }
 
-type PartMember = (i64, Option<String>, String);
+#[derive(Deserialize)]
+pub(super) struct PartMember {
+    seq: i64,
+    job_id: Option<String>,
+    label: String,
+}
+
+#[derive(Deserialize)]
+struct OmittedMember {
+    label: String,
+    omitted: OmittedReason,
+}
 
 #[derive(Deserialize)]
 struct RequestRecord {
@@ -66,19 +74,7 @@ struct RequestRecord {
 
 impl SqlTx<'_> {
     pub(super) fn part_head(&self, id: ReportPartId) -> Result<PartHead, TxError> {
-        self.tx
-            .query_row(sql!("reports/part_head"), [id.0, self.account()], |row| {
-                Ok(PartHead {
-                    report: row.get(0)?,
-                    format: row.get(1)?,
-                    number: row.get(2)?,
-                    from: row.get(3)?,
-                    to: row.get(4)?,
-                    split: row.get(5)?,
-                    rerequests: row.get(6)?,
-                })
-            })
-            .tx()
+        self.first_record(sql!("reports/part_head"), [id.0, self.account()])
     }
 
     pub(super) fn report_in_flight(&self) -> Result<bool, TxError> {
@@ -86,16 +82,8 @@ impl SqlTx<'_> {
         Ok(!found.is_empty())
     }
 
-    pub(super) fn part_members(
-        &self,
-        report: i64,
-        range: (i64, i64),
-    ) -> Result<Vec<PartMember>, TxError> {
-        self.rows(
-            sql!("reports/part_members"),
-            params![report, range.0, range.1],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
+    fn part_members(&self, report: i64, from: i64, to: i64) -> Result<Vec<PartMember>, TxError> {
+        self.records(sql!("reports/part_members"), [report, from, to])
     }
 
     fn readable_parts<T: DeserializeOwned>(
@@ -133,9 +121,9 @@ impl SqlTx<'_> {
     fn request_row(&self, record: RequestRecord) -> Result<RequestRow, TxError> {
         let report = record.report_id;
         let members = self
-            .part_members(report, (record.member_from, record.member_to))?
+            .part_members(report, record.member_from, record.member_to)?
             .into_iter()
-            .map(|(_, job, label)| (job.unwrap_or_default(), label))
+            .map(|member| (member.job_id.unwrap_or_default(), member.label))
             .collect();
         let omitted = if record.part_no == 1 {
             self.omitted(report)?
@@ -164,16 +152,11 @@ impl SqlTx<'_> {
     }
 
     fn omitted(&self, report: i64) -> Result<Vec<(String, OmittedReason)>, TxError> {
-        let rows: Vec<(String, String)> = self.rows(sql!("reports/omitted"), [report], |row| {
-            Ok((row.get(0)?, row.get(1)?))
-        })?;
-        rows.into_iter()
-            .map(|(label, code)| {
-                code.parse()
-                    .map(|reason| (label, reason))
-                    .map_err(|_| corrupt(&code))
-            })
-            .collect()
+        let members: Vec<OmittedMember> = self.records(sql!("reports/omitted"), [report])?;
+        Ok(members
+            .into_iter()
+            .map(|member| (member.label, member.omitted))
+            .collect())
     }
 
     pub(super) fn polls_due(&self, now: Timestamp) -> Result<Vec<Readable<PollRow>>, TxError> {
@@ -230,7 +213,8 @@ impl SqlTx<'_> {
         now: Timestamp,
     ) -> Result<PartState, TxError> {
         let head = self.part_head(id)?;
-        let halves = halve(&(narrow(head.from)..narrow(head.to))).filter(|_| !head.split);
+        let halves =
+            halve(&(narrow(head.member_from)..narrow(head.member_to))).filter(|_| !head.split);
         let Some((first, second)) = halves else {
             let event = PartEvent::TooLarge {
                 already_split: true,
@@ -283,13 +267,13 @@ impl SqlTx<'_> {
         job_ids: &[String],
     ) -> Result<u32, TxError> {
         let head = self.part_head(id)?;
-        let members = self.part_members(head.report, (head.from, head.to))?;
+        let members = self.part_members(head.report, head.member_from, head.member_to)?;
         let mut left = 0;
-        for (seq, job, _) in members {
-            if job.is_some_and(|job| job_ids.contains(&job)) {
+        for member in members {
+            if member.job_id.is_some_and(|job| job_ids.contains(&job)) {
                 self.run(
                     "UPDATE report_member SET omitted = 'LOST' WHERE report_id = ?1 AND seq = ?2",
-                    params![head.report, seq],
+                    params![head.report, member.seq],
                 )?;
             } else {
                 left += 1;

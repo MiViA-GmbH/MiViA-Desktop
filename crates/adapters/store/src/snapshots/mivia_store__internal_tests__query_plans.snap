@@ -168,6 +168,12 @@ folders/rebase_images:
   SEARCH source_file USING INDEX source_file_by_batch (batch_id=?)
   LIST SUBQUERY 1
   SCAN batch USING COVERING INDEX batch_hist_folder
+folders/remove:
+  SEARCH watched_folder USING INTEGER PRIMARY KEY (rowid=?)
+folders/set_missing:
+  SEARCH watched_folder USING INTEGER PRIMARY KEY (rowid=?)
+folders/set_waiting:
+  SEARCH watched_folder USING INTEGER PRIMARY KEY (rowid=?)
 history/batch_events:
   SEARCH history_event USING INDEX history_event_batch (batch_id=? AND id<?)
 history/candidates:
@@ -271,10 +277,10 @@ intake/next_probe:
 intake/open_batch_by_key:
   SEARCH batch USING COVERING INDEX batch_open_key (account_id=? AND batch_key=?)
 intake/open_batch_rows:
-  SEARCH b USING INDEX batch_open (account_id=?)
-  SEARCH f USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH series USING INDEX batch_open (account_id=?)
+  SEARCH folder USING INTEGER PRIMARY KEY (rowid=?)
   CORRELATED SCALAR SUBQUERY 1
-  SEARCH s USING INDEX source_file_by_batch (batch_id=?)
+  SEARCH image USING INDEX source_file_by_batch (batch_id=?)
 intake/open_computations_of_file:
   SEARCH computation USING INDEX computation_by_source (source_file_id=?)
 intake/paths_with_content:
@@ -401,8 +407,8 @@ pipeline/uploading_files:
 reports/ask_again:
   SEARCH report_part USING INTEGER PRIMARY KEY (rowid=?)
 reports/build_members:
-  SEARCH c USING INDEX computation_by_batch (batch_id=? AND model_choice_key=?)
-  SEARCH s USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH computation USING INDEX computation_by_batch (batch_id=? AND model_choice_key=?)
+  SEARCH image USING INTEGER PRIMARY KEY (rowid=?)
 reports/copy_report:
   SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
 reports/count_one_more_part:
@@ -455,16 +461,16 @@ reports/next_save:
 reports/omitted:
   SEARCH report_member USING PRIMARY KEY (report_id=?)
 reports/part_head:
-  SEARCH p USING INTEGER PRIMARY KEY (rowid=?)
-  SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH part USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
 reports/part_ids:
   SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
   SEARCH p USING COVERING INDEX sqlite_autoindex_report_part_1 (report_id=?)
   USE TEMP B-TREE FOR ORDER BY
 reports/part_members:
-  SEARCH m USING PRIMARY KEY (report_id=? AND seq>? AND seq<?)
-  SEARCH c USING INTEGER PRIMARY KEY (rowid=?)
-  SEARCH o USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
+  SEARCH member USING PRIMARY KEY (report_id=? AND seq>? AND seq<?)
+  SEARCH computation USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH reused USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
 reports/part_row:
   SEARCH p USING INTEGER PRIMARY KEY (rowid=?)
   SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
@@ -531,12 +537,12 @@ reports/take_next_numbers:
 reports/update_part:
   SEARCH report_part USING INTEGER PRIMARY KEY (rowid=?)
 reports/waiting:
-  SEARCH r USING INDEX report_waiting (account_id=?)
-  SEARCH b USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH report USING INDEX report_waiting (account_id=?)
+  SEARCH series USING INTEGER PRIMARY KEY (rowid=?)
   CORRELATED SCALAR SUBQUERY 1
-  SEARCH s USING INDEX source_file_by_batch (batch_id=?)
+  SEARCH image USING INDEX source_file_by_batch (batch_id=?)
   CORRELATED SCALAR SUBQUERY 2
-  SEARCH c USING COVERING INDEX computation_by_batch (batch_id=? AND model_choice_key=? AND state=?)
+  SEARCH computation USING COVERING INDEX computation_by_batch (batch_id=? AND model_choice_key=? AND state=?)
 reports/waiting_report:
   SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
 screens/account:
@@ -599,6 +605,8 @@ series/insert_choice:
 settings/store_settings:
 telemetry/candidates:
   SCAN telemetry_event USING INDEX telemetry_unsent_order
+telemetry/counter:
+  SEARCH telemetry_counter USING INTEGER PRIMARY KEY (rowid=?)
 telemetry/delete_oldest:
   SEARCH telemetry_event USING INTEGER PRIMARY KEY (rowid=?)
   LIST SUBQUERY 1

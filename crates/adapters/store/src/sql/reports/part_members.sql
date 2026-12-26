@@ -1,15 +1,15 @@
 SELECT
-	m.seq,
-	COALESCE(c.server_job_id, o.server_job_id),
-	m.label
+	member.seq AS seq,
+	coalesce(computation.server_job_id, reused.server_job_id) AS job_id,
+	member.label AS label
 FROM
-	report_member m
-	JOIN computation c ON c.id = m.computation_id
-	LEFT JOIN computation o ON o.id = c.reused_from
+	report_member member
+	JOIN computation ON computation.id = member.computation_id
+	LEFT JOIN computation reused ON reused.id = computation.reused_from
 WHERE
-	m.report_id = ?1
-	AND m.seq > ?2
-	AND m.seq <= ?3
-	AND m.omitted IS NULL
+	member.report_id = ?1
+	AND member.seq > ?2
+	AND member.seq <= ?3
+	AND member.omitted IS NULL
 ORDER BY
-	m.seq
+	member.seq

@@ -1,31 +1,31 @@
 SELECT
-	r.id,
-	b.report_settings,
+	report.id AS id,
+	series.report_settings AS settings_json,
 	EXISTS (
 		SELECT
 			1
 		FROM
-			source_file s
+			source_file image
 		WHERE
-			s.batch_id = r.batch_id
-			AND s.state IN ('detected', 'ready', 'uploading')
+			image.batch_id = report.batch_id
+			AND image.state IN ('detected', 'ready', 'uploading')
 	)
 	OR EXISTS (
 		SELECT
 			1
 		FROM
-			computation c
+			computation
 		WHERE
-			c.batch_id = r.batch_id
-			AND c.model_choice_key = r.model_choice_key
-			AND c.state IN ('queued', 'submitting', 'computing')
-	)
+			computation.batch_id = report.batch_id
+			AND computation.model_choice_key = report.model_choice_key
+			AND computation.state IN ('queued', 'submitting', 'computing')
+	) AS pending
 FROM
-	report r INDEXED BY report_waiting
-	JOIN batch b ON b.id = r.batch_id
+	report INDEXED BY report_waiting
+	JOIN batch series ON series.id = report.batch_id
 WHERE
-	r.account_id = ?1
-	AND r.state = 'waiting'
-	AND r.deleted_at IS NULL
+	report.account_id = ?1
+	AND report.state = 'waiting'
+	AND report.deleted_at IS NULL
 ORDER BY
-	r.id
+	report.id

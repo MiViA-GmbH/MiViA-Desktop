@@ -6,13 +6,13 @@ use mivia_domain::output::Format;
 use mivia_domain::report::{Membership, membership};
 use mivia_ports::store::TxError;
 use mivia_ports::store::reports::{ReportSpec, WaitingReport};
-use rusqlite::{Row, params};
+use rusqlite::params;
+use serde::Deserialize;
 
 use super::SqlTx;
 use super::counters::Counts;
 use super::reports::Member;
 use crate::codec::{COMPUTATION_STATES, computation_state, decode};
-use crate::errors::SqlResult;
 
 struct Candidate {
     computation: i64,
@@ -21,33 +21,38 @@ struct Candidate {
     arrival: i64,
 }
 
-type RawCandidate = (i64, String, Option<String>, String, i64, bool);
-
-fn raw_candidate(row: &Row<'_>) -> rusqlite::Result<RawCandidate> {
-    Ok((
-        row.get(0)?,
-        row.get(1)?,
-        row.get(2)?,
-        row.get(3)?,
-        row.get(4)?,
-        row.get(5)?,
-    ))
+#[derive(Deserialize)]
+struct CandidateRecord {
+    computation: i64,
+    state: String,
+    reason: Option<String>,
+    label: String,
+    arrival: i64,
+    rejected: bool,
 }
 
-fn candidate(raw: RawCandidate) -> Result<Candidate, TxError> {
-    let (computation, state, reason, label, arrival, rejected) = raw;
-    let state = decode(
-        "computation",
-        &COMPUTATION_STATES,
-        computation_state,
-        (&state, reason.as_deref()),
-    )?;
-    Ok(Candidate {
-        computation,
-        membership: membership(state, rejected),
-        label,
-        arrival,
-    })
+impl CandidateRecord {
+    fn into_candidate(self) -> Result<Candidate, TxError> {
+        let stored = (self.state.as_str(), self.reason.as_deref());
+        let state = decode(
+            "computation",
+            &COMPUTATION_STATES,
+            computation_state,
+            stored,
+        )?;
+        Ok(Candidate {
+            computation: self.computation,
+            membership: membership(state, self.rejected),
+            label: self.label,
+            arrival: self.arrival,
+        })
+    }
+}
+
+#[derive(Deserialize)]
+struct ReportToBuild {
+    series: i64,
+    choice_key: String,
 }
 
 fn order(a: &Candidate, b: &Candidate) -> Ordering {
@@ -75,13 +80,7 @@ fn members(candidates: &[Candidate]) -> Vec<Member<'_>> {
 
 impl SqlTx<'_> {
     pub(super) fn waiting_reports(&self) -> Result<Vec<WaitingReport>, TxError> {
-        self.rows(sql!("reports/waiting"), [self.account()], |row| {
-            Ok(WaitingReport {
-                id: ReportId(row.get(0)?),
-                settings_json: row.get(1)?,
-                pending: row.get(2)?,
-            })
-        })
+        self.records(sql!("reports/waiting"), [self.account()])
     }
 
     pub(super) fn insert_waiting(&self, batch: i64, now: Timestamp) -> Result<(), TxError> {
@@ -89,14 +88,13 @@ impl SqlTx<'_> {
     }
 
     fn candidates(&self, batch: i64, choice: &str) -> Result<Vec<Candidate>, TxError> {
-        let raws = self.rows(
-            sql!("reports/build_members"),
-            params![batch, choice, self.account()],
-            raw_candidate,
-        )?;
-        let mut candidates = raws
+        let mut candidates = self
+            .records(
+                sql!("reports/build_members"),
+                params![batch, choice, self.account()],
+            )?
             .into_iter()
-            .map(candidate)
+            .map(CandidateRecord::into_candidate)
             .collect::<Result<Vec<_>, _>>()?;
         candidates.sort_by(order);
         Ok(candidates)
@@ -126,15 +124,9 @@ impl SqlTx<'_> {
         spec: &ReportSpec,
         now: Timestamp,
     ) -> Result<u32, TxError> {
-        let (batch, choice): (i64, String) = self
-            .tx
-            .query_row(
-                sql!("reports/waiting_report"),
-                [id.0, self.account()],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .tx()?;
-        let candidates = self.candidates(batch, &choice)?;
+        let report: ReportToBuild =
+            self.first_record(sql!("reports/waiting_report"), [id.0, self.account()])?;
+        let candidates = self.candidates(report.series, &report.choice_key)?;
         let members = members(&candidates);
         let count = members.iter().filter(|m| m.omitted.is_none()).count();
         self.insert_members(id.0, &members)?;
@@ -149,7 +141,7 @@ impl SqlTx<'_> {
             reports_total: parts,
             ..Counts::default()
         };
-        self.reports_changed(Some(batch), (Counts::default(), added), now)?;
+        self.reports_changed(Some(report.series), (Counts::default(), added), now)?;
         Ok(u32::try_from(parts).unwrap_or(u32::MAX))
     }
 }

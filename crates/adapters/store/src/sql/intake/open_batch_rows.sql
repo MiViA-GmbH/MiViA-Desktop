@@ -1,25 +1,25 @@
 SELECT
-	b.id,
-	b.folder_id,
-	b.batch_key,
-	b.opened_at,
-	ifnull(b.last_member_at, b.opened_at),
-	b.files,
+	series.id AS id,
+	series.folder_id AS folder,
+	series.batch_key AS key,
+	series.opened_at AS opened_at,
+	ifnull(series.last_member_at, series.opened_at) AS last_member_at,
+	series.files AS files,
 	(
 		SELECT
 			count(*)
 		FROM
-			source_file s
+			source_file image
 		WHERE
-			s.batch_id = b.id
-			AND s.state = 'detected'
-	),
-	f.quiet_period
+			image.batch_id = series.id
+			AND image.state = 'detected'
+	) AS detected,
+	folder.quiet_period AS quiet_ms
 FROM
-	batch b INDEXED BY batch_open
-	JOIN watched_folder f ON f.id = b.folder_id
+	batch series INDEXED BY batch_open
+	JOIN watched_folder folder ON folder.id = series.folder_id
 WHERE
-	b.account_id = ?1
-	AND b.open = 1
+	series.account_id = ?1
+	AND series.open = 1
 ORDER BY
-	b.id
+	series.id

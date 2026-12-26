@@ -1,15 +1,15 @@
 SELECT
-	p.report_id,
-	p.format,
-	p.part_no,
-	p.member_from,
-	p.member_to,
-	p.split,
-	p.rerequests
+	part.report_id AS report,
+	part.format AS format,
+	part.part_no AS number,
+	part.member_from AS member_from,
+	part.member_to AS member_to,
+	part.split AS split,
+	part.rerequests AS rerequests
 FROM
-	report_part p
-	JOIN report r ON r.id = p.report_id
+	report_part part
+	JOIN report ON report.id = part.report_id
 WHERE
-	p.id = ?1
-	AND r.account_id = ?2
-	AND r.deleted_at IS NULL
+	part.id = ?1
+	AND report.account_id = ?2
+	AND report.deleted_at IS NULL

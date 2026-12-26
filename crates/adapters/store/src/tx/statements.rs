@@ -56,10 +56,13 @@ impl SqlTx<'_> {
     }
 
     pub(super) fn run(&self, query: &str, values: impl Params) -> Result<(), TxError> {
+        self.changed_rows(query, values).map(drop)
+    }
+
+    pub(super) fn changed_rows(&self, query: &str, values: impl Params) -> Result<usize, TxError> {
         self.tx
             .prepare_cached(query)
             .and_then(|mut statement| statement.execute(values))
             .tx()
-            .map(drop)
     }
 }

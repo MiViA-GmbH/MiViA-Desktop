@@ -5,37 +5,25 @@ use mivia_domain::path::WinPath;
 use mivia_domain::source_file::SourceFileState;
 use mivia_ports::store::TxError;
 use mivia_ports::store::intake::OpenBatchRow;
-use rusqlite::{Row, params};
+use rusqlite::params;
+use serde::Deserialize;
 
 use super::SqlTx;
 use super::counters;
 use super::intake::Seed;
 use crate::codec::parse_path;
-use crate::errors::SqlResult;
 
-fn open_row(row: &Row<'_>) -> rusqlite::Result<OpenBatchRow> {
-    Ok(OpenBatchRow {
-        id: BatchId(row.get(0)?),
-        folder: FolderId(row.get(1)?),
-        key: row.get(2)?,
-        opened_at: Timestamp(row.get(3)?),
-        last_member_at: Timestamp(row.get(4)?),
-        files: row.get(5)?,
-        detected: row.get(6)?,
-        quiet_ms: row.get(7)?,
-    })
+#[derive(Deserialize)]
+struct CarriedSeries {
+    folder_id: FolderId,
+    batch_key: String,
+    label: String,
+    app_version: String,
 }
 
 impl SqlTx<'_> {
     pub(super) fn open_batch_rows(&self) -> Result<Vec<OpenBatchRow>, TxError> {
-        let mut statement = self
-            .tx
-            .prepare_cached(sql!("intake/open_batch_rows"))
-            .tx()?;
-        statement
-            .query_map([self.account()], open_row)
-            .and_then(Iterator::collect)
-            .tx()
+        self.records(sql!("intake/open_batch_rows"), [self.account()])
     }
 
     pub(super) fn paths_in(&self, batch: BatchId) -> Result<Vec<WinPath>, TxError> {
@@ -47,13 +35,10 @@ impl SqlTx<'_> {
     }
 
     pub(super) fn set_label(&self, batch: BatchId, label: &str) -> Result<(), TxError> {
-        self.tx
-            .execute(
-                sql!("intake/set_series_label"),
-                params![batch.0, self.account(), label, sort_key(label)],
-            )
-            .tx()
-            .map(drop)
+        self.run(
+            sql!("intake/set_series_label"),
+            params![batch.0, self.account(), label, sort_key(label)],
+        )
     }
 
     pub(super) fn set_key(
@@ -62,12 +47,10 @@ impl SqlTx<'_> {
         key: &BatchKey,
         label: &str,
     ) -> Result<(), TxError> {
-        self.tx
-            .execute(
-                "UPDATE batch SET batch_key = ?3 WHERE id = ?1 AND account_id = ?2 AND open = 1",
-                params![batch.0, self.account(), key.key],
-            )
-            .tx()?;
+        self.run(
+            "UPDATE batch SET batch_key = ?3 WHERE id = ?1 AND account_id = ?2 AND open = 1",
+            params![batch.0, self.account(), key.key],
+        )?;
         self.set_label(batch, label)
     }
 
@@ -76,29 +59,21 @@ impl SqlTx<'_> {
         if detected.is_empty() {
             return Ok(());
         }
-        let (folder, key, label, app_version): (i64, String, String, String) = self
-            .tx
-            .query_row(
-                sql!("intake/series_to_carry"),
-                [from.0, self.account()],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-            )
-            .tx()?;
+        let series: CarriedSeries =
+            self.first_record(sql!("intake/series_to_carry"), [from.0, self.account()])?;
         let to = self.open_series(&Seed {
-            folder: FolderId(folder),
-            key: &key,
-            label: &label,
+            folder: series.folder_id,
+            key: &series.batch_key,
+            label: &series.label,
             opened_at: now,
-            app_version: &app_version,
+            app_version: &series.app_version,
         })?;
         let moved = (
             counters::source_file(Some(SourceFileState::Detected)),
             counters::source_file(None),
         );
         for id in detected {
-            self.tx
-                .execute(sql!("delete/move_member"), [id, to.0])
-                .tx()?;
+            self.run(sql!("delete/move_member"), [id, to.0])?;
             self.batch_changed(from.0, moved, now)?;
             self.batch_changed(to.0, (moved.1, moved.0), now)?;
         }
