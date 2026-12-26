@@ -201,6 +201,32 @@ for (const lang of ['en', 'de']) {
 }
 
 for (const lang of ['en', 'de']) {
+	test(`a microscope is added as a source and shows its state (${lang})`, async ({ page }) => {
+		await open(page, `/folders/new?scenario=plugins-source&lang=${lang}`);
+		await page.getByRole('radio', { name: /Example microscope/ }).click();
+		await expect(page.getByLabel('Address')).toBeVisible();
+		await structure(page);
+		await noHorizontalScroll(page);
+		await page.screenshot({ fullPage: true, path: `${SHOTS}/g10-source-new-${lang}.png` });
+
+		await open(page, `/?scenario=plugins-source&lang=${lang}`);
+		await expect(page.getByText('Connected to 10.0.0.7')).toBeVisible();
+		await expect(page.getByRole('alert').filter({ hasText: 'The microscope does not answer.' })).toBeVisible();
+		await structure(page);
+		await page.screenshot({ path: `${SHOTS}/g10-source-overview-${lang}.png` });
+
+		await open(page, `/folders/1/settings?scenario=plugins-source&lang=${lang}`);
+		const address = page.getByLabel('Address');
+		await expect(address).toHaveValue('10.0.0.7');
+		await expect(page.getByLabel('Password', { exact: false }).first()).toHaveValue('');
+		await address.fill('wrong');
+		await page.getByRole('button', { name: /^(Save|Speichern)$/ }).click();
+		await expect(page.getByText('The microscope does not answer.')).toBeVisible();
+		await page.screenshot({ path: `${SHOTS}/g10-source-settings-${lang}.png` });
+	});
+}
+
+for (const lang of ['en', 'de']) {
 	test(`a plugin that is too old says so (${lang})`, async ({ page }) => {
 		await open(page, `/settings/plugins?scenario=plugins-old&lang=${lang}`);
 		await expect(page.getByText(/(is too old for|ist zu alt für)/)).toBeVisible();

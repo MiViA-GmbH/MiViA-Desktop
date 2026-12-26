@@ -3,7 +3,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { PLUGINS, pluginsQuery } from '../../entities/plugin/queries';
+import { PluginForm } from '../../entities/plugin/plugin-form';
+import { PLUGINS, pluginSettingsQuery, pluginsQuery } from '../../entities/plugin/queries';
+import { StatusText } from '../../entities/plugin/source-status';
 import { messageKey } from '../../entities/support/toasts';
 import { commands } from '../../shared/ipc';
 import type { PluginOffer, PluginsView, PluginView, RejectedPlugin } from '../../shared/ipc/bindings';
@@ -25,6 +27,9 @@ const CAPABILITIES = {
 	'app.open': 'desktop.plugins.can.appOpen',
 	'ui.window': 'desktop.plugins.can.uiWindow',
 	'ui.command': 'desktop.plugins.can.uiCommand',
+	'settings.own': 'desktop.plugins.can.settingsOwn',
+	'status.show': 'desktop.plugins.can.statusShow',
+	'source.provide': 'desktop.plugins.can.sourceProvide',
 } as const;
 
 function isListed(name: string): name is keyof typeof CAPABILITIES {
@@ -123,6 +128,46 @@ function RemoveDialog({ plugin, onClose }: { plugin: Named; onClose: () => void 
 	);
 }
 
+function SettingsDialog({ plugin, onClose }: { plugin: PluginView; onClose: () => void }) {
+	const { t } = useTranslation();
+	const fields = useQuery(pluginSettingsQuery(plugin.id)).data;
+	return (
+		<Modal
+			centered
+			closeButtonProps={{ 'aria-label': t('desktop.custom.cancel') }}
+			onClose={onClose}
+			opened
+			title={<Heading text={t('desktop.plugins.settingsNamed', { name: plugin.name })} />}
+		>
+			{fields && (
+				<PluginForm
+					fields={fields}
+					onSaved={onClose}
+					save={(values) => commands.savePluginSettings(plugin.id, values)}
+				/>
+			)}
+		</Modal>
+	);
+}
+
+function SettingsButton({ plugin }: { plugin: PluginView }) {
+	const { t } = useTranslation();
+	const [opened, setOpened] = useState(false);
+	return (
+		<>
+			<Button
+				aria-label={t('desktop.plugins.settingsNamed', { name: plugin.name })}
+				onClick={() => setOpened(true)}
+				size="xs"
+				variant="default"
+			>
+				{t('desktop.plugins.settings')}
+			</Button>
+			{opened && <SettingsDialog onClose={() => setOpened(false)} plugin={plugin} />}
+		</>
+	);
+}
+
 function RemoveButton({ name, onClick }: { name: string; onClick: () => void }) {
 	const { t } = useTranslation();
 	return (
@@ -161,8 +206,10 @@ function PluginRow({ plugin, onRemove }: { plugin: PluginView; onRemove: () => v
 				<Text c="stone.7" size="xs">
 					{t('desktop.plugins.version', { version: plugin.version })}
 				</Text>
+				<StatusText status={plugin.status} />
 			</Stack>
 			<Group gap="sm" wrap="nowrap">
+				{plugin.hasSettings && <SettingsButton plugin={plugin} />}
 				{plugin.hasWindow && (
 					<Button
 						aria-label={t('desktop.plugins.openNamed', { name: plugin.name })}

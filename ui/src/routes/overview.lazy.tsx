@@ -8,11 +8,13 @@ import { useTranslation } from 'react-i18next';
 import { attentionQuery } from '../entities/attention/queries';
 import { foldersQuery } from '../entities/folder/queries';
 import { holdsQuery } from '../entities/hold/queries';
+import { useSourceProblems } from '../entities/plugin/source-status';
 import { useOrigin } from '../entities/series/origin';
 import { historyQuery } from '../entities/series/queries';
 import { updateQuery } from '../entities/update/queries';
 import { FolderList } from '../features/folders/folder-list';
 import { NeedsAttentionPanel } from '../features/needs-attention/needs-attention-panel';
+import { SourceProblems } from '../features/plugins/source-panel';
 import { SeriesTable } from '../features/series/series-table';
 import { commands } from '../shared/ipc';
 import type { FolderView } from '../shared/ipc/bindings';
@@ -84,7 +86,12 @@ function Overview() {
 	const required = useQuery(updateQuery).data?.required;
 	const recent = (useQuery(historyQuery()).data?.rows ?? []).slice(0, RECENT).map((row) => row.summary);
 	const origin = useOrigin(folders ?? []);
-	const header = useMeta(folders ?? [], attention?.total ?? 0, holds.length > 0 || required?.signed === false);
+	const problems = useSourceProblems(folders ?? []);
+	const header = useMeta(
+		folders ?? [],
+		(attention?.total ?? 0) + problems.length,
+		holds.length > 0 || required?.signed === false,
+	);
 	if (!folders) {
 		return null;
 	}
@@ -108,6 +115,7 @@ function Overview() {
 	return (
 		<>
 			<PageHeader actions={header.actions} meta={header.meta} title={t('desktop.overview.title')} />
+			<SourceProblems problems={problems} />
 			{attention && <NeedsAttentionPanel view={attention} />}
 			<Panel title={t('desktop.nav.inputFolders')}>
 				<FolderList folders={folders} holds={holds} />

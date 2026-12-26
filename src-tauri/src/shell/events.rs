@@ -24,6 +24,7 @@ pub(crate) enum Route {
     Overview,
     ProblemReport,
     Updates,
+    Plugins,
     Folder { id: String },
     Series { id: String },
     Image { series_id: String, item_id: String },
@@ -48,6 +49,9 @@ pub(crate) struct UpdateNotice {
 
 #[derive(Clone, Debug, Serialize, Deserialize, Type, Event)]
 pub(crate) struct UpdateChanged;
+
+#[derive(Clone, Debug, Serialize, Deserialize, Type, Event)]
+pub(crate) struct PluginsChanged;
 
 #[derive(Clone, Debug, Serialize, Deserialize, Type, Event)]
 #[serde(rename_all = "camelCase")]
@@ -147,6 +151,11 @@ macro_rules! app_commands {
             plugins::remove_plugin,
             plugins::open_plugin,
             plugins::run_plugin_command,
+            plugins::get_plugin_settings,
+            plugins::save_plugin_settings,
+            plugins::add_plugin_source,
+            plugins::get_plugin_source,
+            plugins::save_plugin_source,
         ]
     };
 }
@@ -166,6 +175,7 @@ pub(crate) fn builder() -> Builder<tauri::Wry> {
             DropHover,
             UpdateNotice,
             UpdateChanged,
+            PluginsChanged,
             SignInCode
         ])
         .error_handling(ErrorHandlingMode::Throw)

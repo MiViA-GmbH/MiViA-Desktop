@@ -1,9 +1,9 @@
-import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { type Browser, chromium, expect, type Page, test } from '@playwright/test';
 
-import { launch, REPO, type Running, STUB_KEY, shutdown, TARGET } from './stub-app';
+import { found, pack } from './plugin-package';
+import { launch, REPO, type Running, STUB_KEY, shutdown } from './stub-app';
 
 const RUN = join(REPO, 'target', 'e2e-run', `plugins-${Date.now()}`);
 const WATCHED = join(RUN, 'Mikroskop');
@@ -11,25 +11,6 @@ const PACKAGE = join(RUN, 'example.mivia-plugin');
 const LOCAL = join(RUN, 'appdata');
 const MODEL = '00000009-0000-4000-8000-000000000001';
 const PLUGIN_PORT = 9334;
-
-function pack(): void {
-	const source = join(RUN, 'source');
-	const example = join(REPO, 'crates', 'plugin', 'example');
-	mkdirSync(source, { recursive: true });
-	cpSync(join(example, 'plugin.json'), join(source, 'plugin.json'));
-	cpSync(join(example, 'ui'), join(source, 'ui'), { recursive: true });
-	cpSync(join(TARGET, 'mivia-plugin-example.exe'), join(source, 'mivia-plugin-example.exe'));
-	const packed = spawnSync(join(TARGET, 'examples', 'pack.exe'), [source, PACKAGE]);
-	expect(packed.status, packed.stderr?.toString()).toBe(0);
-}
-
-function found(folder: string, name: string): string[] {
-	try {
-		return (readdirSync(folder, { recursive: true }) as string[]).filter((path) => path.endsWith(name));
-	} catch {
-		return [];
-	}
-}
 
 const exported = () => found(LOCAL, 'last-export.csv').map((path) => join(LOCAL, path));
 
@@ -73,7 +54,7 @@ test.describe
 
 		test.beforeAll(async () => {
 			mkdirSync(WATCHED, { recursive: true });
-			pack();
+			pack('example', RUN, PACKAGE);
 			running = await launch({
 				LOCALAPPDATA: LOCAL,
 				MIVIA_E2E_ACCESS_KEY: STUB_KEY,

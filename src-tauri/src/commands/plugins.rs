@@ -1,15 +1,17 @@
 use mivia_ports::ipc::error::AppError;
-use mivia_ports::ipc::plugins::{PluginOffer, PluginsView};
+use mivia_ports::ipc::folders::NewFolderInput;
+use mivia_ports::ipc::plugins::{
+    FieldInput, FieldView, FormOutcome, PluginOffer, PluginsView, SourceInput,
+};
 use serde_json::Value;
-use tauri::{AppHandle, State, WebviewWindow};
+use tauri::{AppHandle, WebviewWindow};
 
-use crate::shell::cx::Cx;
 use crate::shell::plugins;
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn list_plugins(cx: State<'_, Cx>) -> Result<PluginsView, AppError> {
-    Ok(plugins::list(&cx).await)
+pub(crate) async fn list_plugins(app: AppHandle) -> Result<PluginsView, AppError> {
+    Ok(plugins::list(&app).await)
 }
 
 #[tauri::command]
@@ -48,6 +50,56 @@ pub(crate) async fn run_plugin_command(
     series: String,
 ) -> Result<(), AppError> {
     plugins::command(&app, &id, &command, series).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn get_plugin_settings(
+    app: AppHandle,
+    id: String,
+) -> Result<Vec<FieldView>, AppError> {
+    plugins::settings(&app, &id).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn save_plugin_settings(
+    app: AppHandle,
+    id: String,
+    values: Vec<FieldInput>,
+) -> Result<FormOutcome, AppError> {
+    plugins::save_settings(&app, &id, values).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn add_plugin_source(
+    app: AppHandle,
+    folder: NewFolderInput,
+    source: SourceInput,
+) -> Result<FormOutcome, AppError> {
+    plugins::add_source(&app, folder, source).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn get_plugin_source(
+    app: AppHandle,
+    id: String,
+    folder: String,
+) -> Result<Vec<FieldView>, AppError> {
+    plugins::source(&app, &id, &folder).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn save_plugin_source(
+    app: AppHandle,
+    id: String,
+    folder: String,
+    values: Vec<FieldInput>,
+) -> Result<FormOutcome, AppError> {
+    plugins::save_source(&app, &id, folder, values).await
 }
 
 #[tauri::command]

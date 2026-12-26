@@ -95,12 +95,7 @@ pub(super) async fn notify(
     request: NotifyRequest,
 ) -> Result<NotifyResponse, Status> {
     let tag = format!("plugin-{}", plugin.id);
-    let ready = plugin.cx().ready().await;
-    let language: Language = setup::language(&ready).await.into();
-    let language = match language {
-        Language::De => "de",
-        Language::En => "en",
-    };
+    let language = super::language(&plugin.app).await;
     let shown = |text: Option<Text>| capped(text.unwrap_or_default().shown(language));
     let (title, text) = (shown(request.title), shown(request.text));
     let shown = on_disk(move || {
@@ -138,7 +133,7 @@ pub(super) async fn open(plugin: &PluginApp, request: OpenRequest) -> Result<Ope
             opened.map_err(|error| Status::failed_precondition(error.to_string()))?;
             return Ok(OpenResponse {});
         }
-        Some(On::Own(_)) => return Err(Status::unimplemented("the app cannot open this yet")),
+        Some(On::Own(_)) => Route::Plugins,
         None => return Err(Status::invalid_argument("nothing to open")),
     };
     window::open_at(&plugin.app, route);

@@ -41,7 +41,7 @@ async fn main() -> Result<(), RunError> {
 | `src/compute` | Computing in place of the MiViA server, and a report |
 | `src/tools` | File format, export, measuring an original image and saving its own result |
 
-The app can run the first one today. The others work in the tests (`tests/points.rs`) until the app supports their offers, see [the state of the work](../../../docs/plugins.md#state-of-the-work).
+The app can run the first one and the microscope today. The others work in the tests (`tests/points.rs`) until the app supports their offers, see [the state of the work](../../../docs/plugins.md#state-of-the-work).
 
 ## What a plugin can do
 
@@ -103,6 +103,15 @@ Calls to the app fail with an `AppError`; `Offline` is worth another try. `?` tu
 Declare fields in `settings` of `plugin.json`. The app draws the form and keeps the values. Read them with `app.get_settings`, passwords one by one with `app.get_secret`, and save your own values with `app.save_settings`. Fields of a single device, such as its address and password, belong in the `options` of its offer: the app asks for them when a source is added, so one plugin can run several devices. The event `OwnSettingsChanged` tells you that the user changed something.
 
 Kinds of fields: `text`, `number`, `password`, `choice`, `switch`, `folder`.
+
+## Image sources
+
+The user adds a source on the page for adding a folder and picks the folder for its images. The app then calls `start_source` and keeps the plugin running as long as the folder is active; pausing the folder calls `stop_source`.
+
+- `start_source` connects and returns, images are taken in the background. If it fails, the kind of the problem decides whether the app tries again or waits for new settings.
+- Hand over each image with `app.add_source_image`. `app.finish_source_series` closes the series after the app has seen all of them.
+- Changed options stop and start the source. If the plugin ends by itself, the app shows it and starts the source again.
+- The scale of an image can be handed over, but the app does not use it yet.
 
 ## Computing
 

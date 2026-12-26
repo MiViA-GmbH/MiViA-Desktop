@@ -1,15 +1,20 @@
 use std::path::Path;
 
-use mivia_domain::naming::Language;
 use mivia_plugin_host::{CommandTarget, Manifest, ManifestError, PackageError, PluginError};
+use mivia_plugin_sdk::Capability;
 use mivia_plugin_sdk::v1::Target;
 use mivia_plugin_sdk::v1::target::Target as On;
 use mivia_ports::ipc::error::{AppError, AppErrorKind};
-use mivia_ports::ipc::plugins::{PluginCommandView, PluginOffer, PluginView, PluginsView};
+use mivia_ports::ipc::plugins::{
+    PluginCommandView, PluginOffer, PluginView, PluginsView, SourceOffer, SourceView,
+};
 use tauri::{AppHandle, Manager};
 use uuid::Uuid;
 
-use super::{UseError, blocking, run_command, window};
+use super::fields::{title, views};
+use super::kept::{self, Sealed, Values};
+use super::source_state::Key;
+use super::{UseError, blocking, language, run_command, window};
 use crate::shell::cx::Cx;
 use crate::shell::setup;
 
@@ -51,46 +56,77 @@ pub(super) fn failed(error: UseError) -> AppError {
     shown
 }
 
-fn view(manifest: &Manifest, language: Language) -> PluginView {
-    let language = match language {
-        Language::De => "de",
-        Language::En => "en",
-    };
+fn view(manifest: &Manifest, language: &str) -> PluginView {
     let series = manifest
         .commands
         .iter()
         .filter(|command| command.target == CommandTarget::Series);
+    let offers = manifest.provides.iter();
+    let point = Capability::SourceProvide.as_str();
     PluginView {
         id: manifest.id.clone(),
         name: manifest.name.clone(),
         version: manifest.version.clone(),
         capabilities: manifest.capabilities.clone(),
         has_window: manifest.window.is_some(),
+        has_settings: !manifest.settings.is_empty(),
         series_commands: series
             .map(|command| PluginCommandView {
                 id: command.id.clone(),
-                title: command
-                    .title
-                    .get(language)
-                    .or_else(|| command.title.get("en"))
-                    .cloned()
-                    .unwrap_or_default(),
+                title: title(&command.title, language),
             })
             .collect(),
+        sources: offers
+            .filter(|offer| offer.point == point)
+            .map(|offer| SourceOffer {
+                id: offer.id.clone(),
+                title: title(&offer.title, language),
+                fields: views(&offer.options, &Values::new(), &Sealed::default(), language),
+            })
+            .collect(),
+        status: None,
     }
 }
 
-pub(crate) async fn list(cx: &Cx) -> PluginsView {
-    let language = setup::language(&*cx.ready().await).await;
-    let installed = cx.plugins.installed();
-    PluginsView {
-        available: cx.plugins.available,
-        plugins: installed
+async fn sources(app: &AppHandle, manifest: &Manifest, language: &str) -> Vec<SourceView> {
+    let stored = kept::read(app, &manifest.id).await.unwrap_or_default();
+    let cx = app.state::<Cx>();
+    let entries = stored.sources.into_iter();
+    let view = |(folder_id, source): (String, kept::KeptSource)| {
+        let offer = manifest
+            .provides
             .iter()
-            .map(|manifest| view(manifest, language))
-            .collect(),
+            .find(|offer| offer.id == source.provider);
+        SourceView {
+            plugin_id: manifest.id.clone(),
+            title: offer.map_or_else(String::new, |offer| title(&offer.title, language)),
+            status: cx
+                .plugins
+                .status(&Key::new(&manifest.id, &folder_id), language),
+            folder_id,
+        }
+    };
+    entries.map(view).collect()
+}
+
+pub(crate) async fn list(app: &AppHandle) -> PluginsView {
+    let cx = app.state::<Cx>();
+    let language = language(app).await;
+    let mut listed = PluginsView {
+        available: cx.plugins.available,
         rejected: cx.plugins.rejected.lock().clone(),
+        ..PluginsView::default()
+    };
+    for manifest in cx.plugins.installed() {
+        let mut plugin = view(&manifest, language);
+        let key = Key::new(&manifest.id, "");
+        plugin.status = cx.plugins.status(&key, language);
+        listed.plugins.push(plugin);
+        listed
+            .sources
+            .extend(sources(app, &manifest, language).await);
     }
+    listed
 }
 
 pub(crate) async fn pick(app: &AppHandle) -> Result<Option<PluginOffer>, AppError> {
@@ -124,7 +160,7 @@ async fn offer(app: &AppHandle, path: &Path) -> Result<PluginOffer, AppError> {
     Ok(PluginOffer {
         pick_id,
         installed_version: present.map(|present| present.version.clone()),
-        plugin: view(&manifest, setup::language(&*cx.ready().await).await),
+        plugin: view(&manifest, language(app).await),
     })
 }
 
@@ -138,34 +174,36 @@ pub(crate) async fn install(app: &AppHandle, pick_id: &str) -> Result<PluginsVie
     let read = blocking(app, move |plugins| plugins.store.inspect(&package)).await;
     let manifest = read.and_then(|manifest| Ok(manifest?)).map_err(failed)?;
     window::close(app, &manifest.id);
+    cx.plugins.hold(&manifest.id);
     cx.plugins.stop(&manifest.id).await;
     let done = blocking(app, move |plugins| {
         let installed = plugins.store.install(&path);
         plugins.refresh();
         installed
     });
-    let installed = done
-        .await
-        .and_then(|manifest| Ok(manifest?))
-        .map_err(failed)?;
+    let done = done.await;
+    cx.plugins.release_hold(&manifest.id);
+    let installed = done.and_then(|manifest| Ok(manifest?)).map_err(failed)?;
     tracing::info!(plugin = %installed.id, version = %installed.version, "plugin.installed");
-    Ok(list(&cx).await)
+    Ok(list(app).await)
 }
 
 pub(crate) async fn remove(app: &AppHandle, id: String) -> Result<PluginsView, AppError> {
     let cx = app.state::<Cx>();
     window::close(app, &id);
+    cx.plugins.hold(&id);
     cx.plugins.stop(&id).await;
     tracing::info!(plugin = %id, "plugin.removing");
+    let removing = id.clone();
     let done = blocking(app, move |plugins| {
-        let removed = plugins.store.remove(&id);
+        let removed = plugins.store.remove(&removing);
         plugins.refresh();
-        removed
+        removed.and_then(|()| Ok(plugins.forget(&removing)?))
     });
-    done.await
-        .and_then(|removed| Ok(removed?))
-        .map_err(failed)?;
-    Ok(list(&cx).await)
+    let done = done.await;
+    cx.plugins.release_hold(&id);
+    done.and_then(|removed| Ok(removed?)).map_err(failed)?;
+    Ok(list(app).await)
 }
 
 pub(crate) async fn open(app: &AppHandle, id: &str) -> Result<(), AppError> {

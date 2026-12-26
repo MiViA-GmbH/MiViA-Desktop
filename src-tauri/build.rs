@@ -88,6 +88,11 @@ const COMMANDS: &[&str] = &[
     "remove_plugin",
     "open_plugin",
     "run_plugin_command",
+    "get_plugin_settings",
+    "save_plugin_settings",
+    "add_plugin_source",
+    "get_plugin_source",
+    "save_plugin_source",
 ];
 
 const PLUGIN_COMMAND: &str = "plugin_call";

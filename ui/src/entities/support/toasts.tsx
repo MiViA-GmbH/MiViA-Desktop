@@ -28,6 +28,7 @@ const MESSAGES = {
 	pluginInvalid: 'desktop.errors.pluginInvalid',
 	pluginChanged: 'desktop.errors.pluginChanged',
 	pluginStart: 'desktop.errors.pluginStart',
+	pluginField: 'desktop.errors.pluginField',
 	pluginTooOld: 'desktop.errors.pluginTooOld',
 	pluginFailed: 'desktop.errors.pluginFailed',
 } as const;

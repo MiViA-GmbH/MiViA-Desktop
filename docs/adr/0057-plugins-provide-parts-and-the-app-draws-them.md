@@ -8,7 +8,9 @@ A computing plugin takes the place of the MiViA server for the whole app. It own
 
 A result is an ordered list of parts with all kinds the app can show. It holds no links: pictures are files in the outbox, listed with size and SHA-256, and the host refuses a result with a missing or changed file.
 
-A plugin keeps its settings through the app. Values and secrets are separate calls, secrets are left out of debug output, and a plugin reaches only its own.
+A plugin keeps its settings through the app. Values and secrets are separate calls, secrets are left out of debug output, and a plugin reaches only its own. They live in one file per plugin, written as a whole, with the secrets encrypted by Windows for the current user (DPAPI). A program that runs as the same user can decrypt them, as it can read the access key today.
+
+An image source is bound to a watched folder that the user picks. Everything after the image is saved stays as it is: series, upload, reports and pausing.
 
 The SDK version is a whole number that grows with every change of the contract. A plugin names the lowest one it needs. The app knows its own and the oldest one it still supports, and refuses a plugin outside of them before installing and before each start, in addition to the capability check.
 
@@ -24,6 +26,8 @@ A plugin can also save results of its own for an image or a series. This is for 
 - The SDK version a plugin was built with: nothing to write, but a rebuilt plugin would stop working in older apps without a reason.
 - Hooks added with the first plugin that needs them: less to define now, but each one could change the shape of the contract and break older plugins.
 - Plugin pages inside the main window: more freedom for a plugin, but they would share a window with all app commands (ADR 0055) and look different from the app.
+- Windows Credential Manager for the secrets, as for the access key: a password and its address could not be saved together, and one secret is limited to 2.5 KB.
+- A folder the app makes for a source: one step less, but laboratory images would end up in a place nobody chose, often not on the network drive they belong to.
 - Computing chosen per folder: one app would then work with two accounts, licenses and histories at once.
 - Result pictures inside the message: simple, but the message limit is 64 MB.
 - Settings in a file of the plugin: every plugin would have to protect passwords by itself and the app could not show a form.

@@ -1,16 +1,20 @@
 use super::convert::unread;
-use super::{act, copy, read};
+use super::{act, copy, own, read};
 use crate::shell::cx::Cx;
 use mivia_plugin_host::{AppApi, Request, Response, Status, async_trait};
 use mivia_plugin_sdk::v1::{
-    CopyImageRequest, CopyImageResponse, CopyReportRequest, CopyReportResponse,
-    CreateReportRequest, CreateReportResponse, FinishSeriesRequest, FinishSeriesResponse,
-    GetAccountRequest, GetAccountResponse, GetAppRequest, GetAppResponse, GetResultsRequest,
-    GetResultsResponse, GetSeriesRequest, GetSeriesResponse, ListFoldersRequest,
-    ListFoldersResponse, ListModelsRequest, ListModelsResponse, ListSeriesRequest,
-    ListSeriesResponse, NotifyRequest, NotifyResponse, OpenRequest, OpenResponse,
-    PauseFolderRequest, PauseFolderResponse, ResumeFolderRequest, ResumeFolderResponse,
-    SaveImageRequest, SaveImageResponse, SendToWindowRequest, SendToWindowResponse,
+    AddSourceImageRequest, AddSourceImageResponse, CopyImageRequest, CopyImageResponse,
+    CopyReportRequest, CopyReportResponse, CreateReportRequest, CreateReportResponse,
+    FinishSeriesRequest, FinishSeriesResponse, FinishSourceSeriesRequest,
+    FinishSourceSeriesResponse, GetAccountRequest, GetAccountResponse, GetAppRequest,
+    GetAppResponse, GetResultsRequest, GetResultsResponse, GetSecretRequest, GetSecretResponse,
+    GetSeriesRequest, GetSeriesResponse, GetSettingsRequest, GetSettingsResponse,
+    ListFoldersRequest, ListFoldersResponse, ListModelsRequest, ListModelsResponse,
+    ListSeriesRequest, ListSeriesResponse, NotifyRequest, NotifyResponse, OpenRequest,
+    OpenResponse, PauseFolderRequest, PauseFolderResponse, ResumeFolderRequest,
+    ResumeFolderResponse, SaveImageRequest, SaveImageResponse, SaveSettingsRequest,
+    SaveSettingsResponse, SendToWindowRequest, SendToWindowResponse, SetStatusRequest,
+    SetStatusResponse,
 };
 use mivia_ports::ipc::views::FolderView;
 use mivia_ports::queries::Queries;
@@ -204,5 +208,55 @@ impl AppApi for PluginApp {
         request: Request<SendToWindowRequest>,
     ) -> Result<Response<SendToWindowResponse>, Status> {
         act::send_to_window(self, &request.into_inner()).map(Response::new)
+    }
+
+    async fn get_settings(
+        &self,
+        _: Request<GetSettingsRequest>,
+    ) -> Result<Response<GetSettingsResponse>, Status> {
+        own::get_settings(self).await.map(Response::new)
+    }
+
+    async fn get_secret(
+        &self,
+        request: Request<GetSecretRequest>,
+    ) -> Result<Response<GetSecretResponse>, Status> {
+        own::get_secret(self, request.into_inner())
+            .await
+            .map(Response::new)
+    }
+
+    async fn save_settings(
+        &self,
+        request: Request<SaveSettingsRequest>,
+    ) -> Result<Response<SaveSettingsResponse>, Status> {
+        own::save_settings(self, request.into_inner())
+            .await
+            .map(Response::new)
+    }
+
+    async fn add_source_image(
+        &self,
+        request: Request<AddSourceImageRequest>,
+    ) -> Result<Response<AddSourceImageResponse>, Status> {
+        own::add_source_image(self, request.into_inner())
+            .await
+            .map(Response::new)
+    }
+
+    async fn finish_source_series(
+        &self,
+        request: Request<FinishSourceSeriesRequest>,
+    ) -> Result<Response<FinishSourceSeriesResponse>, Status> {
+        own::finish_source_series(self, request.into_inner())
+            .await
+            .map(Response::new)
+    }
+
+    async fn set_status(
+        &self,
+        request: Request<SetStatusRequest>,
+    ) -> Result<Response<SetStatusResponse>, Status> {
+        Ok(Response::new(own::set_status(self, request.into_inner())))
     }
 }

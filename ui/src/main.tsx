@@ -8,6 +8,7 @@ import { App } from './app/providers';
 import { queryClient } from './app/query-client';
 import { router } from './app/router';
 import { DROP_HOVER } from './entities/one-off/queries';
+import { PLUGINS } from './entities/plugin/queries';
 import { QUIT_REQUESTED } from './entities/setup/queries';
 import { requestReport } from './entities/support/queries';
 import { UPDATE } from './entities/update/queries';
@@ -22,6 +23,8 @@ function openUpdates(): void {
 function openRoute(route: Route): void {
 	if (route.kind === 'updates') {
 		openUpdates();
+	} else if (route.kind === 'plugins') {
+		router.navigate({ to: '/settings/$section', params: { section: 'plugins' } });
 	} else if (route.kind === 'folder') {
 		router.navigate({ to: '/folders/$folderId', params: { folderId: route.id } });
 	} else if (route.kind === 'series') {
@@ -57,6 +60,9 @@ async function start(root: HTMLElement): Promise<void> {
 	});
 	await events.updateChanged.listen(() => {
 		queryClient.invalidateQueries({ queryKey: UPDATE });
+	});
+	await events.pluginsChanged.listen(() => {
+		queryClient.invalidateQueries({ queryKey: PLUGINS });
 	});
 	await events.updateNotice.listen(({ payload }) => {
 		import('./entities/support/toasts').then(({ notifyUpdateNotice }) =>

@@ -5,6 +5,7 @@ mod pipe;
 mod probe;
 mod process;
 mod proxy;
+mod secret;
 mod security;
 mod shell;
 mod system;
@@ -30,6 +31,7 @@ pub use process::{
 };
 pub use proxy::{certificate_issuer, proxy_for_url};
 pub(crate) use proxy::{machine_proxy_config, user_proxy_config};
+pub use secret::{protect, unprotect};
 pub use security::{
     ProcessIdentity, create_user_only, current_user_sid, is_elevated, process_identity,
     windows_user,

@@ -1,20 +1,87 @@
-import type { PluginsView } from '../../shared/ipc/bindings';
+import type { FieldInput, FieldView, FormOutcome, PluginsView, PluginView } from '../../shared/ipc/bindings';
 
-const PLUGIN = {
+const PLUGIN: PluginView = {
 	id: 'example',
 	name: 'Example plugin',
 	version: '1.0.0',
 	capabilities: ['app.read', 'folders.read', 'images.save', 'series.read', 'results.read', 'ui.window', 'ui.command'],
 	hasWindow: true,
+	hasSettings: false,
 	seriesCommands: [{ id: 'export', title: 'Export results' }],
+	sources: [],
+	status: null,
 };
 
-const NONE: PluginsView = { available: true, plugins: [], rejected: [] };
-const ONE: PluginsView = { available: true, plugins: [PLUGIN], rejected: [] };
-const OLD: PluginsView = { ...NONE, rejected: [{ id: 'camera', code: 'pluginTooOld' }] };
-const START: Record<string, PluginsView> = { plugins: ONE, 'plugins-empty': NONE, 'plugins-old': OLD };
+function field(name: string, title: string, changes: Partial<FieldView>): FieldView {
+	return {
+		name,
+		title,
+		kind: 'text',
+		hint: null,
+		required: true,
+		choices: [],
+		value: null,
+		isSaved: false,
+		...changes,
+	};
+}
 
-export function pluginResponses(scenario: string): Record<string, () => unknown> {
+const ADDRESS = field('address', 'Address', { hint: 'IP address or name in the network' });
+const FIELDS = [
+	ADDRESS,
+	field('password', 'Password', { kind: 'password' }),
+	field('images', 'Images per series', { kind: 'number', required: false, value: { kind: 'number', value: 1 } }),
+];
+const SAVED = [
+	{ ...ADDRESS, value: { kind: 'text' as const, value: '10.0.0.7' } },
+	field('password', 'Password', { kind: 'password', isSaved: true }),
+];
+
+const MICROSCOPE: PluginView = {
+	...PLUGIN,
+	id: 'microscope',
+	name: 'Example microscope',
+	capabilities: ['settings.own', 'status.show', 'source.provide'],
+	hasSettings: true,
+	seriesCommands: [],
+	sources: [{ id: 'camera', title: 'Example microscope', fields: FIELDS }],
+};
+
+const NONE: PluginsView = { available: true, plugins: [], rejected: [], sources: [] };
+const ONE: PluginsView = { ...NONE, plugins: [PLUGIN] };
+const OLD: PluginsView = { ...NONE, rejected: [{ id: 'camera', code: 'pluginTooOld' }] };
+const SOURCE: PluginsView = {
+	...NONE,
+	plugins: [MICROSCOPE],
+	sources: [
+		{
+			folderId: '1',
+			pluginId: 'microscope',
+			title: 'Example microscope',
+			status: { text: 'Connected to 10.0.0.7', problem: false },
+		},
+		{
+			folderId: '2',
+			pluginId: 'microscope',
+			title: 'Example microscope',
+			status: { text: 'The microscope does not answer.', problem: true },
+		},
+	],
+};
+const START: Record<string, PluginsView> = {
+	plugins: ONE,
+	'plugins-empty': NONE,
+	'plugins-old': OLD,
+	'plugins-source': SOURCE,
+};
+
+function checked(values: FieldInput[]): FormOutcome {
+	const isWrong = values.some(({ value }) => value.value === 'wrong');
+	const problems = isWrong ? [{ field: 'address', text: 'The microscope does not answer.' }] : [];
+	return { problems, text: null, folderId: isWrong ? null : '1' };
+}
+
+export function pluginResponses(scenario: string): Record<string, (args?: unknown) => unknown> {
 	let view = START[scenario] ?? { ...NONE, available: false };
 	const change = (next: PluginsView) => () => {
 		view = next;
@@ -25,5 +92,10 @@ export function pluginResponses(scenario: string): Record<string, () => unknown>
 		pick_plugin: () => ({ pickId: 'p1', plugin: PLUGIN, installedVersion: null }),
 		install_plugin: change(ONE),
 		remove_plugin: change(NONE),
+		get_plugin_settings: () => [field('license', 'License key', { kind: 'password', required: false })],
+		save_plugin_settings: () => checked([]),
+		get_plugin_source: () => SAVED,
+		save_plugin_source: (args) => checked((args as { values: FieldInput[] }).values),
+		add_plugin_source: (args) => checked((args as { source: { values: FieldInput[] } }).source.values),
 	};
 }

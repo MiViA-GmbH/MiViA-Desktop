@@ -3,11 +3,17 @@ mod app;
 mod convert;
 mod copy;
 mod events;
+mod fields;
 mod files;
+mod forms;
+mod kept;
 mod manage;
+mod own;
 mod own_files;
 mod read;
 mod results;
+mod source_state;
+mod sources;
 mod window;
 
 use std::collections::HashMap;
@@ -30,9 +36,12 @@ use tokio::sync::{Notify, RwLock, RwLockReadGuard};
 use super::cx::Cx;
 use super::setup;
 use app::PluginApp;
+use source_state::Sources;
 
 pub(crate) use events::run;
+pub(crate) use forms::{add_source, save_settings, save_source, settings, source};
 pub(crate) use manage::{command, install, list, open, pick, remove};
+pub(crate) use sources::run as run_sources;
 pub(crate) use window::{CallFailure, SCHEME, call, closed, serve};
 
 const STOP_ALL: Duration = Duration::from_secs(4);
@@ -53,6 +62,9 @@ const SUPPORTED: &[Capability] = &[
     Capability::AppOpen,
     Capability::UiWindow,
     Capability::UiCommand,
+    Capability::SettingsOwn,
+    Capability::StatusShow,
+    Capability::SourceProvide,
 ];
 
 type Slot = Arc<RwLock<Option<Running>>>;
@@ -67,6 +79,9 @@ pub(crate) struct Plugins {
     offer: Mutex<Option<(String, PathBuf)>>,
     changes: Mutex<Vec<Change>>,
     wake: Notify,
+    keeping: Mutex<()>,
+    sources: Mutex<Sources>,
+    wake_sources: Notify,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -113,6 +128,9 @@ impl Plugins {
             offer: Mutex::new(None),
             changes: Mutex::new(Vec::new()),
             wake: Notify::new(),
+            keeping: Mutex::new(()),
+            sources: Mutex::default(),
+            wake_sources: Notify::new(),
         };
         plugins.refresh();
         plugins
@@ -143,6 +161,7 @@ impl Plugins {
         *self.installed.lock() = installed;
         *self.rejected.lock() = rejected;
         self.wake.notify_one();
+        self.wake_sources.notify_one();
     }
 
     pub(crate) fn changed(&self, changes: &[Change]) {
@@ -151,6 +170,7 @@ impl Plugins {
         }
         self.changes.lock().extend_from_slice(changes);
         self.wake.notify_one();
+        self.wake_sources.notify_one();
     }
 
     pub(super) fn installed(&self) -> Vec<Manifest> {
@@ -174,6 +194,13 @@ impl Plugins {
         self.data.join(id)
     }
 
+    async fn pid(&self, id: &str) -> Option<u32> {
+        let slot = self.slot(id);
+        let running = slot.read().await;
+        let plugin = running.as_ref().filter(|plugin| !plugin.has_ended())?;
+        plugin.pid()
+    }
+
     async fn stop(&self, id: &str) {
         let running = self.slot(id).write().await.take();
         if let Some(running) = running {
@@ -183,6 +210,7 @@ impl Plugins {
     }
 
     pub(crate) async fn stop_all(&self) {
+        self.close_sources();
         let stopping = async {
             for (id, _) in self.slots() {
                 self.stop(&id).await;
@@ -191,6 +219,14 @@ impl Plugins {
         if tokio::time::timeout(STOP_ALL, stopping).await.is_err() {
             tracing::warn!("plugin.stopTimedOut");
         }
+    }
+}
+
+async fn language(app: &AppHandle) -> &'static str {
+    let ready = app.state::<Cx>().ready().await;
+    match setup::language(&ready).await {
+        Language::De => "de",
+        Language::En => "en",
     }
 }
 
@@ -212,11 +248,7 @@ async fn launch(app: &AppHandle, id: &str) -> Result<Running, UseError> {
         Ok((verified, own))
     });
     let (verified, own) = opened.await??;
-    let cx = app.state::<Cx>();
-    let language = match setup::language(&*cx.ready().await).await {
-        Language::De => "de",
-        Language::En => "en",
-    };
+    let language = language(app).await;
     let service = PluginApp::new(app.clone(), id.to_owned(), &own);
     let place = Place {
         data_dir: own.join("files"),
@@ -253,8 +285,10 @@ async fn using<T>(
 }
 
 async fn release(app: &AppHandle, id: &str) {
-    if app.get_webview_window(&window::label(id)).is_none() {
-        app.state::<Cx>().plugins.stop(id).await;
+    let plugins = &app.state::<Cx>().plugins;
+    let is_open = app.get_webview_window(&window::label(id)).is_some();
+    if !is_open && !plugins.has_running_source(id) {
+        plugins.stop(id).await;
     }
 }
 

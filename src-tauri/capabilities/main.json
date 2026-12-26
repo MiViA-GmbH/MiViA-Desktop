@@ -95,6 +95,11 @@
 		"allow-install-plugin",
 		"allow-remove-plugin",
 		"allow-open-plugin",
-		"allow-run-plugin-command"
+		"allow-run-plugin-command",
+		"allow-get-plugin-settings",
+		"allow-save-plugin-settings",
+		"allow-add-plugin-source",
+		"allow-get-plugin-source",
+		"allow-save-plugin-source"
 	]
 }

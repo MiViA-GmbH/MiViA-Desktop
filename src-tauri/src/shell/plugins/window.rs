@@ -9,7 +9,7 @@ use tauri::{
     WebviewWindowBuilder, Wry,
 };
 
-use super::{UseError, blocking, own_files, using};
+use super::{UseError, blocking, own_files, release, using};
 use crate::shell::cx::Cx;
 use crate::shell::window::NO_PEER_CONNECTIONS;
 #[cfg(feature = "e2e")]
@@ -200,7 +200,7 @@ pub(crate) fn closed(app: &AppHandle, label: &str) {
         return;
     };
     let app = app.clone();
-    tauri::async_runtime::spawn(async move { app.state::<Cx>().plugins.stop(&id).await });
+    tauri::async_runtime::spawn(async move { release(&app, &id).await });
 }
 
 pub(crate) async fn call(

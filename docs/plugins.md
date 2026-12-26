@@ -54,7 +54,7 @@ A plugin lists its offers in `provides` of `plugin.json`: point, id, title and t
 
 | Capability | Offer | Where the user meets it | Example |
 |---|---|---|---|
-| `source.provide` | Images from a device, saved to a folder the app makes for it. Address and password belong to the source, so one plugin runs several devices | Adding a folder | Microscope |
+| `source.provide` | Images from a device, saved to a folder the user picks. Address and password belong to the source, so one plugin runs several devices | Adding a folder | Microscope |
 | `format.provide` | Turning files the app cannot read into PNG or TIFF; a damaged scene does not stop the others | Works by itself, by file extension | CZI, LIF, VSI |
 | `compute.provide` | Computing in place of the MiViA server | Setup and account | Work offline |
 | `report.provide` | A report file from chosen series | Creating a report | PDF offline |
@@ -64,7 +64,7 @@ Two plugins never talk to each other. A microscope plugin fills a folder and a c
 
 ### Settings and status
 
-`settings.own` lets a plugin keep its settings and secrets in the app. It declares the fields, the app draws the form and the plugin checks the values. It can also save values that are not in the form, such as a token. `status.show` tells the user how the plugin or one of its sources is doing.
+`settings.own` lets a plugin keep its settings and secrets in the app. It declares the fields, the app draws the form and the plugin checks the values. It can also save values that are not in the form, such as a token. Everything is in one file per plugin and Windows encrypts the secrets for the current user; removing the plugin deletes the file. `status.show` tells the user how the plugin or one of its sources is doing.
 
 ### User interface
 
@@ -98,8 +98,8 @@ An event says what changed, not the new data; the plugin reads what it needs. Th
 | SDK, signed package, read, events, actions, plugin window, series menu entries, Plugins in Settings | done |
 | Menu entries for images, folders and reports | the package format has them, the app does not show them yet |
 | Contract, checks and example plugins for offers, settings and status | done |
-| Settings, status and image sources in the app | next |
-| Export, own results and more menu entries in the app | after that |
+| Settings, status and image sources in the app | done |
+| Export, own results and more menu entries in the app | next |
 | The other offers in the app | with the first plugin that needs them; until then they may change |
 | Results stored on this PC | with computing offline |
 | Signing key and a command to pack and sign | missing; without the key the app hides Plugins |

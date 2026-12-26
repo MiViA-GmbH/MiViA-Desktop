@@ -5,6 +5,7 @@ import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { folderStatus } from '../../entities/folder/status';
+import { StatusText, useSource } from '../../entities/plugin/source-status';
 import type { FolderView, HoldKind } from '../../shared/ipc/bindings';
 import { TONE_COLOR } from '../../shared/ui/tone';
 import { FinishSeriesButton, LatestReportButton, ResumeButton } from './folder-actions';
@@ -33,6 +34,7 @@ function SeriesLine({ folder, words }: { folder: FolderView; words: string }) {
 function FolderRow({ folder, holds }: { folder: FolderView; holds: HoldKind[] }) {
 	const { t } = useTranslation();
 	const navigate = useNavigate();
+	const source = useSource(folder.id);
 	const status = folderStatus(folder, holds, t);
 	const StateIcon = status.icon;
 	const color = status.tone === 'done' ? 'stone' : TONE_COLOR[status.tone];
@@ -51,6 +53,7 @@ function FolderRow({ folder, holds }: { folder: FolderView; holds: HoldKind[] })
 						{folder.name}
 					</Text>
 					<SeriesLine folder={folder} words={status.label} />
+					{source && !folder.paused && <StatusText status={source.status} />}
 				</Stack>
 			</UnstyledButton>
 			<Group gap="xs" justify="flex-end" wrap="nowrap">

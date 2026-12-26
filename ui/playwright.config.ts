@@ -23,6 +23,7 @@ export default defineConfig({
 			name: 'e2e',
 			testMatch: [
 				'code-sign-in.spec.ts',
+				'microscope.spec.ts',
 				'plugins.spec.ts',
 				'scenarios.spec.ts',
 				'sign-in.spec.ts',

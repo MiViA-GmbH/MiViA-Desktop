@@ -8,10 +8,12 @@ import { useTranslation } from 'react-i18next';
 import { foldersQuery } from '../entities/folder/queries';
 import { RelocateButton } from '../entities/folder/relocate-button';
 import { quietMinutes } from '../entities/folder/status';
+import { useSource } from '../entities/plugin/source-status';
 import { useOrigin } from '../entities/series/origin';
 import { historyQuery } from '../entities/series/queries';
 import { NO_FILTER } from '../entities/series/search';
 import { OpenSeriesCard } from '../features/folders/open-series-card';
+import { SourcePanel } from '../features/plugins/source-panel';
 import { SeriesTable } from '../features/series/series-table';
 import { commands } from '../shared/ipc';
 import type { FolderView } from '../shared/ipc/bindings';
@@ -143,6 +145,11 @@ function FolderSeries() {
 	);
 }
 
+function FolderSource({ folderId }: { folderId: string }) {
+	const source = useSource(folderId);
+	return source ? <SourcePanel source={source} /> : null;
+}
+
 function FolderSettings() {
 	const { t } = useTranslation();
 	const { folder, loaded } = useFolder();
@@ -152,6 +159,7 @@ function FolderSettings() {
 	const minutes = quietMinutes(folder);
 	return (
 		<FolderPage folder={folder} tab="settings">
+			<FolderSource folderId={folder.id} />
 			<Panel title={t('desktop.folder.reportsPanel')}>
 				<Stack gap="xs">
 					<Group gap="xs">
