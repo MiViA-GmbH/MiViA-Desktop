@@ -69,6 +69,16 @@ pub(crate) fn record_error(error: &serde_rusqlite::Error) -> TxError {
     TxError::Sql(error.to_string())
 }
 
+pub(crate) fn read_error(error: &serde_rusqlite::Error) -> StoreError {
+    match record_error(error) {
+        TxError::DiskFull => StoreError::DiskFull,
+        TxError::Corrupt(problem) => StoreError::Tx(TxError::Corrupt(problem)),
+        TxError::NotFound | TxError::Illegal(_) | TxError::Conflict | TxError::Sql(_) => {
+            StoreError::Sql(error.to_string())
+        }
+    }
+}
+
 pub(crate) fn call_error(error: tokio_rusqlite::Error<StoreError>) -> StoreError {
     if let tokio_rusqlite::Error::Error(inner) = error {
         inner

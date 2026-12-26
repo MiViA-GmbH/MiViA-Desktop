@@ -1,37 +1,37 @@
 SELECT
-	f.id,
-	f.label,
+	CAST(image.id AS TEXT) AS "itemId",
+	image.label AS name,
 	CASE
-		WHEN f.state IN ('rejected', 'unreadable') THEN f.state
+		WHEN image.state IN ('rejected', 'unreadable') THEN image.state
 		ELSE (
 			SELECT
-				c.state
+				computation.state
 			FROM
-				computation c INDEXED BY computation_by_source
+				computation INDEXED BY computation_by_source
 			WHERE
-				c.source_file_id = f.id
-				AND c.state IN ('failed', 'unavailable', 'lost')
+				computation.source_file_id = image.id
+				AND computation.state IN ('failed', 'unavailable', 'lost')
 			LIMIT
 				1
 		)
-	END
+	END AS state
 FROM
-	source_file f INDEXED BY source_file_by_batch
+	source_file image INDEXED BY source_file_by_batch
 WHERE
-	f.batch_id = ?1
+	image.batch_id = ?1
 	AND (
-		f.state IN ('rejected', 'unreadable')
-		OR f.id IN (
+		image.state IN ('rejected', 'unreadable')
+		OR image.id IN (
 			SELECT
-				c.source_file_id
+				computation.source_file_id
 			FROM
-				computation c INDEXED BY computation_by_batch
+				computation INDEXED BY computation_by_batch
 			WHERE
-				c.batch_id = ?1
-				AND c.state IN ('failed', 'unavailable', 'lost')
+				computation.batch_id = ?1
+				AND computation.state IN ('failed', 'unavailable', 'lost')
 		)
 	)
 ORDER BY
-	f.arrival_seq
+	image.arrival_seq
 LIMIT
 	1

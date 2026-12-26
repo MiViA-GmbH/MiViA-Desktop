@@ -1,5 +1,5 @@
 SELECT
-	OPEN,
+	open,
 	label
 FROM
 	batch

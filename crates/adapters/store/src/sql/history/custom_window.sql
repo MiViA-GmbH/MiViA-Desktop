@@ -1,16 +1,16 @@
 SELECT
-	r.id,
-	r.created_at,
-	r.custom_name
+	report.id AS id,
+	report.created_at AS created_at,
+	report.custom_name AS name
 FROM
-	report r INDEXED BY report_custom
+	report INDEXED BY report_custom
 WHERE
-	r.account_id = ?1
-	AND r.kind = 'custom'
-	AND r.deleted_at IS NULL
-	AND (r.created_at, r.id) < (?2, ?3)
+	report.account_id = ?1
+	AND report.kind = 'custom'
+	AND report.deleted_at IS NULL
+	AND (report.created_at, report.id) < (?2, ?3)
 ORDER BY
-	r.created_at DESC,
-	r.id DESC
+	report.created_at DESC,
+	report.id DESC
 LIMIT
 	?4

@@ -1,71 +1,71 @@
 SELECT
-	r.id,
-	r.custom_name,
-	r.created_at,
-	r.state,
-	r.stale,
-	r.model_choice_key,
+	report.id AS id,
+	report.custom_name AS name,
+	report.created_at AS created_at,
+	report.state AS state,
+	report.stale AS stale,
+	report.model_choice_key AS choice_key,
 	(
 		SELECT
 			count(*)
 		FROM
-			report_member rm
+			report_member member
 		WHERE
-			rm.report_id = r.id
-			AND rm.omitted IS NULL
-	),
+			member.report_id = report.id
+			AND member.omitted IS NULL
+	) AS images,
 	(
 		SELECT
-			c.batch_id
+			computation.batch_id
 		FROM
-			report_member rm
-			JOIN computation c ON c.id = rm.computation_id
+			report_member member
+			JOIN computation ON computation.id = member.computation_id
 		WHERE
-			rm.report_id = r.id
+			member.report_id = report.id
 		ORDER BY
-			rm.seq
+			member.seq
 		LIMIT
 			1
-	),
+	) AS series,
 	EXISTS (
 		SELECT
 			1
 		FROM
-			report_part p
+			report_part part
 		WHERE
-			p.report_id = r.id
-			AND p.state IN ('not_saved', 'failed')
-	),
+			part.report_id = report.id
+			AND part.state IN ('not_saved', 'failed')
+	) AS problem,
 	COALESCE(
 		(
 			SELECT
-				p.id
+				part.id
 			FROM
-				report_part p
+				report_part part
 			WHERE
-				p.report_id = r.id
-				AND p.state = 'saved'
-				AND p.format = 'pdf'
+				part.report_id = report.id
+				AND part.state = 'saved'
+				AND part.format = 'pdf'
 			ORDER BY
-				p.part_no
+				part.part_no
 			LIMIT
 				1
 		),
 		(
 			SELECT
-				p.id
+				part.id
 			FROM
-				report_part p
+				report_part part
 			WHERE
-				p.report_id = r.id
-				AND p.state = 'saved'
+				part.report_id = report.id
+				AND part.state = 'saved'
 			ORDER BY
-				p.part_no
+				part.part_no
 			LIMIT
 				1
 		)
-	)
+	) AS saved_part
 FROM
-	report r
+	report
 WHERE
-	r.id = ?1
+	report.id = ?1

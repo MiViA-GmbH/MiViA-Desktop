@@ -2,8 +2,10 @@ use mivia_domain::ids::Timestamp;
 use mivia_ports::export::{Cell, ExportRequest, ExportSelection, ExportSink, ExportTable};
 use mivia_ports::store::{AccountScope, StoreError};
 use rusqlite::{Connection, Row, Transaction};
+use serde::Deserialize;
 
 use crate::history::filtered_ids;
+use crate::read::{self, Read};
 
 type Fail = Box<dyn std::error::Error + Send + Sync>;
 
@@ -92,17 +94,25 @@ impl Writer<'_> {
     }
 }
 
-fn series_ids(
+#[derive(Deserialize)]
+struct ExportedSeries {
+    id: i64,
+    deleted: bool,
+}
+
+fn exported_series(
     tx: &Transaction<'_>,
     scope: AccountScope,
     request: &ExportRequest,
-) -> rusqlite::Result<Vec<(i64, bool)>> {
-    let live = |ids: Vec<i64>| ids.into_iter().map(|id| (id, false)).collect();
+) -> Read<Vec<ExportedSeries>> {
+    let live = |ids: Vec<i64>| {
+        let series = ids.into_iter();
+        series
+            .map(|id| ExportedSeries { id, deleted: false })
+            .collect()
+    };
     match &request.selection {
-        ExportSelection::All => tx
-            .prepare_cached(sql!("export/all_series"))?
-            .query_map([scope.0.0], |row| Ok((row.get(0)?, row.get(1)?)))?
-            .collect(),
+        ExportSelection::All => read::records(tx, sql!("export/all_series"), [scope.0.0]),
         ExportSelection::Series(id) => Ok(live(vec![id.0])),
         ExportSelection::Filtered(filter) => filtered_ids(tx, scope, filter).map(live),
     }
@@ -120,7 +130,7 @@ pub(crate) fn export(
         [scope.0.0],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    let ids = series_ids(&tx, scope, request)?;
+    let series = exported_series(&tx, scope, request)?;
     let mut writer = Writer {
         tx: &tx,
         sink,
@@ -131,7 +141,7 @@ pub(crate) fn export(
             Cell::Text(request.computer_name.clone()),
         ],
     };
-    for (id, deleted) in ids {
+    for ExportedSeries { id, deleted } in series {
         if deleted {
             writer.events(sql!("export/series_events"), id)?;
         } else {

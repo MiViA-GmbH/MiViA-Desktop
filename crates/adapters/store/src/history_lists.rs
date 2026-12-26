@@ -1,15 +1,17 @@
 use std::collections::BTreeMap;
 
 use mivia_domain::history::{SCAN_BUDGET, matches, search_term};
-use mivia_domain::ids::Timestamp;
+use mivia_domain::ids::{ModelChoice, Timestamp};
 use mivia_ports::ipc::history::{
     CustomReportRow, CustomReportsPage, HistoryEventView, HistoryEventsPage,
 };
 use mivia_ports::ipc::screens::AnalysisView;
 use mivia_ports::store::AccountScope;
 use mivia_ports::time::iso_utc;
-use rusqlite::{Row, Transaction, params};
+use rusqlite::{Transaction, params};
+use serde::Deserialize;
 
+use crate::read::{self, Read};
 use crate::screens;
 use crate::sql::PAGE_SIZE;
 
@@ -20,78 +22,58 @@ fn split_cursor(after: Option<&str>) -> (i64, i64) {
         .unwrap_or((i64::MAX, i64::MAX))
 }
 
-struct Head {
+#[derive(Deserialize)]
+struct CustomReport {
     id: i64,
-    name: String,
-    created_at: i64,
+    name: Option<String>,
+    created_at: Timestamp,
     state: String,
     stale: bool,
-    choice: String,
+    choice_key: String,
     images: u32,
-    batch: Option<i64>,
+    series: Option<i64>,
     problem: bool,
-    saved: Option<i64>,
+    saved_part: Option<i64>,
 }
 
-fn head(row: &Row<'_>) -> rusqlite::Result<Head> {
-    Ok(Head {
-        id: row.get(0)?,
-        name: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
-        created_at: row.get(2)?,
-        state: row.get(3)?,
-        stale: row.get(4)?,
-        choice: row.get(5)?,
-        images: row.get(6)?,
-        batch: row.get(7)?,
-        problem: row.get(8)?,
-        saved: row.get(9)?,
-    })
-}
-
-fn analysis(tx: &Transaction<'_>, head: &Head) -> rusqlite::Result<AnalysisView> {
-    let found = match head.batch {
-        Some(batch) => screens::analyses(tx, batch)?
+fn analysis(tx: &Transaction<'_>, report: &CustomReport) -> Read<AnalysisView> {
+    let found = match report.series {
+        Some(series) => screens::analyses_of(tx, series)?
             .into_iter()
-            .find(|analysis| analysis.key == head.choice),
+            .find(|analysis| analysis.key == report.choice_key),
         None => None,
     };
     Ok(found.unwrap_or_else(|| AnalysisView {
-        key: head.choice.clone(),
-        model_id: head.choice.split(':').next().unwrap_or_default().to_owned(),
+        key: report.choice_key.clone(),
+        model_id: ModelChoice::from_key(&report.choice_key)
+            .map_or_else(|| report.choice_key.clone(), |choice| choice.model_id),
         names: BTreeMap::default(),
     }))
 }
 
-fn custom_row(tx: &Transaction<'_>, id: i64) -> rusqlite::Result<CustomReportRow> {
-    let head = tx
-        .prepare_cached(sql!("history/custom_row"))?
-        .query_row([id], head)?;
-    Ok(CustomReportRow {
-        analysis: analysis(tx, &head)?,
-        id: head.id.to_string(),
-        name: head.name,
-        created_at: iso_utc(Timestamp(head.created_at)),
-        images: head.images,
-        state: head.state,
-        stale: head.stale,
-        problem: head.problem,
-        saved_part: head.saved.map(|part| part.to_string()),
-    })
+fn custom_row(tx: &Transaction<'_>, id: i64) -> Read<Option<CustomReportRow>> {
+    let found: Option<CustomReport> = read::record(tx, sql!("history/custom_row"), [id])?;
+    let Some(report) = found else {
+        return Ok(None);
+    };
+    Ok(Some(CustomReportRow {
+        analysis: analysis(tx, &report)?,
+        id: report.id.to_string(),
+        name: report.name.unwrap_or_default(),
+        created_at: iso_utc(report.created_at),
+        images: report.images,
+        state: report.state,
+        stale: report.stale,
+        problem: report.problem,
+        saved_part: report.saved_part.map(|part| part.to_string()),
+    }))
 }
 
-type Windowed = (i64, i64, Option<String>);
-
-fn custom_window(
-    tx: &Transaction<'_>,
-    scope: AccountScope,
-    (key, id): (i64, i64),
-    limit: i64,
-) -> rusqlite::Result<Vec<Windowed>> {
-    tx.prepare_cached(sql!("history/custom_window"))?
-        .query_map(params![scope.0.0, key, id, limit], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-        })?
-        .collect()
+#[derive(Deserialize)]
+struct Listed {
+    id: i64,
+    created_at: i64,
+    name: Option<String>,
 }
 
 pub(crate) fn custom_reports(
@@ -99,20 +81,25 @@ pub(crate) fn custom_reports(
     scope: AccountScope,
     q: Option<&str>,
     after: Option<&str>,
-) -> rusqlite::Result<CustomReportsPage> {
+) -> Read<CustomReportsPage> {
     let term = q.and_then(search_term);
     let limit = if term.is_some() {
         SCAN_BUDGET
     } else {
         PAGE_SIZE + 1
     };
-    let window = custom_window(tx, scope, split_cursor(after), limit)?;
+    let (created_at, id) = split_cursor(after);
+    let window: Vec<Listed> = read::records(
+        tx,
+        sql!("history/custom_window"),
+        params![scope.0.0, created_at, id, limit],
+    )?;
     let page = usize::try_from(PAGE_SIZE).unwrap_or(usize::MAX);
-    let kept: Vec<&Windowed> = window
+    let kept: Vec<&Listed> = window
         .iter()
-        .filter(|(_, _, name)| {
-            term.as_ref()
-                .is_none_or(|term| matches(term, name.as_deref().unwrap_or_default()))
+        .filter(|report| {
+            let name = report.name.as_deref().unwrap_or_default();
+            term.as_ref().is_none_or(|term| matches(term, name))
         })
         .take(page + 1)
         .collect();
@@ -125,26 +112,40 @@ pub(crate) fn custom_reports(
     let rows = kept
         .iter()
         .take(page)
-        .map(|(id, _, _)| custom_row(tx, *id))
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        .filter_map(|report| custom_row(tx, report.id).transpose())
+        .collect::<Read<Vec<_>>>()?;
     Ok(CustomReportsPage {
         revision: String::new(),
         rows,
-        next: last.map(|(id, at, _)| format!("{at}:{id}")),
+        next: last.map(|report| format!("{}:{}", report.created_at, report.id)),
     })
 }
 
-fn event(row: &Row<'_>) -> rusqlite::Result<HistoryEventView> {
-    Ok(HistoryEventView {
-        id: row.get::<_, i64>(0)?.to_string(),
-        at: iso_utc(Timestamp(row.get(1)?)),
-        tz: row.get(2)?,
-        windows_user: row.get(3)?,
-        action: row.get(4)?,
-        trigger: row.get(5)?,
-        before: row.get(6)?,
-        after: row.get(7)?,
-    })
+#[derive(Deserialize)]
+struct EventRecord {
+    id: i64,
+    at: Timestamp,
+    tz: String,
+    windows_user: String,
+    action: String,
+    trigger: String,
+    before_json: Option<String>,
+    after_json: Option<String>,
+}
+
+impl From<EventRecord> for HistoryEventView {
+    fn from(event: EventRecord) -> Self {
+        Self {
+            id: event.id.to_string(),
+            at: iso_utc(event.at),
+            tz: event.tz,
+            windows_user: event.windows_user,
+            action: event.action,
+            trigger: event.trigger,
+            before: event.before_json,
+            after: event.after_json,
+        }
+    }
 }
 
 pub(crate) fn batch_events(
@@ -152,20 +153,23 @@ pub(crate) fn batch_events(
     scope: AccountScope,
     batch: i64,
     after: Option<&str>,
-) -> rusqlite::Result<HistoryEventsPage> {
+) -> Read<HistoryEventsPage> {
     let before = after.and_then(|id| id.parse().ok()).unwrap_or(i64::MAX);
-    let mut events = tx
-        .prepare_cached(sql!("history/batch_events"))?
-        .query_map(params![scope.0.0, batch, before, PAGE_SIZE + 1], event)?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut events: Vec<EventRecord> = read::records(
+        tx,
+        sql!("history/batch_events"),
+        params![scope.0.0, batch, before, PAGE_SIZE + 1],
+    )?;
     let page = usize::try_from(PAGE_SIZE).unwrap_or(usize::MAX);
-    let next = (events.len() > page)
-        .then(|| events.truncate(page))
-        .and_then(|()| events.last())
-        .map(|last| last.id.clone());
+    let more = events.len() > page;
+    events.truncate(page);
+    let next = events
+        .last()
+        .filter(|_| more)
+        .map(|last| last.id.to_string());
     Ok(HistoryEventsPage {
         revision: String::new(),
-        events,
+        events: events.into_iter().map(Into::into).collect(),
         next,
     })
 }

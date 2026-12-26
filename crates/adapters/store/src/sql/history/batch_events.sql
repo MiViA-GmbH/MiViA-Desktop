@@ -1,19 +1,19 @@
 SELECT
-	e.id,
-	e.at,
-	e.tz,
-	e.windows_user,
-	e.action,
-	e.trigger,
-	e.before_json,
-	e.after_json
+	id,
+	at,
+	tz,
+	windows_user,
+	action,
+	trigger,
+	before_json,
+	after_json
 FROM
-	history_event e INDEXED BY history_event_batch
+	history_event INDEXED BY history_event_batch
 WHERE
-	e.batch_id = ?2
-	AND e.id < ?3
-	AND e.account_id = ?1
+	batch_id = ?2
+	AND id < ?3
+	AND account_id = ?1
 ORDER BY
-	e.id DESC
+	id DESC
 LIMIT
 	?4

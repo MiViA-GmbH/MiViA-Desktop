@@ -1,9 +1,9 @@
 SELECT
-	display_name,
-	server_url,
-	server_account_id,
+	display_name AS "displayName",
+	server_url AS "serverUrl",
+	server_account_id AS "serverAccountId",
 	email,
-	issued_key_id IS NOT NULL
+	issued_key_id IS NOT NULL AS "issuedKey"
 FROM
 	account
 WHERE

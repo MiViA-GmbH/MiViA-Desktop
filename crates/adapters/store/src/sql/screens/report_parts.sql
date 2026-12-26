@@ -6,7 +6,7 @@ SELECT
 	member_from,
 	member_to,
 	state,
-	coalesce(save_problem, error),
+	coalesce(save_problem, error) AS reason,
 	file_path
 FROM
 	report_part

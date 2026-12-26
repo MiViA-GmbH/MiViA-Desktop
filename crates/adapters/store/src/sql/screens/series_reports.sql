@@ -1,23 +1,23 @@
 SELECT
-	r.id,
-	r.model_choice_key,
-	r.state,
-	r.stale,
-	r.replaced_by,
+	report.id AS id,
+	report.model_choice_key AS analysis_key,
+	report.state AS state,
+	report.stale AS stale,
+	report.replaced_by AS replaced_by,
 	EXISTS (
 		SELECT
 			1
 		FROM
-			report_part p
+			report_part part
 		WHERE
-			p.report_id = r.id
-			AND p.moved_to_replaced_at IS NOT NULL
-	)
+			part.report_id = report.id
+			AND part.moved_to_replaced_at IS NOT NULL
+	) AS moved
 FROM
-	report r INDEXED BY report_by_batch
+	report INDEXED BY report_by_batch
 WHERE
-	r.batch_id = ?2
-	AND r.account_id = ?1
-	AND r.deleted_at IS NULL
+	report.batch_id = ?2
+	AND report.account_id = ?1
+	AND report.deleted_at IS NULL
 ORDER BY
-	r.id
+	report.id

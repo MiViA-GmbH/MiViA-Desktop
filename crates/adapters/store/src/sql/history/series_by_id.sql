@@ -1,9 +1,8 @@
 SELECT
 	id,
 	label,
-	origin,
 	folder_id,
-	OPEN,
+	open,
 	opened_at,
 	closed_at,
 	files,
@@ -16,11 +15,15 @@ SELECT
 	reports_total,
 	reports_stale,
 	needs_attention,
-	sort_at,
 	closure_reason
 FROM
-	batch
+	batch NOT INDEXED
 WHERE
-	id = ?2
-	AND account_id = ?1
+	account_id = ?1
+	AND id IN (
+		SELECT
+			value
+		FROM
+			json_each(?2)
+	)
 	AND deleted_at IS NULL

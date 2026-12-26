@@ -5,7 +5,7 @@ INSERT INTO
 		batch_key,
 		label,
 		label_sort,
-		OPEN,
+		open,
 		opened_at,
 		closed_at,
 		sort_at,

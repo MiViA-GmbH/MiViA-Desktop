@@ -4,7 +4,8 @@ use rusqlite::{Params, Row};
 use serde::de::DeserializeOwned;
 
 use super::SqlTx;
-use crate::errors::{SqlResult, record_error};
+use crate::errors::SqlResult;
+use crate::read::{self, ReadResult};
 
 impl SqlTx<'_> {
     pub(super) fn records<T: DeserializeOwned>(
@@ -12,11 +13,7 @@ impl SqlTx<'_> {
         query: &str,
         values: impl Params,
     ) -> Result<Vec<T>, TxError> {
-        let mut statement = self.tx.prepare_cached(query).tx()?;
-        let rows = statement.query(values).tx()?;
-        serde_rusqlite::from_rows(rows)
-            .collect::<serde_rusqlite::Result<_>>()
-            .map_err(|error| record_error(&error))
+        read::records(self.tx, query, values).tx()
     }
 
     pub(super) fn first_record<T: DeserializeOwned>(
@@ -24,8 +21,9 @@ impl SqlTx<'_> {
         query: &str,
         values: impl Params,
     ) -> Result<T, TxError> {
-        let first = self.records(query, values)?.into_iter().next();
-        first.ok_or(TxError::NotFound)
+        read::record(self.tx, query, values)
+            .tx()?
+            .ok_or(TxError::NotFound)
     }
 
     pub(super) fn rows<T>(
@@ -46,7 +44,7 @@ impl SqlTx<'_> {
         query: &str,
         values: impl Params,
     ) -> Result<Vec<T>, TxError> {
-        self.rows(query, values, |row| row.get(0))
+        read::column(self.tx, query, values).tx()
     }
 
     pub(super) fn value<T: FromSql>(
@@ -54,7 +52,7 @@ impl SqlTx<'_> {
         query: &str,
         values: impl Params,
     ) -> Result<Option<T>, TxError> {
-        Ok(self.column(query, values)?.into_iter().next())
+        read::value(self.tx, query, values).tx()
     }
 
     pub(super) fn run(&self, query: &str, values: impl Params) -> Result<(), TxError> {

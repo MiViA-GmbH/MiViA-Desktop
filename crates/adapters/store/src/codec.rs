@@ -9,6 +9,7 @@ use mivia_domain::path::WinPath;
 use mivia_domain::report::{PartFailure, PartState};
 use mivia_domain::source_file::{RejectReason, SourceFileState, UnreadableReason};
 use mivia_ports::store::TxError;
+use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
 
 pub(crate) type Coded = (&'static str, Option<&'static str>);
@@ -60,6 +61,11 @@ pub(crate) fn parse_hold_reason(text: &str) -> Result<HoldReason, TxError> {
         .into_iter()
         .find(|reason| hold_reason(*reason) == text)
         .ok_or_else(|| corrupt("hold", text, None))
+}
+
+pub(crate) fn stored_hold<'de, D: Deserializer<'de>>(source: D) -> Result<HoldReason, D::Error> {
+    let text = String::deserialize(source)?;
+    parse_hold_reason(&text).map_err(|_| D::Error::custom("unknown hold"))
 }
 
 pub(crate) const fn source_state(state: SourceFileState) -> Coded {

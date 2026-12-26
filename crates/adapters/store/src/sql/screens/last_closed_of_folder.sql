@@ -1,9 +1,8 @@
 SELECT
 	id,
 	label,
-	origin,
 	folder_id,
-	OPEN,
+	open,
 	opened_at,
 	closed_at,
 	files,
@@ -16,14 +15,13 @@ SELECT
 	reports_total,
 	reports_stale,
 	needs_attention,
-	sort_at,
 	closure_reason
 FROM
 	batch INDEXED BY batch_hist_folder
 WHERE
 	account_id = ?1
 	AND folder_id = ?2
-	AND OPEN = 0
+	AND open = 0
 	AND deleted_at IS NULL
 ORDER BY
 	sort_at DESC,

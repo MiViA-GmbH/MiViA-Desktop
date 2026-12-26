@@ -1,9 +1,8 @@
 SELECT
 	id,
 	label,
-	origin,
 	folder_id,
-	OPEN,
+	open,
 	opened_at,
 	closed_at,
 	files,
@@ -16,12 +15,11 @@ SELECT
 	reports_total,
 	reports_stale,
 	needs_attention,
-	sort_at,
 	closure_reason
 FROM
 	batch INDEXED BY batch_open
 WHERE
 	account_id = ?1
-	AND OPEN = 1
+	AND open = 1
 ORDER BY
 	id DESC

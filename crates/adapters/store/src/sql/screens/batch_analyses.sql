@@ -1,22 +1,29 @@
 SELECT
-	m.model_choice_key,
-	m.model_id,
+	choice.batch_id AS series,
+	choice.model_choice_key AS key,
+	choice.model_id AS model_id,
 	coalesce(
 		(
 			SELECT
-				k.names
+				model.names
 			FROM
-				model_catalogue k
+				model_catalogue model
 			WHERE
-				k.account_id = m.account_id
-				AND k.model_id = m.model_id
-				AND k.customization_id = ifnull(m.customization_id, '')
+				model.account_id = choice.account_id
+				AND model.model_id = choice.model_id
+				AND model.customization_id = ifnull(choice.customization_id, '')
 		),
-		m.names
-	)
+		choice.names
+	) AS names
 FROM
-	batch_model_choice m
+	batch_model_choice choice
 WHERE
-	m.batch_id = ?1
+	choice.batch_id IN (
+		SELECT
+			value
+		FROM
+			json_each(?1)
+	)
 ORDER BY
-	m.model_choice_key
+	choice.batch_id,
+	choice.model_choice_key

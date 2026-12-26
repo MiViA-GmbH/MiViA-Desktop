@@ -1,11 +1,19 @@
 SELECT
-	p.id,
-	max(p.format)
+	report.batch_id AS series,
+	part.id AS part,
+	max(part.format) AS format
 FROM
-	report r INDEXED BY report_by_batch
-	JOIN report_part p ON p.report_id = r.id
+	report INDEXED BY report_by_batch
+	JOIN report_part part ON part.report_id = report.id
 WHERE
-	r.batch_id = ?1
-	AND r.replaced_by IS NULL
-	AND r.deleted_at IS NULL
-	AND p.state = 'saved'
+	report.batch_id IN (
+		SELECT
+			value
+		FROM
+			json_each(?1)
+	)
+	AND report.replaced_by IS NULL
+	AND report.deleted_at IS NULL
+	AND part.state = 'saved'
+GROUP BY
+	report.batch_id
