@@ -189,8 +189,7 @@ pub(crate) async fn save_source(
     };
     let (outcome, source) = checked_source(app, input, Some(before)).await?;
     if outcome.problems.is_empty() {
-        keep_source(app, plugin, folder.clone(), source).await?;
-        app.state::<Cx>().plugins.restart_source(plugin, &folder);
+        keep_source(app, plugin, folder, source).await?;
     }
     Ok(outcome)
 }

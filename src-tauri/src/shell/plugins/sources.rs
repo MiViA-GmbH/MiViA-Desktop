@@ -11,7 +11,7 @@ use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 
 use super::kept::{self, KeptSource};
-use super::source_state::{Key, StatusEntry};
+use super::source_state::{Key, Started, StatusEntry};
 use super::{Plugins, UseError, declares, using};
 use crate::shell::cx::Cx;
 use crate::shell::events::PluginsChanged;
@@ -49,22 +49,17 @@ impl Plugins {
         is_free && sources.may_start(key, Instant::now())
     }
 
-    fn started(&self, key: &Key, pid: u32) -> bool {
+    fn started(&self, key: &Key, started: Started) -> bool {
         let mut sources = self.sources.lock();
-        sources.running.insert(key.clone(), pid);
+        sources.running.insert(key.clone(), started);
         sources.waiting.remove(key);
-        sources.restart.remove(key);
         let status = sources.statuses.get(key);
         status.is_some_and(|status| status.problem.is_some())
     }
 
-    fn running_sources(&self) -> Option<HashMap<Key, u32>> {
+    fn running_sources(&self) -> Option<HashMap<Key, Started>> {
         let sources = self.sources.lock();
         (!sources.closing).then(|| sources.running.clone())
-    }
-
-    fn take_restart(&self, key: &Key) -> bool {
-        self.sources.lock().restart.remove(key)
     }
 
     pub(super) fn close_sources(&self) {
@@ -73,11 +68,6 @@ impl Plugins {
 
     pub(super) fn retry_sources(&self, id: &str) {
         self.sources.lock().try_again(id);
-        self.wake_sources.notify_one();
-    }
-
-    pub(super) fn restart_source(&self, id: &str, folder: &str) {
-        self.sources.lock().restart.insert(Key::new(id, folder));
         self.wake_sources.notify_one();
     }
 
@@ -138,17 +128,17 @@ async fn reconcile(app: &AppHandle) -> bool {
     let Some(running) = plugins.running_sources() else {
         return false;
     };
-    for (key, pid) in running {
-        let alive = plugins.pid(&key.plugin).await == Some(pid);
-        let is_wanted = wanted.iter().any(|(wanted, ..)| *wanted == key);
-        let is_changed = plugins.take_restart(&key);
-        if alive && is_wanted && !is_changed {
+    for (key, started) in running {
+        let pid = plugins.pid(&key.plugin).await;
+        let found = wanted.iter().find(|(wanted, ..)| *wanted == key);
+        let source = found.map(|(_, source, _)| source);
+        if started.is_current(pid, source) {
             continue;
         }
         plugins.sources.lock().running.remove(&key);
-        if alive {
+        if pid == Some(started.pid) {
             stop(app, &key).await;
-        } else if is_wanted {
+        } else if source.is_some() {
             tracing::warn!(plugin = %key.plugin, "plugin.sourceEnded");
             fail(app, &key, Problem::new(ProblemKind::Other, ""));
         }
@@ -188,7 +178,8 @@ async fn start(app: &AppHandle, key: &Key, source: &KeptSource, name: &str) {
         Ok(pid) => {
             tracing::info!(plugin = %key.plugin, "plugin.sourceStarted");
             let plugins = &app.state::<Cx>().plugins;
-            if plugins.started(key, pid) {
+            let with = source.clone();
+            if plugins.started(key, Started { pid, with }) {
                 plugins.show_status(app, key.clone(), StatusEntry::default());
             }
         }

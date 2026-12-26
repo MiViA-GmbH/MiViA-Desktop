@@ -4,6 +4,8 @@ use std::time::{Duration, Instant};
 use mivia_plugin_sdk::v1::{Problem, ProblemKind, Text};
 use mivia_ports::ipc::plugins::PluginStatus;
 
+use super::kept::KeptSource;
+
 const FIRST_RETRY: Duration = Duration::from_secs(10);
 const LAST_RETRY: Duration = Duration::from_hours(1);
 
@@ -46,14 +48,25 @@ pub(super) struct Wait {
     until: Option<Instant>,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Started {
+    pub(super) pid: u32,
+    pub(super) with: KeptSource,
+}
+
+impl Started {
+    pub(super) fn is_current(&self, pid: Option<u32>, wanted: Option<&KeptSource>) -> bool {
+        pid == Some(self.pid) && wanted == Some(&self.with)
+    }
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Sources {
-    pub(super) running: HashMap<Key, u32>,
+    pub(super) running: HashMap<Key, Started>,
     pub(super) waiting: HashMap<Key, Wait>,
     pub(super) statuses: HashMap<Key, StatusEntry>,
     added: HashMap<Key, u32>,
     pub(super) held: HashSet<String>,
-    pub(super) restart: HashSet<Key>,
     pub(super) closing: bool,
 }
 
@@ -102,13 +115,13 @@ impl Sources {
         self.waiting.retain(|key, _| key.plugin != plugin);
         self.statuses.retain(|key, _| key.plugin != plugin);
         self.added.retain(|key, _| key.plugin != plugin);
-        self.restart.retain(|key| key.plugin != plugin);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{FIRST_RETRY, Instant, Key, LAST_RETRY, ProblemKind, Sources};
+    use super::super::kept::Sealed;
+    use super::{FIRST_RETRY, Instant, KeptSource, Key, LAST_RETRY, ProblemKind, Sources, Started};
 
     #[test]
     fn a_failed_source_waits_longer_each_time() {
@@ -138,6 +151,23 @@ mod tests {
         assert!(!sources.may_start(&key, now));
         sources.try_again("a");
         assert!(sources.may_start(&key, now));
+    }
+
+    #[test]
+    fn a_source_with_other_settings_is_started_again() {
+        let with = |address: &str| KeptSource {
+            provider: "camera".to_owned(),
+            values: [("address".to_owned(), address.into())].into(),
+            secrets: Sealed::default(),
+        };
+        let started = Started {
+            pid: 5,
+            with: with("a"),
+        };
+        assert!(started.is_current(Some(5), Some(&with("a"))));
+        assert!(!started.is_current(Some(5), Some(&with("b"))));
+        assert!(!started.is_current(Some(6), Some(&with("a"))));
+        assert!(!started.is_current(Some(5), None));
     }
 
     #[test]
