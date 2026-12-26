@@ -74,16 +74,12 @@ impl SqlTx<'_> {
     fn rebase_folder(&self, id: FolderId, to: &WinPath) -> Result<(), TxError> {
         let from = self.get_folder(id)?.path.to_string();
         let to = to.to_string();
-        let length = i64::try_from(from.len()).unwrap_or(i64::MAX);
+        let values = params![id.0, to, from];
         self.run(
-            "UPDATE ledger_path SET path = ?2 || substr(path, ?3 + 1) WHERE folder_id = ?1",
-            params![id.0, to, length],
+            "UPDATE ledger_path SET path = ?2 || substr(path, length(?3) + 1) WHERE folder_id = ?1",
+            values,
         )?;
-        self.run(
-            sql!("folders/rebase_images"),
-            params![id.0, to, length, from],
-        )?;
-        Ok(())
+        self.run(sql!("folders/rebase_images"), values)
     }
 
     fn relocate(&mut self, id: FolderId, to: &WinPath) -> Result<(), TxError> {

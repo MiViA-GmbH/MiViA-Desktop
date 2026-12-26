@@ -1,6 +1,7 @@
 mod common;
 mod counters;
 mod delete;
+mod folders;
 mod history;
 mod history_reports;
 mod lifecycle;
