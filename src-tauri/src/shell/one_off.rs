@@ -161,7 +161,7 @@ fn settings(input: &OneOffInput) -> ReportSettings {
     settings.formats = [(input.pdf, Format::Pdf), (input.csv, Format::Csv)]
         .into_iter()
         .filter(|(on, _)| *on)
-        .map(|(_, format)| format.into_str().to_owned())
+        .map(|(_, format)| format.to_string())
         .collect();
     settings
 }

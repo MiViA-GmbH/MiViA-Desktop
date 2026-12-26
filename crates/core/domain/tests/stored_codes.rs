@@ -4,11 +4,11 @@ use mivia_domain::report::OmittedReason;
 
 fn assert_codes<T>(codes: &[(T, &str)])
 where
-    T: Copy + std::fmt::Debug + PartialEq + std::str::FromStr + Into<&'static str>,
+    T: std::fmt::Debug + std::fmt::Display + PartialEq + std::str::FromStr,
 {
     for (value, code) in codes {
-        assert_eq!((*value).into(), *code);
-        assert_eq!(code.parse::<T>().ok(), Some(*value));
+        assert_eq!(value.to_string(), *code);
+        assert_eq!(code.parse::<T>().ok().as_ref(), Some(value));
     }
     assert!("from-the-future".parse::<T>().is_err());
 }

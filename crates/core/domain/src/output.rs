@@ -1,16 +1,17 @@
 use crate::naming::{MAX_CLASH, ReportName};
 use crate::path::{PathError, WinPath, fold};
-use serde_with::DeserializeFromStr;
-use strum::{EnumString, IntoStaticStr};
+use serde::{Deserialize, Serialize};
+use serde_plain::{derive_display_from_serialize, derive_fromstr_from_deserialize};
 
-#[derive(
-    Clone, Copy, Debug, PartialEq, Eq, Hash, EnumString, IntoStaticStr, DeserializeFromStr,
-)]
-#[strum(serialize_all = "snake_case", const_into_str)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Format {
     Pdf,
     Csv,
 }
+
+derive_display_from_serialize!(Format);
+derive_fromstr_from_deserialize!(Format);
 
 impl Format {
     pub const fn extension(self) -> &'static str {
@@ -85,15 +86,16 @@ pub fn is_inside(relative: &[String], prefix: &[String]) -> bool {
             .all(|(part, wanted)| fold(part) == fold(wanted))
 }
 
-#[derive(
-    Clone, Copy, Debug, PartialEq, Eq, Hash, EnumString, IntoStaticStr, DeserializeFromStr,
-)]
-#[strum(serialize_all = "kebab-case", const_into_str)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum ProbeResult {
     Ok,
     CreateOnly,
     Denied,
 }
+
+derive_display_from_serialize!(ProbeResult);
+derive_fromstr_from_deserialize!(ProbeResult);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TooManyClashes;

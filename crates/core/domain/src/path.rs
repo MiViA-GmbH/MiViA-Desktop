@@ -2,10 +2,13 @@ use std::fmt;
 
 use serde::Deserialize;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PathError {
+    #[error("the path is not absolute")]
     NotAbsolute,
+    #[error("the path has a . or .. part")]
     DotComponent,
+    #[error("the path has a character that Windows does not allow")]
     InvalidCharacter,
 }
 

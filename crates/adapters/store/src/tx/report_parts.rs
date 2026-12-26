@@ -138,7 +138,7 @@ impl SqlTx<'_> {
         let replaces = self
             .column(
                 sql!("reports/replaces"),
-                params![report, record.format.into_str()],
+                params![report, record.format.to_string()],
             )?
             .pop();
         Ok(RequestRow {

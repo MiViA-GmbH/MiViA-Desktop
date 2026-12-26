@@ -95,7 +95,7 @@ impl SqlTx<'_> {
     fn set_probe(&mut self, id: FolderId, result: ProbeResult) -> Result<(), TxError> {
         self.run(
             "UPDATE watched_folder SET probe_result = ?3 WHERE id = ?1 AND account_id = ?2",
-            params![id.0, self.account(), result.into_str()],
+            params![id.0, self.account(), result.to_string()],
         )?;
         self.record(Change::Folder { id: id.to_string() });
         Ok(())

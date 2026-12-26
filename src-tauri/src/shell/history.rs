@@ -99,7 +99,7 @@ fn spec(input: &CustomReportInput) -> ReportSpec {
     ReportSpec {
         formats: [Format::Pdf, Format::Csv]
             .into_iter()
-            .filter(|format| input.formats.iter().any(|code| code == format.into_str()))
+            .filter(|format| input.formats.iter().any(|code| *code == format.to_string()))
             .collect(),
         language,
         decimal_comma: input.decimal_comma,

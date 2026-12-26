@@ -37,7 +37,7 @@ async fn settings(ready: &Ready, redactor: &Redactor) -> Value {
         .collect();
     json!({
         "serverHost": redactor.text(host),
-        "language": language(ready).await.into_str(),
+        "language": language(ready).await,
         "updateChannel": "stable",
         "verbose": false,
         "policies": policies,

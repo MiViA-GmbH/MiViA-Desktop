@@ -65,7 +65,7 @@ fn members(candidates: &[Candidate]) -> Vec<Member<'_>> {
         .filter(|c| c.membership == Membership::Included)
         .map(|c| (c, None));
     let omitted = candidates.iter().filter_map(|c| match c.membership {
-        Membership::Omitted(reason) => Some((c, Some(reason.into_str()))),
+        Membership::Omitted(reason) => Some((c, Some(reason))),
         Membership::Included | Membership::Excluded => None,
     });
     included
@@ -101,7 +101,7 @@ impl SqlTx<'_> {
     }
 
     fn settle_report(&self, id: ReportId, spec: &ReportSpec, parts: i64) -> Result<(), TxError> {
-        let formats: Vec<&str> = spec.formats.iter().map(Format::into_str).collect();
+        let formats: Vec<String> = spec.formats.iter().map(Format::to_string).collect();
         let state = if parts == 0 { "nothing" } else { "creating" };
         let separator = if spec.decimal_comma { "," } else { "." };
         self.run(
@@ -109,7 +109,7 @@ impl SqlTx<'_> {
             params![
                 id.0,
                 formats.join(","),
-                spec.language.into_str(),
+                spec.language.to_string(),
                 separator,
                 spec.include_images,
                 spec.timezone,
@@ -130,7 +130,7 @@ impl SqlTx<'_> {
         let members = members(&candidates);
         let count = members.iter().filter(|m| m.omitted.is_none()).count();
         self.insert_members(id.0, &members)?;
-        let formats: Vec<&str> = spec.formats.iter().map(Format::into_str).collect();
+        let formats: Vec<String> = spec.formats.iter().map(Format::to_string).collect();
         let parts = if count == 0 {
             0
         } else {

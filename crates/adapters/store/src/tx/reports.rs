@@ -1,5 +1,5 @@
 use mivia_domain::ids::{ReportId, ReportPartId, Timestamp};
-use mivia_domain::report::{PartEvent, PartState, split_parts};
+use mivia_domain::report::{OmittedReason, PartEvent, PartState, split_parts};
 use mivia_ports::ipc::change::Change;
 use mivia_ports::store::{NewReport, TxError};
 use rusqlite::params;
@@ -29,7 +29,7 @@ struct StaleRecord {
 pub(super) struct Member<'a> {
     pub(super) computation: i64,
     pub(super) label: &'a str,
-    pub(super) omitted: Option<&'a str>,
+    pub(super) omitted: Option<OmittedReason>,
 }
 
 fn index(value: usize) -> Result<i64, TxError> {
@@ -50,7 +50,7 @@ impl SqlTx<'_> {
                 member.computation,
                 member.label,
                 self.account(),
-                member.omitted
+                member.omitted.map(|reason| reason.to_string())
             ];
             if insert.execute(values).tx()? == 0 {
                 return Err(TxError::NotFound);
@@ -63,7 +63,7 @@ impl SqlTx<'_> {
         &self,
         report_id: i64,
         included: usize,
-        formats: &[&str],
+        formats: &[String],
     ) -> Result<i64, TxError> {
         let parts = split_parts(included);
         let count = index(parts.len())?;
@@ -123,8 +123,7 @@ impl SqlTx<'_> {
             })
             .collect();
         self.insert_members(id, &members)?;
-        let formats: Vec<&str> = report.formats.iter().map(String::as_str).collect();
-        let parts = self.insert_parts(id, members.len(), &formats)?;
+        let parts = self.insert_parts(id, members.len(), &report.formats)?;
         let added = Counts {
             reports_total: parts,
             ..Counts::default()

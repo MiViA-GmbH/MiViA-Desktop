@@ -51,7 +51,7 @@ fn custom_members(report: &NewCustomReport) -> Vec<Member<'_>> {
         .map(|member| Member {
             computation: member.computation.0,
             label: &member.label,
-            omitted: member.omitted.map(|reason| reason.into_str()),
+            omitted: member.omitted,
         })
         .collect()
 }
@@ -63,7 +63,7 @@ fn created_event(report: &NewCustomReport, id: i64, formats: String) -> NewEvent
         ("name", report.name.clone()),
         ("analysis", report.choice_key.clone()),
         ("formats", formats),
-        ("language", report.spec.language.into_str().to_owned()),
+        ("language", report.spec.language.to_string()),
         ("images", report.members.len().to_string()),
     ]));
     event
@@ -87,7 +87,11 @@ impl SqlTx<'_> {
     ) -> Result<i64, TxError> {
         self.insert_members(report, members)?;
         let included = members.iter().filter(|m| m.omitted.is_none()).count();
-        let formats: Vec<&str> = formats.split(',').filter(|f| !f.is_empty()).collect();
+        let formats: Vec<String> = formats
+            .split(',')
+            .filter(|format| !format.is_empty())
+            .map(str::to_owned)
+            .collect();
         if included == 0 {
             self.run(
                 "UPDATE report SET state = 'nothing' WHERE id = ?1",
@@ -105,7 +109,7 @@ impl SqlTx<'_> {
             report.choice_key,
             report.name,
             formats,
-            report.spec.language.into_str(),
+            report.spec.language.to_string(),
             separator,
             report.spec.include_images,
             report.spec.timezone,
@@ -117,7 +121,7 @@ impl SqlTx<'_> {
     }
 
     pub(super) fn insert_custom(&mut self, report: &NewCustomReport) -> Result<ReportId, TxError> {
-        let formats: Vec<&str> = report.spec.formats.iter().map(Format::into_str).collect();
+        let formats: Vec<String> = report.spec.formats.iter().map(Format::to_string).collect();
         let formats = formats.join(",");
         let id = self.insert_custom_row(report, &formats)?;
         self.add_parts(id, &custom_members(report), &formats)?;
@@ -215,7 +219,7 @@ fn ordered_members(latest: &[UpdatedMember]) -> Vec<Member<'_>> {
     let omitted = latest
         .iter()
         .filter_map(|updated| match updated.membership {
-            Membership::Omitted(reason) => Some((updated, Some(reason.into_str()))),
+            Membership::Omitted(reason) => Some((updated, Some(reason))),
             Membership::Included | Membership::Excluded => None,
         });
     included

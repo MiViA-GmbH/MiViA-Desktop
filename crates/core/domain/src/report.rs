@@ -1,6 +1,6 @@
-use serde_with::DeserializeFromStr;
+use serde::{Deserialize, Serialize};
+use serde_plain::{derive_display_from_serialize, derive_fromstr_from_deserialize};
 use std::ops::Range;
-use strum::{EnumString, IntoStaticStr};
 
 use crate::computation::ComputationState;
 use crate::ids::{HOUR_MS, MINUTE_MS, SECOND_MS};
@@ -37,10 +37,8 @@ fn version_numbers(version: &str) -> Vec<u64> {
         .collect()
 }
 
-#[derive(
-    Clone, Copy, Debug, PartialEq, Eq, Hash, EnumString, IntoStaticStr, DeserializeFromStr,
-)]
-#[strum(serialize_all = "SCREAMING_SNAKE_CASE", const_into_str)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum OmittedReason {
     Failed,
     Rejected,
@@ -48,6 +46,9 @@ pub enum OmittedReason {
     Lost,
     Cancelled,
 }
+
+derive_display_from_serialize!(OmittedReason);
+derive_fromstr_from_deserialize!(OmittedReason);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OmittedImage {

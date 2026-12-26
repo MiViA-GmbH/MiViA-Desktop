@@ -1,5 +1,5 @@
-use serde_with::DeserializeFromStr;
-use strum::{EnumString, IntoStaticStr};
+use serde::{Deserialize, Serialize};
+use serde_plain::{derive_display_from_serialize, derive_fromstr_from_deserialize};
 use unicode_normalization::UnicodeNormalization;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -16,14 +16,15 @@ const LABEL_MIN_GRAPHEMES: usize = 12;
 const NAME_MIN_GRAPHEMES: usize = 20;
 const ELLIPSIS: char = '…';
 
-#[derive(
-    Clone, Copy, Debug, PartialEq, Eq, Hash, EnumString, IntoStaticStr, DeserializeFromStr,
-)]
-#[strum(serialize_all = "snake_case", const_into_str)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Language {
     En,
     De,
 }
+
+derive_display_from_serialize!(Language);
+derive_fromstr_from_deserialize!(Language);
 
 impl Language {
     pub const fn report_folder_name(self) -> &'static str {
