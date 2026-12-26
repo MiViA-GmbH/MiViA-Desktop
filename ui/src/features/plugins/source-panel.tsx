@@ -37,7 +37,7 @@ export function SourcePanel({ source }: { source: SourceView }) {
 				{fields.data && (
 					<PluginForm
 						fields={fields.data}
-						key={fields.dataUpdatedAt}
+						key={`${pluginId}/${folderId}`}
 						save={(values) => commands.savePluginSource(pluginId, folderId, values)}
 					/>
 				)}
