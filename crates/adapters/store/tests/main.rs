@@ -7,5 +7,6 @@ mod lifecycle;
 mod perf;
 mod queries;
 mod reports;
+mod save_rows;
 mod screens;
 mod telemetry;
