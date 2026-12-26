@@ -1,6 +1,6 @@
 use mivia_plugin_sdk::v1::value::Value;
 use mivia_plugin_sdk::v1::{GetResultsRequest, GetSeriesRequest, ImageResult};
-use mivia_plugin_sdk::{CallError, Session};
+use mivia_plugin_sdk::{AppError, CallError, Session};
 
 pub(crate) async fn series(session: &Session, series_id: &str) -> Result<(), CallError> {
     let request = GetSeriesRequest {
@@ -14,7 +14,10 @@ pub(crate) async fn series(session: &Session, series_id: &str) -> Result<(), Cal
             image_id: image.id,
             with_pictures: false,
         };
-        let results = session.app.get_results(request).await?;
+        let results = match session.app.get_results(request).await {
+            Err(AppError::NotFound(_)) => continue,
+            results => results?,
+        };
         for value in results.results.iter().flat_map(ImageResult::values) {
             let label = value
                 .label

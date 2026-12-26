@@ -56,7 +56,7 @@ impl PluginApp {
         if found.offline {
             return Err(Status::unavailable("the server is not reachable"));
         }
-        let json = found.results_json.unwrap_or_default();
+        let json = found.results_json.ok_or_else(|| missing("result"))?;
         let id = ComputationId(parse_id(&computation.id, SITE).map_err(refused)?);
         let mut parts = Vec::new();
         for mut part in results::parse(&json, &found.labels) {

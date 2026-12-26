@@ -126,7 +126,7 @@ The user adds a source on the page for adding a folder and picks the folder for 
 
 `app.save_result` adds a result to an image or a series, for example a measurement with a verdict. The `name` identifies it: saving again under the same name replaces it, `app.remove_result` removes it. It is shown in the app, not in the reports of the server.
 
-`app.get_results` with pictures fails with `AppError::Offline` when a picture could not be loaded; ask again later. A picture the server no longer has is left out.
+`app.get_results` with pictures fails with `AppError::Offline` when a picture could not be loaded; ask again later. A picture the server no longer has is left out, and `AppError::NotFound` means that the whole result is gone.
 
 Parts of a result with the same `row` number are shown next to each other.
 
