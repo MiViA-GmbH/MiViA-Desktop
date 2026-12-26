@@ -1,8 +1,10 @@
+use std::collections::BTreeSet;
+
 use serde_json::{Value, json};
 
 use super::{Manifest, ManifestError};
 use mivia_plugin_sdk::v1::EventKind;
-use mivia_plugin_sdk::{OLDEST_SDK_VERSION, SDK_VERSION};
+use mivia_plugin_sdk::{Capability, OLDEST_SDK_VERSION, SDK_VERSION};
 
 fn with(field: &str, value: Value) -> Result<Manifest, ManifestError> {
     let mut manifest = json!({
@@ -174,4 +176,48 @@ fn paths_stay_inside_the_plugin() {
             "{path}"
         );
     }
+}
+
+const SCHEMA: &str = include_str!("../../../../../docs/plugins/plugin.schema.json");
+
+fn keys(value: &Value) -> BTreeSet<String> {
+    value.as_object().unwrap().keys().cloned().collect()
+}
+
+#[test]
+fn the_schema_knows_the_same_fields_as_the_app() {
+    let title = json!({ "en": "X" });
+    let choice = json!({ "value": "a", "title": title });
+    let field = json!({
+        "name": "mode", "kind": "choice", "title": title, "hint": title,
+        "required": true, "default": "a", "choices": [choice]
+    });
+    let offer = json!({
+        "point": "format.provide", "id": "raw", "title": title, "icon": "ui/index.html",
+        "options": [field], "extensions": ["raw"]
+    });
+    let command = json!({ "id": "x", "target": "series", "title": title });
+    let full = json!({
+        "id": "demo", "name": "Demo", "version": "1.0.0", "sdk": SDK_VERSION,
+        "exe": "demo.exe", "window": "ui/index.html",
+        "capabilities": ["series.read", "ui.window", "ui.command", "settings.own", "format.provide"],
+        "background": ["series.finished"], "commands": [command], "settings": [field],
+        "provides": [offer], "files": { "demo.exe": "", "ui/index.html": "" }
+    });
+    let read = Manifest::read(full.to_string().as_bytes()).unwrap();
+    let known = serde_json::to_value(read).unwrap();
+    let schema: Value = serde_json::from_str(SCHEMA).unwrap();
+    for (place, part) in [
+        ("", known.clone()),
+        ("/$defs/command", known["commands"][0].clone()),
+        ("/$defs/offer", known["provides"][0].clone()),
+        ("/$defs/field", known["settings"][0].clone()),
+        ("/$defs/choice", known["settings"][0]["choices"][0].clone()),
+    ] {
+        let described = schema.pointer(&format!("{place}/properties")).unwrap();
+        assert_eq!(keys(described), keys(&part), "{place}");
+    }
+    let listed = &schema["properties"]["capabilities"]["items"]["enum"];
+    let names: Vec<&str> = Capability::ALL.iter().map(|name| name.as_str()).collect();
+    assert_eq!(*listed, json!(names));
 }
