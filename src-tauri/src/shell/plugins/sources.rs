@@ -49,8 +49,15 @@ impl Plugins {
         is_free && sources.may_start(key, Instant::now())
     }
 
+    fn starting(&self, key: &Key) -> u32 {
+        let mut sources = self.sources.lock();
+        sources.starting.insert(key.clone());
+        sources.times_saved(&key.plugin)
+    }
+
     fn started(&self, key: &Key, started: Started) -> bool {
         let mut sources = self.sources.lock();
+        sources.starting.remove(key);
         sources.running.insert(key.clone(), started);
         sources.waiting.remove(key);
         let status = sources.statuses.get(key);
@@ -180,7 +187,7 @@ async fn start(app: &AppHandle, key: &Key, source: &KeptSource, name: &str) {
         secrets: source.secrets.open_all(),
     };
     let plugins = &app.state::<Cx>().plugins;
-    let saved = plugins.sources.lock().times_saved(&key.plugin);
+    let saved = plugins.starting(key);
     let started = using(app, &key.plugin, async |plugin| {
         plugin.start_source(request).await?;
         plugin.pid().ok_or(PluginError::Gone)
@@ -202,6 +209,7 @@ async fn start(app: &AppHandle, key: &Key, source: &KeptSource, name: &str) {
                 | UseError::Start(_)
                 | UseError::Task => Problem::new(ProblemKind::Other, ""),
             };
+            plugins.sources.lock().starting.remove(key);
             fail(app, key, problem);
             plugins.retry_if_saved(key, saved);
             super::release(app, &key.plugin).await;

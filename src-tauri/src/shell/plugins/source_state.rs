@@ -63,6 +63,7 @@ impl Started {
 #[derive(Debug, Default)]
 pub(super) struct Sources {
     pub(super) running: HashMap<Key, Started>,
+    pub(super) starting: HashSet<Key>,
     pub(super) waiting: HashMap<Key, Wait>,
     saved: HashMap<String, u32>,
     pub(super) statuses: HashMap<Key, StatusEntry>,
@@ -91,7 +92,8 @@ impl Sources {
     }
 
     pub(super) fn is_running(&self, plugin: &str) -> bool {
-        self.running.keys().any(|key| key.plugin == plugin)
+        let mut busy = self.running.keys().chain(&self.starting);
+        busy.any(|key| key.plugin == plugin)
     }
 
     pub(super) fn may_start(&self, key: &Key, now: Instant) -> bool {
@@ -177,6 +179,15 @@ mod tests {
         assert!(!started.is_current(Some(5), Some(&with("b"))));
         assert!(!started.is_current(Some(6), Some(&with("a"))));
         assert!(!started.is_current(Some(5), None));
+    }
+
+    #[test]
+    fn a_plugin_is_needed_while_its_source_starts() {
+        let mut sources = Sources::default();
+        assert!(!sources.is_running("a"));
+        sources.starting.insert(Key::new("a", "7"));
+        assert!(sources.is_running("a"));
+        assert!(!sources.is_running("b"));
     }
 
     #[test]
