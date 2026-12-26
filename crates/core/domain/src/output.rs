@@ -37,6 +37,12 @@ pub enum ReportFolder {
     Custom(WinPath),
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReportHome {
+    pub root: WinPath,
+    pub folder: ReportFolder,
+}
+
 impl ReportFolder {
     pub fn target(&self, root: &WinPath, member: &[String]) -> Result<WinPath, PathError> {
         match (self, member) {

@@ -1,8 +1,8 @@
 use mivia_domain::ids::{BatchId, ComputationId, Fingerprint, ReportId, ReportPartId, Timestamp};
 use mivia_domain::naming::Language;
-use mivia_domain::output::{Format, ProbeResult, ReportFolder};
+use mivia_domain::output::{Format, ProbeResult, ReportHome};
 use mivia_domain::path::WinPath;
-use mivia_domain::report::{OmittedReason, PartEvent, PartState, SaveError};
+use mivia_domain::report::{OmittedImage, PartEvent, PartNumber, PartState, SaveError};
 use serde::Deserialize;
 
 use super::TxError;
@@ -36,16 +36,22 @@ pub struct ReportSpec {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReportMember {
+    pub job_id: String,
+    pub label: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RequestRow {
     pub id: ReportPartId,
     pub format: Format,
-    pub part: (u32, u32),
+    pub part: PartNumber,
     pub language: Language,
     pub include_images: bool,
     pub decimal_comma: bool,
     pub timezone: String,
-    pub members: Vec<(String, String)>,
-    pub omitted: Vec<(String, OmittedReason)>,
+    pub members: Vec<ReportMember>,
+    pub omitted: Vec<OmittedImage>,
     pub attempts: u32,
     pub replaces: Option<String>,
 }
@@ -64,14 +70,13 @@ pub struct PollRow {
 pub struct SaveRow {
     pub id: ReportPartId,
     pub format: Format,
-    pub part: (u32, u32),
+    pub part: PartNumber,
     pub language: Language,
     pub label: String,
     pub closed_at: Timestamp,
     pub analysis_json: String,
     pub variant_json: Option<String>,
-    pub root: Option<WinPath>,
-    pub report_folder: Option<ReportFolder>,
+    pub home: Option<ReportHome>,
     pub probe: Option<ProbeResult>,
     pub first_member: Option<WinPath>,
     pub staging: WinPath,

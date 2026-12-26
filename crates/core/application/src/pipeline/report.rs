@@ -139,15 +139,19 @@ impl Pipeline {
     async fn report_request(&self, row: &RequestRow) -> ReportRequest {
         let v2 = self.reports_v2().await;
         let extras = v2.then(|| ReportExtras {
-            labels: row.members.iter().map(|(_, label)| label.clone()).collect(),
-            part: Some(row.part).filter(|(_, of)| *of > 1),
+            labels: row
+                .members
+                .iter()
+                .map(|member| member.label.clone())
+                .collect(),
+            part: Some(row.part).filter(|part| part.is_one_of_many()),
             omitted: row.omitted.clone(),
             replaces: row.replaces.clone(),
             decimal_comma: row.decimal_comma,
         });
         ReportRequest {
             format: row.format,
-            job_ids: row.members.iter().map(|(job, _)| job.clone()).collect(),
+            job_ids: jobs(row),
             timezone: row.timezone.clone(),
             include_images: row.include_images,
             language: row.language,
@@ -270,5 +274,8 @@ impl Pipeline {
 }
 
 fn jobs(row: &RequestRow) -> Vec<String> {
-    row.members.iter().map(|(job, _)| job.clone()).collect()
+    row.members
+        .iter()
+        .map(|member| member.job_id.clone())
+        .collect()
 }

@@ -3,6 +3,7 @@ use strum::{EnumString, IntoStaticStr};
 use unicode_normalization::UnicodeNormalization;
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::report::PartNumber;
 use crate::sanitise::{finish_stem, sanitise_field, sanitise_label};
 
 pub const COMPONENT_UTF16_MAX: usize = 150;
@@ -66,7 +67,7 @@ pub struct NameParts<'a> {
     pub label: &'a str,
     pub analysis: &'a str,
     pub variant: Option<&'a str>,
-    pub part: Option<(u32, u32)>,
+    pub part: Option<PartNumber>,
     pub update: Option<u32>,
     pub data: bool,
     pub language: Language,
@@ -195,15 +196,12 @@ impl Fields {
             self.analysis
         )];
         segments.extend(self.variant.as_ref().map(|variant| format!(" ({variant})")));
-        segments.extend(
-            parts
-                .part
-                .filter(|&(_, count)| count > 1)
-                .map(|(number, count)| {
-                    let width = count.to_string().len();
-                    format!(" - {part_word} {number:0width$} {of} {count}")
-                }),
-        );
+        segments.extend(parts.part.filter(|part| part.is_one_of_many()).map(
+            |PartNumber { number, count }| {
+                let width = count.to_string().len();
+                format!(" - {part_word} {number:0width$} {of} {count}")
+            },
+        ));
         segments.extend(parts.update.map(|k| match k {
             0 | 1 => format!(" - {updated}"),
             _ => format!(" - {updated} {k}"),

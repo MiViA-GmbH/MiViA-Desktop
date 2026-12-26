@@ -3,9 +3,11 @@ use mivia_domain::computation::{ComputationEvent, FailReason, JobOutcome};
 use mivia_domain::ids::{BatchId, ComputationId, Fingerprint, ReportPartId, Timestamp};
 use mivia_domain::label::LabelRule;
 use mivia_domain::naming::Language;
-use mivia_domain::output::{Format, ReportFolder};
+use mivia_domain::output::{Format, ReportFolder, ReportHome};
 use mivia_domain::path::WinPath;
-use mivia_domain::report::{OmittedReason, PartFailure, PartState, SaveError, SaveProblem};
+use mivia_domain::report::{
+    OmittedImage, OmittedReason, PartFailure, PartNumber, PartState, SaveError, SaveProblem,
+};
 use mivia_domain::source_file::SourceFileEvent;
 use mivia_ports::fs::Staged;
 use mivia_ports::queries::Queries;
@@ -162,12 +164,19 @@ async fn closing_waits_for_terminal_computations_then_builds_in_natural_order() 
     assert!(pending && !ready);
     assert_eq!((parts, left), (2, 0));
     assert_eq!(first.format, Format::Pdf);
-    assert_eq!(first.part, (1, 1));
-    let labels: Vec<&str> = first.members.iter().map(|(_, l)| l.as_str()).collect();
+    assert_eq!((first.part.number, first.part.count), (1, 1));
+    let labels: Vec<&str> = first
+        .members
+        .iter()
+        .map(|member| member.label.as_str())
+        .collect();
     assert_eq!(labels, ["A1.tif", "a2.tif", "A10.tif"]);
     assert_eq!(
         first.omitted,
-        [("bad.tif".to_owned(), OmittedReason::Failed)]
+        [OmittedImage {
+            label: "bad.tif".to_owned(),
+            reason: OmittedReason::Failed
+        }]
     );
     assert!(first.decimal_comma && first.timezone == "Europe/Berlin");
     fx.store.close().await.unwrap();
@@ -254,7 +263,8 @@ async fn a_too_large_part_splits_once_and_renumbers_the_rest() {
         let state = repo.split(parts[1], NOW).unwrap();
         let mut order = Vec::new();
         while let Some(Ok(request)) = repo.next_request(NOW).unwrap() {
-            order.push((request.part, request.members.len()));
+            let PartNumber { number, count } = request.part;
+            order.push(((number, count), request.members.len()));
             repo.requested(request.id, "srv", NOW).unwrap();
             repo.rerequest(request.id, Rerequest::Expired, NOW).unwrap();
             repo.request_retry(request.id, NOW.plus_ms(1), 0).unwrap();
@@ -282,7 +292,7 @@ async fn lost_members_leave_the_part_and_join_the_omitted_list() {
         let repo = tx.reports(scope);
         let jobs: Vec<String> = repo.next_request(NOW).unwrap().unwrap().unwrap().members[..2]
             .iter()
-            .map(|(job, _)| job.clone())
+            .map(|member| member.job_id.clone())
             .collect();
         let left = repo.members_lost(parts[0], &jobs).unwrap();
         let after = repo.next_request(NOW).unwrap().unwrap().unwrap();
@@ -293,7 +303,12 @@ async fn lost_members_leave_the_part_and_join_the_omitted_list() {
     assert_eq!(left, 1);
     assert_eq!(after.members.len(), 1);
     assert_eq!(after.omitted.len(), 2);
-    assert!(after.omitted.iter().all(|(_, r)| *r == OmittedReason::Lost));
+    assert!(
+        after
+            .omitted
+            .iter()
+            .all(|image| image.reason == OmittedReason::Lost)
+    );
     fx.store.close().await.unwrap();
 }
 
@@ -327,10 +342,12 @@ async fn downloaded_parts_carry_what_saving_needs() {
     .await;
     let (free, row, failed, soon, later, done) = seen;
     assert!(free);
-    assert_eq!(row.root, Some(WinPath::parse(r"D:\Lab").unwrap()));
     assert_eq!(
-        row.report_folder,
-        Some(ReportFolder::Subfolder("MiViA Berichte".to_owned()))
+        row.home,
+        Some(ReportHome {
+            root: WinPath::parse(r"D:\Lab").unwrap(),
+            folder: ReportFolder::Subfolder("MiViA Berichte".to_owned())
+        })
     );
     assert_eq!(
         (row.size, row.sha256, row.label.as_str()),

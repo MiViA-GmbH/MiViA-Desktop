@@ -9,6 +9,7 @@ use crate::naming::{
     ReportName, Stamp, ZIP_PATH_MAX, report_name as build_name, stamp,
 };
 use crate::natural::compare;
+use crate::report::PartNumber;
 use crate::sanitise::{is_hidden_format, is_reserved, sanitise_field};
 
 const FORBIDDEN: &[char] = &['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
@@ -34,7 +35,10 @@ pub fn report_name(data: &[u8]) -> Result<(), String> {
         label,
         analysis,
         variant,
-        part: (flags & 2 == 2).then_some((u32::from(flags % 7) + 1, 12)),
+        part: (flags & 2 == 2).then_some(PartNumber {
+            number: u32::from(flags % 7) + 1,
+            count: 12,
+        }),
         update: (flags & 4 == 4).then_some(u32::from(flags % 3) + 1),
         data: flags & 8 == 8,
         language: if flags & 16 == 16 {
@@ -92,7 +96,7 @@ fn shape_checks(
     };
     let part_shown = parts
         .part
-        .is_none_or(|(_, count)| count < 2 || plain.contains(part_word));
+        .is_none_or(|part| !part.is_one_of_many() || plain.contains(part_word));
     let analysis = sanitise_field(parts.analysis);
     [
         (

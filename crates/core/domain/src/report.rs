@@ -49,6 +49,24 @@ pub enum OmittedReason {
     Cancelled,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OmittedImage {
+    pub label: String,
+    pub reason: OmittedReason,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PartNumber {
+    pub number: u32,
+    pub count: u32,
+}
+
+impl PartNumber {
+    pub const fn is_one_of_many(self) -> bool {
+        self.count > 1
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Membership {
     Included,

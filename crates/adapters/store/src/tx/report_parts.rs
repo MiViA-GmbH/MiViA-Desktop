@@ -2,9 +2,11 @@ use mivia_domain::hold::Gate;
 use mivia_domain::ids::{ReportPartId, Timestamp};
 use mivia_domain::naming::Language;
 use mivia_domain::output::Format;
-use mivia_domain::report::{OmittedReason, PartEvent, PartState, halve};
+use mivia_domain::report::{OmittedImage, OmittedReason, PartEvent, PartNumber, PartState, halve};
 use mivia_ports::store::TxError;
-use mivia_ports::store::reports::{PollRow, Readable, RequestRow, Rerequest, UnreadablePart};
+use mivia_ports::store::reports::{
+    PollRow, Readable, ReportMember, RequestRow, Rerequest, UnreadablePart,
+};
 use rusqlite::params;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -123,7 +125,10 @@ impl SqlTx<'_> {
         let members = self
             .part_members(report, record.member_from, record.member_to)?
             .into_iter()
-            .map(|member| (member.job_id.unwrap_or_default(), member.label))
+            .map(|member| ReportMember {
+                job_id: member.job_id.unwrap_or_default(),
+                label: member.label,
+            })
             .collect();
         let omitted = if record.part_no == 1 {
             self.omitted(report)?
@@ -139,7 +144,10 @@ impl SqlTx<'_> {
         Ok(RequestRow {
             id: record.id,
             format: record.format,
-            part: (record.part_no, record.part_count),
+            part: PartNumber {
+                number: record.part_no,
+                count: record.part_count,
+            },
             language: record.language,
             include_images: record.include_images,
             decimal_comma: record.decimal_comma,
@@ -151,11 +159,14 @@ impl SqlTx<'_> {
         })
     }
 
-    fn omitted(&self, report: i64) -> Result<Vec<(String, OmittedReason)>, TxError> {
+    fn omitted(&self, report: i64) -> Result<Vec<OmittedImage>, TxError> {
         let members: Vec<OmittedMember> = self.records(sql!("reports/omitted"), [report])?;
         Ok(members
             .into_iter()
-            .map(|member| (member.label, member.omitted))
+            .map(|member| OmittedImage {
+                label: member.label,
+                reason: member.omitted,
+            })
             .collect())
     }
 

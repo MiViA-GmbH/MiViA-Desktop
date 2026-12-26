@@ -1,7 +1,8 @@
 use mivia_domain::ids::{Fingerprint, ReportPartId, Timestamp};
 use mivia_domain::naming::Language;
-use mivia_domain::output::{Format, ProbeResult, ReportFolder};
+use mivia_domain::output::{Format, ProbeResult, ReportFolder, ReportHome};
 use mivia_domain::path::WinPath;
+use mivia_domain::report::PartNumber;
 use mivia_ports::fs::Staged;
 use mivia_ports::store::reports::SaveRow;
 use mivia_ports::store::{StoreError, StoreExt, TxError};
@@ -70,14 +71,19 @@ async fn every_column_of_a_save_row_reaches_its_own_field() {
     let expected = SaveRow {
         id: row.id,
         format: Format::Pdf,
-        part: (2, 3),
+        part: PartNumber {
+            number: 2,
+            count: 3,
+        },
         language: Language::De,
         label: "Run".to_owned(),
         closed_at: Timestamp(5_000),
         analysis_json: r#"{"en":"grain","de":"grain"}"#.to_owned(),
         variant_json: None,
-        root: Some(path(r"D:\Lab")),
-        report_folder: Some(ReportFolder::Subfolder("MiViA Berichte".to_owned())),
+        home: Some(ReportHome {
+            root: path(r"D:\Lab"),
+            folder: ReportFolder::Subfolder("MiViA Berichte".to_owned()),
+        }),
         probe: Some(ProbeResult::CreateOnly),
         first_member: Some(path(r"D:\Lab\sub\a.tif")),
         staging: path(r"C:\App\staging\1.pdf"),
@@ -97,10 +103,12 @@ async fn a_report_with_its_own_folder_and_name_is_saved_there() {
     .await;
     assert_eq!(row.label, "Named");
     assert_eq!(row.update, Some(4));
-    assert_eq!(row.root, Some(path(r"E:\Own")));
     assert_eq!(
-        row.report_folder,
-        Some(ReportFolder::Custom(path(r"E:\Own")))
+        row.home,
+        Some(ReportHome {
+            root: path(r"E:\Own"),
+            folder: ReportFolder::Custom(path(r"E:\Own"))
+        })
     );
 }
 
@@ -111,10 +119,12 @@ async fn a_one_off_report_goes_to_the_folder_from_its_settings() {
            report_settings = '{"oneOffFolder":"E:\\Out\\Run 1"}';"#,
     )
     .await;
-    assert_eq!(row.root, Some(path(r"E:\Out")));
     assert_eq!(
-        row.report_folder,
-        Some(ReportFolder::Subfolder("Run 1".to_owned()))
+        row.home,
+        Some(ReportHome {
+            root: path(r"E:\Out"),
+            folder: ReportFolder::Subfolder("Run 1".to_owned())
+        })
     );
     assert_eq!(row.probe, None);
 }
@@ -122,7 +132,7 @@ async fn a_one_off_report_goes_to_the_folder_from_its_settings() {
 #[tokio::test]
 async fn a_report_without_any_folder_has_no_place_to_go() {
     let row = save_row_after("UPDATE batch SET folder_id = NULL;").await;
-    assert_eq!((row.root, row.report_folder), (None, None));
+    assert_eq!(row.home, None);
 }
 
 #[tokio::test]

@@ -2,7 +2,7 @@ use std::time::SystemTime;
 
 use mivia_domain::naming::Language;
 use mivia_domain::output::Format;
-use mivia_domain::report::OmittedReason;
+use mivia_domain::report::{OmittedImage, OmittedReason, PartNumber};
 use mivia_ports::server::{
     Download, ReportExtras, ReportProgress, ReportRequest, ServerApi, ServerJob,
 };
@@ -20,8 +20,14 @@ fn report_request(format: Format, jobs: &[ServerJob]) -> ReportRequest {
         language: Language::En,
         extras: Some(ReportExtras {
             labels,
-            part: Some((1, 1)),
-            omitted: vec![("image-9".to_owned(), OmittedReason::Failed)],
+            part: Some(PartNumber {
+                number: 1,
+                count: 1,
+            }),
+            omitted: vec![OmittedImage {
+                label: "image-9".to_owned(),
+                reason: OmittedReason::Failed,
+            }],
             replaces: None,
             decimal_comma: format == Format::Csv,
         }),

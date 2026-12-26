@@ -1,8 +1,8 @@
 use mivia_domain::ids::{ComputationId, Fingerprint, ReportId, ReportPartId, Timestamp};
 use mivia_domain::naming::Language;
-use mivia_domain::output::{Format, ProbeResult, ReportFolder};
+use mivia_domain::output::{Format, ProbeResult, ReportFolder, ReportHome};
 use mivia_domain::path::WinPath;
-use mivia_domain::report::{PartEvent, PartState, SAVE_RETRY_MS, SaveError};
+use mivia_domain::report::{PartEvent, PartNumber, PartState, SAVE_RETRY_MS, SaveError};
 use mivia_ports::fs::Staged;
 use mivia_ports::store::TxError;
 use mivia_ports::store::reports::{Readable, SaveRow, SavedFile};
@@ -42,39 +42,50 @@ struct SaveRecord {
     first_member: Option<WinPath>,
 }
 
-fn one_off_home(target: WinPath) -> (WinPath, ReportFolder) {
+fn one_off_home(target: WinPath) -> ReportHome {
     match (target.parent(), target.file_name()) {
-        (Some(parent), Some(name)) => (parent, ReportFolder::Subfolder(name.to_owned())),
-        _ => (target, ReportFolder::BesideSeries),
+        (Some(root), Some(name)) => ReportHome {
+            root,
+            folder: ReportFolder::Subfolder(name.to_owned()),
+        },
+        _ => ReportHome {
+            root: target,
+            folder: ReportFolder::BesideSeries,
+        },
     }
 }
 
 impl SaveRecord {
-    fn home(&mut self) -> Result<Option<(WinPath, ReportFolder)>, TxError> {
+    fn home(&mut self) -> Result<Option<ReportHome>, TxError> {
         if let Some(own) = self.own_folder.take() {
-            return Ok(Some((own.clone(), ReportFolder::Custom(own))));
+            return Ok(Some(ReportHome {
+                root: own.clone(),
+                folder: ReportFolder::Custom(own),
+            }));
         }
         let (Some(root), Some(mode)) = (self.watched_folder.take(), &self.folder_mode) else {
             return Ok(self.one_off_folder.take().map(one_off_home));
         };
         let name = self.subfolder_name.take();
         let folder = report_folder(mode, name, self.custom_folder.as_deref())?;
-        Ok(Some((root, folder)))
+        Ok(Some(ReportHome { root, folder }))
     }
 
     fn into_row(mut self) -> Result<SaveRow, TxError> {
-        let (root, report_folder) = self.home()?.unzip();
+        let home = self.home()?;
         Ok(SaveRow {
             id: self.part_id,
             format: self.format,
-            part: (self.part_no, self.part_count),
+            part: PartNumber {
+                number: self.part_no,
+                count: self.part_count,
+            },
             language: self.language,
             label: self.label,
             closed_at: self.closed_at,
             analysis_json: self.analysis_names,
             variant_json: self.variant_names,
-            root,
-            report_folder,
+            home,
             probe: self.probe_result,
             first_member: self.first_member,
             staging: self.staging_path,

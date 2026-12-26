@@ -8,6 +8,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use mivia_testkit::domain::naming::Language;
 use mivia_testkit::domain::output::Format;
+use mivia_testkit::domain::report::{OmittedImage, PartNumber};
 use mivia_testkit::fs::staged;
 use mivia_testkit::ports::fs::{ByteSink, FsError, Staged};
 use mivia_testkit::ports::server::{
@@ -59,12 +60,20 @@ fn extras(body: &CreateReport) -> Option<ReportExtras> {
     let kept = body.supersede == Some(false);
     (kept || body.labels.is_some()).then(|| ReportExtras {
         labels: body.labels.clone().unwrap_or_default(),
-        part: body.part.as_ref().map(|part| (part.number, part.of)),
+        part: body.part.as_ref().map(|part| PartNumber {
+            number: part.number,
+            count: part.of,
+        }),
         omitted: body
             .omitted
             .iter()
             .flatten()
-            .filter_map(|o| Some((o.label.clone(), o.reason.parse().ok()?)))
+            .filter_map(|o| {
+                Some(OmittedImage {
+                    label: o.label.clone(),
+                    reason: o.reason.parse().ok()?,
+                })
+            })
             .collect(),
         replaces: body.replaces.clone(),
         decimal_comma: body.decimal_separator.as_deref() == Some("comma"),

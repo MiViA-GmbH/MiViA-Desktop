@@ -3,7 +3,7 @@ use mivia_domain::hold::KeyProblem;
 use mivia_domain::ids::{ModelChoice, Timestamp};
 use mivia_domain::naming::Language;
 use mivia_domain::output::Format;
-use mivia_domain::report::OmittedReason;
+use mivia_domain::report::{OmittedImage, PartNumber};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -137,8 +137,8 @@ pub struct FindJobs {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReportExtras {
     pub labels: Vec<String>,
-    pub part: Option<(u32, u32)>,
-    pub omitted: Vec<(String, OmittedReason)>,
+    pub part: Option<PartNumber>,
+    pub omitted: Vec<OmittedImage>,
     pub replaces: Option<String>,
     pub decimal_comma: bool,
 }

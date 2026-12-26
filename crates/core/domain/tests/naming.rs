@@ -1,5 +1,6 @@
 use mivia_domain::fuzz::{check_report_name, report_name as fuzz_report_name};
 use mivia_domain::naming::{Language, NameParts, Stamp, report_name};
+use mivia_domain::report::PartNumber;
 use mivia_domain::sanitise::{finish_stem, is_reserved, sanitise_field, sanitise_label};
 use proptest::prelude::*;
 use unicode_segmentation::UnicodeSegmentation;
@@ -33,7 +34,10 @@ fn name(parts: &NameParts<'_>) -> String {
 fn examples_from_the_naming_rules() {
     let base = parts("A-2026-0412", "Korngröße");
     let split = NameParts {
-        part: Some((1, 2)),
+        part: Some(PartNumber {
+            number: 1,
+            count: 2,
+        }),
         ..base.clone()
     };
     assert_eq!(
@@ -79,7 +83,10 @@ fn english_words_padding_variant_and_clash() {
     let base = NameParts {
         language: Language::En,
         variant: Some("ASTM E112"),
-        part: Some((2, 12)),
+        part: Some(PartNumber {
+            number: 2,
+            count: 12,
+        }),
         ..parts("Sample", "Grain size")
     };
     let built = report_name(&base, 40);
@@ -93,7 +100,10 @@ fn english_words_padding_variant_and_clash() {
     );
     assert!(!built.long_path);
     let single = NameParts {
-        part: Some((1, 1)),
+        part: Some(PartNumber {
+            number: 1,
+            count: 1,
+        }),
         ..base.clone()
     };
     assert!(!name(&single).contains("Part"));
@@ -214,7 +224,7 @@ proptest! {
             label: &label,
             analysis: &analysis,
             variant: variant.as_deref(),
-            part: (flags & 1 == 1).then_some((u32::from(flags % 9) + 1, 10 + u32::from(flags % 5))),
+            part: (flags & 1 == 1).then_some(PartNumber { number: u32::from(flags % 9) + 1, count: 10 + u32::from(flags % 5) }),
             update: (flags & 2 == 2).then_some(u32::from(flags % 4)),
             data: flags & 4 == 4,
             language: if flags & 8 == 8 { Language::De } else { Language::En },

@@ -31,14 +31,15 @@ fn extras(format: Format, extras: &ReportExtras) -> Map<String, Value> {
     match format {
         Format::Pdf => {
             body.insert("summary".to_owned(), json!(true));
-            if let Some((number, of)) = extras.part {
-                body.insert("part".to_owned(), json!({ "number": number, "of": of }));
+            if let Some(part) = extras.part {
+                let part = json!({ "number": part.number, "of": part.count });
+                body.insert("part".to_owned(), part);
             }
             if !extras.omitted.is_empty() {
                 let omitted: Vec<Value> = extras
                     .omitted
                     .iter()
-                    .map(|(label, reason)| json!({ "label": label, "reason": reason.into_str() }))
+                    .map(|image| json!({ "label": image.label, "reason": image.reason.into_str() }))
                     .collect();
                 body.insert("omitted".to_owned(), Value::Array(omitted));
             }
@@ -213,7 +214,7 @@ impl HttpServerApi {
 #[cfg(test)]
 mod tests {
     use mivia_domain::naming::Language;
-    use mivia_domain::report::OmittedReason;
+    use mivia_domain::report::{OmittedImage, OmittedReason, PartNumber};
 
     use super::*;
 
@@ -231,8 +232,14 @@ mod tests {
     fn more() -> ReportExtras {
         ReportExtras {
             labels: vec!["a/b.tif".to_owned()],
-            part: Some((1, 2)),
-            omitted: vec![("c.tif".to_owned(), OmittedReason::Lost)],
+            part: Some(PartNumber {
+                number: 1,
+                count: 2,
+            }),
+            omitted: vec![OmittedImage {
+                label: "c.tif".to_owned(),
+                reason: OmittedReason::Lost,
+            }],
             replaces: None,
             decimal_comma: true,
         }

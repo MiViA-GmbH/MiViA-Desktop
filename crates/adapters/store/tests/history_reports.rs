@@ -174,7 +174,7 @@ async fn custom_reports_list_search_and_log_their_creation() {
         .await
         .unwrap();
     assert_eq!(save.label, "Kunde Müller");
-    assert_eq!(save.root, Some(WinPath::parse(r"D:\Out").unwrap()));
+    assert_eq!(save.home.unwrap().root, WinPath::parse(r"D:\Out").unwrap());
     assert_eq!(save.update, None);
     fx.store.close().await.unwrap();
 }
