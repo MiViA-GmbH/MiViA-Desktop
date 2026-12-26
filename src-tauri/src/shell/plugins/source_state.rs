@@ -8,6 +8,7 @@ use super::kept::KeptSource;
 
 const FIRST_RETRY: Duration = Duration::from_secs(10);
 const LAST_RETRY: Duration = Duration::from_hours(1);
+const NOTICED_BY_THEN: Duration = Duration::from_mins(10);
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct Key {
@@ -67,7 +68,7 @@ pub(super) struct Sources {
     pub(super) waiting: HashMap<Key, Wait>,
     saved: HashMap<String, u32>,
     pub(super) statuses: HashMap<Key, StatusEntry>,
-    added: HashMap<Key, u32>,
+    added: HashMap<Key, Vec<(String, Instant)>>,
     pub(super) held: HashSet<String>,
     pub(super) closing: bool,
 }
@@ -83,12 +84,22 @@ const fn is_worth_a_retry(kind: ProblemKind) -> bool {
 }
 
 impl Sources {
-    pub(super) fn added(&mut self, key: Key) {
-        *self.added.entry(key).or_default() += 1;
+    pub(super) fn added(&mut self, key: Key, file_name: String, now: Instant) {
+        self.added.entry(key).or_default().push((file_name, now));
     }
 
-    pub(super) fn take_added(&mut self, key: &Key) -> u32 {
-        self.added.remove(key).unwrap_or_default()
+    pub(super) fn unnoticed(&mut self, key: &Key, now: Instant) -> Vec<String> {
+        let Some(added) = self.added.get_mut(key) else {
+            return Vec::new();
+        };
+        added.retain(|(_, at)| now.duration_since(*at) < NOTICED_BY_THEN);
+        added.iter().map(|(name, _)| name.clone()).collect()
+    }
+
+    pub(super) fn noticed(&mut self, key: &Key, names: &[String]) {
+        if let Some(added) = self.added.get_mut(key) {
+            added.retain(|(name, _)| !names.contains(name));
+        }
     }
 
     pub(super) fn is_running(&self, plugin: &str) -> bool {
@@ -129,7 +140,10 @@ impl Sources {
 #[cfg(test)]
 mod tests {
     use super::super::kept::Sealed;
-    use super::{FIRST_RETRY, Instant, KeptSource, Key, LAST_RETRY, ProblemKind, Sources, Started};
+    use super::{
+        FIRST_RETRY, Instant, KeptSource, Key, LAST_RETRY, NOTICED_BY_THEN, ProblemKind, Sources,
+        Started,
+    };
 
     #[test]
     fn a_failed_source_waits_longer_each_time() {
@@ -191,12 +205,24 @@ mod tests {
     }
 
     #[test]
-    fn images_are_counted_per_series() {
+    fn images_wait_until_the_app_has_noticed_them() {
         let mut sources = Sources::default();
         let key = Key::new("a", "7");
-        sources.added(key.clone());
-        sources.added(key.clone());
-        assert_eq!(sources.take_added(&key), 2);
-        assert_eq!(sources.take_added(&key), 0);
+        let now = Instant::now();
+        for name in ["1.png", "2.png"] {
+            sources.added(key.clone(), name.to_owned(), now);
+        }
+        let first = sources.unnoticed(&key, now);
+        assert_eq!(first, ["1.png", "2.png"]);
+        sources.added(key.clone(), "3.png".to_owned(), now + NOTICED_BY_THEN / 2);
+        assert_eq!(sources.unnoticed(&key, now).len(), 3);
+        sources.noticed(&key, &first);
+        assert_eq!(sources.unnoticed(&key, now), ["3.png"]);
+        assert!(
+            sources
+                .unnoticed(&key, now + NOTICED_BY_THEN * 2)
+                .is_empty()
+        );
+        assert!(sources.unnoticed(&Key::new("b", "7"), now).is_empty());
     }
 }

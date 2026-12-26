@@ -26,7 +26,11 @@ use mivia_ports::queries::Queries;
 use std::path::PathBuf;
 
 impl PluginApp {
-    async fn items(&self, ready: &Ready, batch: BatchId) -> Result<Vec<BatchItem>, Status> {
+    pub(super) async fn items(
+        &self,
+        ready: &Ready,
+        batch: BatchId,
+    ) -> Result<Vec<BatchItem>, Status> {
         let mut items = Vec::new();
         let mut after = None;
         loop {
