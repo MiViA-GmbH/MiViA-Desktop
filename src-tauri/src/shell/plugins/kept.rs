@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::io;
+use std::path::Path;
 
 use mivia_plugin_sdk::v1::setting::Value as Set;
 use mivia_plugin_sdk::v1::{Secret, Setting};
@@ -10,6 +11,7 @@ use tauri::AppHandle;
 use super::{Plugins, UseError, blocking};
 
 const FILE: &str = "settings.json";
+pub(super) const DELIVERED: &str = "delivered.json";
 const MAX_BYTES: usize = 1024 * 1024;
 
 pub(super) type Values = BTreeMap<String, Json>;
@@ -93,6 +95,13 @@ pub(super) fn value(setting: Setting) -> (String, Option<Json>) {
     (setting.name, value)
 }
 
+fn remove(file: &Path) -> io::Result<()> {
+    match std::fs::remove_file(file) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        Ok(()) | Err(_) => Ok(()),
+    }
+}
+
 impl Plugins {
     pub(super) fn kept(&self, id: &str) -> io::Result<Kept> {
         match std::fs::read(self.data_dir(id).join(FILE)) {
@@ -118,10 +127,9 @@ impl Plugins {
     }
 
     pub(super) fn forget(&self, id: &str) -> io::Result<()> {
-        match std::fs::remove_file(self.data_dir(id).join(FILE)) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-            Ok(()) | Err(_) => Ok(()),
-        }
+        let folder = self.data_dir(id);
+        let settings = remove(&folder.join(FILE));
+        remove(&folder.join(DELIVERED)).and(settings)
     }
 }
 
@@ -185,8 +193,11 @@ mod tests {
         assert_eq!(plugins.kept("a").unwrap(), kept);
 
         std::fs::write(&file, "broken").unwrap();
+        let delivered = plugins.data_dir("a").join(super::DELIVERED);
+        std::fs::write(&delivered, "{}").unwrap();
         assert!(plugins.change("a", |_| Ok(())).is_err());
         plugins.forget("a").unwrap();
+        assert!(!delivered.exists());
         plugins.forget("a").unwrap();
         assert_eq!(plugins.kept("a").unwrap(), super::Kept::default());
     }

@@ -15,6 +15,7 @@ use mivia_ports::time::iso_utc;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
+use super::kept::DELIVERED;
 use super::{UseError, blocking, declares, send_event};
 use crate::shell::cx::{Cx, now};
 
@@ -149,7 +150,7 @@ async fn finished(app: &AppHandle) -> bool {
 }
 
 fn state_file(plugins: &super::Plugins, id: &str) -> PathBuf {
-    plugins.data_dir(id).join("delivered.json")
+    plugins.data_dir(id).join(DELIVERED)
 }
 
 async fn load(app: &AppHandle, id: &str) -> Result<Delivered, UseError> {
@@ -168,6 +169,10 @@ async fn save(app: &AppHandle, id: &str, delivered: &Delivered) -> Result<(), Us
     let id = id.to_owned();
     let bytes = serde_json::to_vec(delivered).map_err(|_| UseError::Task)?;
     let saved = blocking(app, move |plugins| -> io::Result<()> {
+        let installed = plugins.installed();
+        if !installed.iter().any(|manifest| manifest.id == id) {
+            return Ok(());
+        }
         let file = state_file(plugins, &id);
         std::fs::create_dir_all(plugins.data_dir(&id))?;
         let next = file.with_extension("next");
