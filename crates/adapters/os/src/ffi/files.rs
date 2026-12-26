@@ -70,7 +70,7 @@ pub(crate) fn free_bytes(path: &str) -> io::Result<u64> {
     check(ok).map(|()| free)
 }
 
-pub(crate) fn move_without_replace(from: &str, to: &str) -> io::Result<()> {
+pub fn move_without_replace(from: &str, to: &str) -> io::Result<()> {
     let (from, to) = (wide(from), wide(to));
     // SAFETY: both names are NUL-terminated UTF-16 paths.
     check(unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) })

@@ -1,0 +1,39 @@
+{
+	"id": "example",
+	"name": "Example plugin",
+	"version": "1.0.0",
+	"sdk": 1,
+	"exe": "mivia-plugin-example.exe",
+	"window": "ui/index.html",
+	"capabilities": [
+		"app.read",
+		"folders.read",
+		"series.read",
+		"images.read",
+		"results.read",
+		"images.save",
+		"app.notify",
+		"app.open",
+		"ui.window",
+		"ui.command"
+	],
+	"background": ["series.finished"],
+	"commands": [
+		{
+			"id": "export",
+			"target": "series",
+			"title": { "en": "Export results", "de": "Ergebnisse exportieren" }
+		},
+		{
+			"id": "show",
+			"target": "series",
+			"title": { "en": "Open in Example plugin", "de": "In Example plugin öffnen" }
+		}
+	],
+	"files": {
+		"mivia-plugin-example.exe": "",
+		"ui/index.html": "",
+		"ui/index.js": "",
+		"ui/style.css": ""
+	}
+}

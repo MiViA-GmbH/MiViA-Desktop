@@ -20,11 +20,12 @@ const HIDDEN_CHECKS: u32 = 10;
 const HIDDEN_CHECKS_AFTER_PREVIEW: u32 = 2;
 const HIDDEN_CHECK_EVERY: Duration = Duration::from_secs(60);
 const STONE_1: Color = Color(0xf0, 0xf0, 0xf0, 0xff);
-const NO_PEER_CONNECTIONS: &str = "delete window.RTCPeerConnection;\
+pub(crate) const NO_PEER_CONNECTIONS: &str = "delete window.RTCPeerConnection;\
      delete window.webkitRTCPeerConnection;delete window.RTCDataChannel;";
 
 #[cfg(feature = "e2e")]
-const WRY_DEFAULT_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
+pub(crate) const WRY_DEFAULT_ARGS: &str =
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
 
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 static PENDING: Mutex<Option<Route>> = Mutex::new(None);
@@ -181,6 +182,14 @@ fn dropped(app: &AppHandle, event: &DragDropEvent) {
 }
 
 pub(crate) fn on_event(window: &Window, event: &WindowEvent) {
+    if window.label() == LABEL {
+        on_main_event(window, event);
+    } else if matches!(event, WindowEvent::Destroyed) {
+        super::plugins::closed(window.app_handle(), window.label());
+    }
+}
+
+fn on_main_event(window: &Window, event: &WindowEvent) {
     if let WindowEvent::DragDrop(drop) = event {
         dropped(window.app_handle(), drop);
     }

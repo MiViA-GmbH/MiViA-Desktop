@@ -7,6 +7,7 @@ use mivia_diagnostics::{Logging, remove_marker};
 use mivia_store::SqliteStore;
 
 use super::cx::Services;
+use super::plugins::Plugins;
 use super::telemetry::{flush_on_stop, record_stop};
 use parking_lot::Mutex;
 use tokio::runtime::{Handle, Runtime};
@@ -21,6 +22,7 @@ pub(super) struct Shutdown {
     handle: Handle,
     store: OnceLock<Arc<SqliteStore>>,
     services: OnceLock<Arc<Services>>,
+    plugins: OnceLock<Arc<Plugins>>,
     logging: Arc<Logging>,
     logs_dir: PathBuf,
     session_ending: AtomicBool,
@@ -34,6 +36,7 @@ impl Shutdown {
             runtime: Mutex::new(Some(runtime)),
             store: OnceLock::new(),
             services: OnceLock::new(),
+            plugins: OnceLock::new(),
             logging,
             logs_dir,
             session_ending: AtomicBool::new(false),
@@ -43,6 +46,10 @@ impl Shutdown {
 
     pub(super) fn attach_store(&self, store: Arc<SqliteStore>) {
         drop(self.store.set(store));
+    }
+
+    pub(super) fn attach_plugins(&self, plugins: Arc<Plugins>) {
+        drop(self.plugins.set(plugins));
     }
 
     pub(super) fn attach_services(&self, services: Arc<Services>) {
@@ -63,8 +70,12 @@ impl Shutdown {
         *routine = Some(finished);
         let store = self.store.get().cloned();
         let services = self.services.get().cloned();
+        let plugins = self.plugins.get().cloned();
         let session_end = self.session_ending.load(Ordering::SeqCst);
         self.handle.spawn(async move {
+            let stopping = plugins.map(|plugins| {
+                tauri::async_runtime::spawn(async move { plugins.stop_all().await })
+            });
             if let Some(services) = services {
                 record_stop(&services, session_end);
                 drop(tokio::time::timeout(TELEMETRY_STOP, flush_on_stop(&services)).await);
@@ -73,6 +84,9 @@ impl Shutdown {
                 && let Err(error) = store.checkpoint().await
             {
                 tracing::warn!(?error, "store.checkpointFailed");
+            }
+            if let Some(stopping) = stopping {
+                drop(stopping.await);
             }
             done.send(()).ok();
         });

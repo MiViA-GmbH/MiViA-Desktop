@@ -4,6 +4,7 @@ pub mod folders;
 pub mod history;
 pub mod network;
 pub mod one_off;
+pub mod plugins;
 pub mod preview;
 pub mod privacy;
 pub mod screens;

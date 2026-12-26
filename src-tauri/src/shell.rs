@@ -16,6 +16,7 @@ pub(crate) mod network;
 pub(crate) mod one_off;
 pub(crate) mod open;
 mod pipeline;
+pub(crate) mod plugins;
 pub(crate) mod preview;
 pub(crate) mod privacy;
 pub(crate) mod series_actions;
@@ -48,6 +49,7 @@ use mivia_ports::clock::Clock;
 use mivia_ports::store::history::Actor;
 use mivia_ports::telemetry::{HandoffKind, InstanceHandoff};
 use mivia_store::{SqliteStore, StoreConfig};
+use tauri::ipc::Invoke;
 use tauri::{AppHandle, Manager, RunEvent};
 use tokio::sync::mpsc::{Receiver, UnboundedReceiver, channel, unbounded_channel};
 
@@ -125,6 +127,19 @@ fn start(
     Ok(())
 }
 
+fn handler(
+    app: impl Fn(Invoke<tauri::Wry>) -> bool + Send + Sync + 'static,
+    plugin: impl Fn(Invoke<tauri::Wry>) -> bool + Send + Sync + 'static,
+) -> impl Fn(Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
+    move |invoke| {
+        if invoke.message.command() == "plugin_call" {
+            plugin(invoke)
+        } else {
+            app(invoke)
+        }
+    }
+}
+
 fn builder(
     shutdown: Arc<Shutdown>,
     launch: Launch,
@@ -133,17 +148,29 @@ fn builder(
     let specta = events::builder();
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(specta.invoke_handler())
+        .invoke_handler(handler(
+            specta.invoke_handler(),
+            tauri::generate_handler![crate::commands::plugins::plugin_call],
+        ))
+        .register_asynchronous_uri_scheme_protocol(
+            plugins::SCHEME,
+            |context, request, responder| plugins::serve(&context, &request, responder),
+        )
         .on_window_event(window::on_event)
         .setup(move |app| {
             specta.mount_events(app);
-            app.manage(Cx::new(launch.data_dir.clone()));
+            let plugins = Arc::new(plugins::Plugins::new(&launch.data_dir));
+            shutdown.attach_plugins(Arc::clone(&plugins));
+            app.manage(Cx::new(launch.data_dir.clone(), plugins));
             tray::build(app.handle())?;
             mark("tray_ready");
             let inbox = launch.data_dir.clone();
             tauri::async_runtime::spawn(init(app.handle().clone(), shutdown, launch));
             tauri::async_runtime::spawn(receive(app.handle().clone(), received, inbox));
             tauri::async_runtime::spawn(network::follow(app.handle().clone(), signals));
+            tauri::async_runtime::spawn(plugins::run(app.handle().clone()));
+            tauri::async_runtime::spawn(plugins::run_deliveries(app.handle().clone()));
+            tauri::async_runtime::spawn(plugins::run_sources(app.handle().clone()));
             Ok(())
         })
 }

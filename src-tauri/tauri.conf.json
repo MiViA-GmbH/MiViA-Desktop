@@ -25,7 +25,7 @@
 				"enable": true,
 				"scope": ["$APPLOCALDATA/previews/v1/**"]
 			},
-			"capabilities": ["main"]
+			"capabilities": ["main", "plugin"]
 		}
 	},
 	"bundle": {

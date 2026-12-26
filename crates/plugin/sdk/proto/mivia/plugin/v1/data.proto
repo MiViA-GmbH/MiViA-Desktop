@@ -1,0 +1,144 @@
+syntax = "proto3";
+
+package mivia.plugin.v1;
+
+message Target {
+  oneof target {
+    string folder_id = 1;
+    string series_id = 2;
+    string image_id = 3;
+    string report_id = 4;
+    OwnPlace own = 5;
+  }
+}
+
+enum OwnPlace {
+  OWN_PLACE_UNSPECIFIED = 0;
+  OWN_PLACE_WINDOW = 1;
+  OWN_PLACE_SETTINGS = 2;
+}
+
+enum EventKind {
+  EVENT_KIND_UNSPECIFIED = 0;
+  EVENT_KIND_CONNECTION_CHANGED = 1;
+  EVENT_KIND_SETTINGS_CHANGED = 2;
+  EVENT_KIND_MODELS_CHANGED = 3;
+  EVENT_KIND_FOLDER_CHANGED = 4;
+  EVENT_KIND_SERIES_CHANGED = 5;
+  EVENT_KIND_SERIES_FINISHED = 6;
+  EVENT_KIND_ATTENTION_NEEDED = 7;
+  EVENT_KIND_OWN_SETTINGS_CHANGED = 8;
+}
+
+enum WaitReason {
+  WAIT_REASON_UNSPECIFIED = 0;
+  WAIT_REASON_OFFLINE = 1;
+  WAIT_REASON_SERVICE_UNAVAILABLE = 2;
+  WAIT_REASON_NETWORK_BLOCKED = 3;
+  WAIT_REASON_SIGN_IN = 4;
+  WAIT_REASON_LICENSE = 5;
+  WAIT_REASON_APP_TOO_OLD = 6;
+}
+
+message Account {
+  string name = 1;
+  string server_url = 2;
+  optional uint32 remaining_images = 3;
+}
+
+message Folder {
+  string id = 1;
+  string name = 2;
+  bool paused = 3;
+  bool missing = 4;
+  optional string open_series_id = 5;
+}
+
+message Model {
+  string id = 1;
+  string name = 2;
+  repeated Customization customizations = 3;
+}
+
+message Customization {
+  string id = 1;
+  string name = 2;
+}
+
+message ModelChoice {
+  string model_id = 1;
+  optional string customization_id = 2;
+}
+
+message Series {
+  string id = 1;
+  string name = 2;
+  optional string folder_id = 3;
+  bool open = 4;
+  string opened_at = 5;
+  optional string closed_at = 6;
+  uint32 images = 7;
+  uint32 images_failed = 8;
+  uint32 images_active = 9;
+}
+
+enum WorkState {
+  WORK_STATE_UNSPECIFIED = 0;
+  WORK_STATE_ACTIVE = 1;
+  WORK_STATE_DONE = 2;
+  WORK_STATE_FAILED = 3;
+}
+
+message Image {
+  string id = 1;
+  string file_name = 2;
+  WorkState state = 3;
+}
+
+message Report {
+  string id = 1;
+  string file_name = 2;
+  WorkState state = 3;
+}
+
+enum ReportFormat {
+  REPORT_FORMAT_UNSPECIFIED = 0;
+  REPORT_FORMAT_PDF = 1;
+  REPORT_FORMAT_CSV = 2;
+}
+
+message Text {
+  string en = 1;
+  string de = 2;
+}
+
+message Setting {
+  string name = 1;
+  oneof value {
+    string text = 2;
+    double number = 3;
+    bool flag = 4;
+  }
+}
+
+message Secret {
+  string name = 1;
+  string text = 2;
+}
+
+enum ProblemKind {
+  PROBLEM_KIND_UNSPECIFIED = 0;
+  PROBLEM_KIND_CONNECTION = 1;
+  PROBLEM_KIND_SIGN_IN = 2;
+  PROBLEM_KIND_LICENSE = 3;
+  PROBLEM_KIND_SETTINGS = 4;
+  PROBLEM_KIND_IMAGE = 5;
+  PROBLEM_KIND_MODEL = 6;
+  PROBLEM_KIND_RESOURCES = 7;
+  PROBLEM_KIND_OTHER = 8;
+}
+
+message Problem {
+  ProblemKind kind = 1;
+  Text text = 2;
+}

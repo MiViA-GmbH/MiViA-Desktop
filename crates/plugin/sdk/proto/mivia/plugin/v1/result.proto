@@ -1,0 +1,172 @@
+syntax = "proto3";
+
+package mivia.plugin.v1;
+
+import "mivia/plugin/v1/data.proto";
+
+message ImageData {
+  optional double micrometers_per_pixel = 1;
+  repeated Value values = 2;
+}
+
+message ImageResult {
+  ModelChoice model = 1;
+  string model_version = 2;
+  repeated Part parts = 3;
+}
+
+message Part {
+  oneof part {
+    Values values = 1;
+    Table table = 2;
+    Picture picture = 3;
+    Histogram histogram = 4;
+    BarChart bar_chart = 5;
+    XyChart xy_chart = 6;
+    Remark remark = 7;
+    Measurements measurements = 9;
+  }
+  optional uint32 row = 8;
+}
+
+message Values {
+  repeated Value values = 1;
+}
+
+message Value {
+  string key = 1;
+  Text label = 2;
+  string unit = 3;
+  oneof value {
+    double number = 4;
+    string text = 5;
+  }
+  Text hint = 6;
+  Text group = 7;
+  string color = 8;
+  Verdict verdict = 9;
+}
+
+enum Verdict {
+  VERDICT_UNSPECIFIED = 0;
+  VERDICT_PASSED = 1;
+  VERDICT_FAILED = 2;
+}
+
+message Table {
+  Text label = 1;
+  repeated Column columns = 2;
+  repeated Row rows = 3;
+}
+
+message Column {
+  Text label = 1;
+  string unit = 2;
+}
+
+message Row {
+  repeated Cell cells = 1;
+  string color = 2;
+}
+
+message Cell {
+  oneof cell {
+    double number = 1;
+    string text = 2;
+  }
+}
+
+message Picture {
+  Text label = 1;
+  string staged_name = 2;
+  repeated LegendEntry legend = 3;
+}
+
+message LegendEntry {
+  Text label = 1;
+  string color = 2;
+}
+
+message Axis {
+  Text label = 1;
+  string unit = 2;
+}
+
+message Histogram {
+  Text label = 1;
+  Axis x = 2;
+  Axis y = 3;
+  repeated Bin bins = 4;
+}
+
+message Bin {
+  oneof x {
+    double number = 1;
+    string text = 2;
+    Range range = 3;
+  }
+  double y = 4;
+  string color = 5;
+}
+
+message Range {
+  double from = 1;
+  double to = 2;
+}
+
+message BarChart {
+  Axis x = 1;
+  repeated BarSet sets = 2;
+  repeated BarGroup groups = 3;
+}
+
+message BarSet {
+  string key = 1;
+  Text label = 2;
+}
+
+message BarGroup {
+  Text label = 1;
+  string color = 2;
+  repeated double values = 3;
+}
+
+message XyChart {
+  Text label = 1;
+  Axis x = 2;
+  Axis y = 3;
+  repeated Line lines = 4;
+}
+
+message Line {
+  Text label = 1;
+  bool joined = 2;
+  bool points = 3;
+  string color = 4;
+  repeated double x = 5;
+  repeated double y = 6;
+  repeated double point_sizes = 7;
+}
+
+message Measurements {
+  Text label = 1;
+  repeated MeasuredColumn columns = 2;
+}
+
+message MeasuredColumn {
+  Text label = 1;
+  repeated double values = 2;
+}
+
+message Remark {
+  enum Level {
+    LEVEL_UNSPECIFIED = 0;
+    LEVEL_INFO = 1;
+    LEVEL_WARNING = 2;
+    LEVEL_ERROR = 3;
+  }
+  Text label = 1;
+  Text title = 2;
+  Text text = 3;
+  Level level = 4;
+}

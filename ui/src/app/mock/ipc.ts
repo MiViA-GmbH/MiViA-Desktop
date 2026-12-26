@@ -14,6 +14,7 @@ import {
 	REPORTS,
 } from './fixtures';
 import { historyResponses } from './history';
+import { pluginResponses } from './plugins';
 import { previewResponses } from './preview';
 import { privacyResponses } from './privacy';
 import { setupResponses, setupView } from './setup';
@@ -114,6 +115,7 @@ const setup = {
 	...previewResponses(scenario, language),
 	...privacyResponses(scenario),
 	...updateResponses(scenario),
+	...pluginResponses(scenario),
 };
 
 mockIPC(

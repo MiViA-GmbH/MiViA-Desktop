@@ -128,6 +128,21 @@ export const commands = {
 	getPreviewResults: (computationId: string) => __TAURI_INVOKE<PreviewResultsView>("get_preview_results", { computationId }),
 	closePreview: () => __TAURI_INVOKE<null>("close_preview"),
 	notePreview: (note: PreviewNote) => __TAURI_INVOKE<null>("note_preview", { note }),
+	listPlugins: () => __TAURI_INVOKE<PluginsView>("list_plugins"),
+	pickPlugin: () => __TAURI_INVOKE<{
+	pickId: string,
+	plugin: PluginView,
+	installedVersion: string | null,
+} | null>("pick_plugin"),
+	installPlugin: (pickId: string) => __TAURI_INVOKE<PluginsView>("install_plugin", { pickId }),
+	removePlugin: (id: string) => __TAURI_INVOKE<PluginsView>("remove_plugin", { id }),
+	openPlugin: (id: string) => __TAURI_INVOKE<null>("open_plugin", { id }),
+	runPluginCommand: (id: string, command: string, series: string) => __TAURI_INVOKE<null>("run_plugin_command", { id, command, series }),
+	getPluginSettings: (id: string) => __TAURI_INVOKE<FieldView[]>("get_plugin_settings", { id }),
+	savePluginSettings: (id: string, values: FieldInput[]) => __TAURI_INVOKE<FormOutcome>("save_plugin_settings", { id, values }),
+	addPluginSource: (folder: NewFolderInput, source: SourceInput) => __TAURI_INVOKE<FormOutcome>("add_plugin_source", { folder, source }),
+	getPluginSource: (id: string, folder: string) => __TAURI_INVOKE<FieldView[]>("get_plugin_source", { id, folder }),
+	savePluginSource: (id: string, folder: string, values: FieldInput[]) => __TAURI_INVOKE<FormOutcome>("save_plugin_source", { id, folder, values }),
 };
 
 /** Events */
@@ -135,6 +150,7 @@ export const events = {
 	dropHover: makeEvent<DropHover>("drop-hover"),
 	languageChanged: makeEvent<LanguageChanged>("language-changed"),
 	navigate: makeEvent<Navigate>("navigate"),
+	pluginsChanged: makeEvent<PluginsChanged>("plugins-changed"),
 	quitRequested: makeEvent<QuitRequested>("quit-requested"),
 	signInCode: makeEvent<SignInCode>("sign-in-code"),
 	storeChangedEvent: makeEvent<StoreChangedEvent>("store-changed-event"),
@@ -368,6 +384,36 @@ export type ExportView = {
 	files: string[],
 };
 
+export type FieldChoice = {
+	value: string,
+	title: string,
+};
+
+export type FieldInput = {
+	name: string,
+	value: FieldValue,
+};
+
+export type FieldKindView = "text" | "number" | "password" | "choice" | "switch" | "folder";
+
+export type FieldProblem = {
+	field: string,
+	text: string,
+};
+
+export type FieldValue = { kind: "text"; value: string } | { kind: "number"; value: number | null } | { kind: "flag"; value: boolean };
+
+export type FieldView = {
+	name: string,
+	kind: FieldKindView,
+	title: string,
+	hint: string | null,
+	required: boolean,
+	choices: FieldChoice[],
+	value: FieldValue | null,
+	isSaved: boolean,
+};
+
 export type FolderBlock = { kind: "notFound" } | { kind: "tooBroad" } | { kind: "nested"; name: string } | { kind: "insideReports" };
 
 export type FolderNote = { kind: "general" } | { kind: "oneDrive" } | { kind: "network" } | { kind: "mappedDrive"; letter: string; unc: string } | { kind: "watchedElsewhere"; machine: string; user: string };
@@ -405,6 +451,12 @@ export type FolderView = {
 export type FoldersView = {
 	revision: string,
 	folders: FolderView[],
+};
+
+export type FormOutcome = {
+	problems: FieldProblem[],
+	text: string | null,
+	folderId: string | null,
 };
 
 export type HistoryCursor = {
@@ -605,6 +657,44 @@ export type PendingState = "waiting" | "saveAndEmail";
 
 export type PickPurpose = "input" | "reports" | "legacy";
 
+export type PluginCommandView = {
+	id: string,
+	title: string,
+};
+
+export type PluginOffer = {
+	pickId: string,
+	plugin: PluginView,
+	installedVersion: string | null,
+};
+
+export type PluginStatus = {
+	text: string | null,
+	code: string | null,
+	problem: boolean,
+};
+
+export type PluginView = {
+	id: string,
+	name: string,
+	version: string,
+	capabilities: string[],
+	hasWindow: boolean,
+	hasSettings: boolean,
+	seriesCommands: PluginCommandView[],
+	sources: SourceOffer[],
+	status: PluginStatus | null,
+};
+
+export type PluginsChanged = null;
+
+export type PluginsView = {
+	available: boolean,
+	plugins: PluginView[],
+	rejected: RejectedPlugin[],
+	sources: SourceView[],
+};
+
 export type PolicyRow = {
 	name: string,
 	value: string | null,
@@ -667,6 +757,11 @@ export type ProxySetting = { mode: "system" } | { mode: "off" } | { mode: "manua
 
 export type QuitRequested = null;
 
+export type RejectedPlugin = {
+	id: string,
+	code: string,
+};
+
 export type ReportFolderView = {
 	mode: ReportMode,
 	display: string,
@@ -710,7 +805,7 @@ export type RequiredUpdate = {
 	signed: boolean,
 };
 
-export type Route = "overview" | "problemReport" | "updates";
+export type Route = { kind: "overview" } | { kind: "problemReport" } | { kind: "updates" } | { kind: "plugins" } | { kind: "folder"; id: string } | { kind: "series"; id: string } | { kind: "image"; seriesId: string; itemId: string };
 
 export type SendOutcome = { kind: "sent"; reference: string } | { kind: "queued"; reference: string } | { kind: "saveAndEmail"; reference: string };
 
@@ -768,6 +863,25 @@ export type SetupView = {
 
 export type SignInCode = {
 	userCode: string,
+};
+
+export type SourceInput = {
+	plugin: string,
+	provider: string,
+	values: FieldInput[],
+};
+
+export type SourceOffer = {
+	id: string,
+	title: string,
+	fields: FieldView[],
+};
+
+export type SourceView = {
+	folderId: string,
+	pluginId: string,
+	title: string,
+	status: PluginStatus | null,
 };
 
 export type StartupState = "on" | "off" | "turnedOffInTaskManager";

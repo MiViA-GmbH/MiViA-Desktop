@@ -1,0 +1,134 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"title": "plugin.json of a MiViA Desktop plugin",
+	"type": "object",
+	"additionalProperties": false,
+	"required": ["id", "name", "version", "sdk", "exe", "capabilities", "files"],
+	"properties": {
+		"id": {
+			"description": "Names the plugin and its data folder. Never change it.",
+			"type": "string",
+			"pattern": "^[a-z][a-z0-9-]{0,39}$"
+		},
+		"name": { "description": "Shown to the user.", "type": "string", "pattern": "\\S" },
+		"version": { "description": "Semantic version of the plugin.", "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+" },
+		"sdk": { "description": "Lowest SDK version the plugin needs.", "type": "integer", "minimum": 1 },
+		"exe": {
+			"description": "Program in the top folder, listed in files.",
+			"type": "string",
+			"pattern": "^[^/]+\\.exe$"
+		},
+		"window": { "description": "Start page, listed in files. Needs ui.window.", "$ref": "#/$defs/path" },
+		"capabilities": {
+			"type": "array",
+			"uniqueItems": true,
+			"items": {
+				"enum": [
+					"app.read",
+					"account.read",
+					"folders.read",
+					"models.read",
+					"series.read",
+					"results.read",
+					"images.read",
+					"reports.read",
+					"images.save",
+					"series.control",
+					"reports.create",
+					"results.save",
+					"folders.control",
+					"app.notify",
+					"app.open",
+					"ui.window",
+					"ui.command",
+					"settings.own",
+					"status.show",
+					"source.provide",
+					"format.provide",
+					"compute.provide",
+					"report.provide",
+					"export.provide"
+				]
+			}
+		},
+		"background": {
+			"description": "Events that start the plugin.",
+			"type": "array",
+			"items": { "const": "series.finished" }
+		},
+		"commands": {
+			"description": "Menu entries. Needs ui.command.",
+			"type": "array",
+			"items": { "$ref": "#/$defs/command" }
+		},
+		"settings": {
+			"description": "Fields of the settings form. Needs settings.own.",
+			"type": "array",
+			"items": { "$ref": "#/$defs/field" }
+		},
+		"provides": { "description": "Offers of the plugin.", "type": "array", "items": { "$ref": "#/$defs/offer" } },
+		"files": {
+			"description": "Every file of the plugin. Leave the text empty, packing fills in the SHA-256.",
+			"type": "object",
+			"propertyNames": { "$ref": "#/$defs/path" },
+			"additionalProperties": { "type": "string" }
+		}
+	},
+	"$defs": {
+		"path": { "type": "string", "maxLength": 200, "pattern": "^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*$" },
+		"text": {
+			"type": "object",
+			"required": ["en"],
+			"properties": { "en": { "type": "string" }, "de": { "type": "string" } }
+		},
+		"command": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": ["id", "target", "title"],
+			"properties": {
+				"id": { "$ref": "#/properties/id" },
+				"target": { "enum": ["folder", "series", "image", "report"] },
+				"title": { "$ref": "#/$defs/text" }
+			}
+		},
+		"offer": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": ["point", "id", "title"],
+			"properties": {
+				"point": {
+					"enum": ["source.provide", "format.provide", "compute.provide", "report.provide", "export.provide"]
+				},
+				"id": { "$ref": "#/properties/id" },
+				"title": { "$ref": "#/$defs/text" },
+				"icon": { "$ref": "#/$defs/path" },
+				"options": { "type": "array", "items": { "$ref": "#/$defs/field" } },
+				"extensions": {
+					"description": "Only for format.provide, without a dot.",
+					"type": "array",
+					"items": { "type": "string", "pattern": "^[a-z0-9]{1,10}$" }
+				}
+			}
+		},
+		"field": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": ["name", "kind", "title"],
+			"properties": {
+				"name": { "$ref": "#/properties/id" },
+				"kind": { "enum": ["text", "number", "password", "choice", "switch", "folder"] },
+				"title": { "$ref": "#/$defs/text" },
+				"hint": { "$ref": "#/$defs/text" },
+				"required": { "type": "boolean" },
+				"default": { "type": ["string", "number", "boolean"] },
+				"choices": { "description": "Only for choice.", "type": "array", "items": { "$ref": "#/$defs/choice" } }
+			}
+		},
+		"choice": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": ["value", "title"],
+			"properties": { "value": { "type": "string" }, "title": { "$ref": "#/$defs/text" } }
+		}
+	}
+}

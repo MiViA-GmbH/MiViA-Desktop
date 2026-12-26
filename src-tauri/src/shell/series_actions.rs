@@ -77,3 +77,17 @@ pub(crate) async fn resume_folder(cx: &Cx, id: &str) -> Result<u32, AppError> {
     );
     Ok(u32::try_from(resumed.waiting).unwrap_or(u32::MAX))
 }
+
+pub(crate) async fn take_back_folder(cx: &Cx, id: &str) {
+    const SITE: &str = "add_folder";
+    let ready = cx.ready().await;
+    let removed = async {
+        let folder = FolderId(parse_id(id, SITE)?);
+        let intake = ready.intake()?;
+        let removed = intake.remove_folder(folder).await;
+        removed.map_err(|error| intake_error(&error, SITE))
+    };
+    if let Err(error) = removed.await {
+        tracing::warn!(?error, "folder.notTakenBack");
+    }
+}

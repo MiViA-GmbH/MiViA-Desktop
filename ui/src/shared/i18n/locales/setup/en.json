@@ -32,6 +32,10 @@
 				"folder": "Input folder",
 				"models": "Models",
 				"overlaps": "This folder is inside another input folder, or contains one. Choose another folder.",
+				"saveTo": "Where to save the images",
+				"source": "Where do the images come from?",
+				"thisPc": "Folder on this PC",
+				"thisPcHint": "A program saves the images there",
 				"title": "Add input folder"
 			}
 		},

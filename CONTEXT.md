@@ -339,6 +339,33 @@ Telling the user that a newer version can be installed now, once per version; th
 **Forced update**:
 An update the app installs as soon as no upload is in flight, because the server requires a newer minimum version and a signed update satisfies it.
 
+### Plugins
+
+**Plugin**:
+A separate program by MiViA that adds a function to the app, such as control of a microscope; installed on its own and started by the app.
+_Avoid_: extension, add-on, module
+
+**Plugin package**:
+The signed file a plugin is installed from.
+
+**Capability**:
+One kind of access a plugin declares in its package and the app checks on every call, such as saving images or reading series.
+_Avoid_: permission, scope (of an access key)
+
+**Offer**:
+A part a plugin adds and the app shows for the user to choose, such as an image source, a report or computing.
+_Avoid_: hook, step, extension point
+
+**Own result**:
+A result a plugin adds to an image or a series, next to the results of the models.
+_Avoid_: extra values, additional result
+
+**Plugin window**:
+The window in which a plugin shows its own UI; it can reach only that plugin.
+
+**Plugin SDK**:
+The public contract and code a plugin is built with.
+
 ### States
 
 **Source file states**:

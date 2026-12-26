@@ -180,6 +180,71 @@ test('reporting turned off by policy hides the report entry points', async ({ pa
 });
 
 for (const lang of ['en', 'de']) {
+	test(`plugin settings, install and remove (${lang})`, async ({ page }) => {
+		await open(page, `/settings/plugins?scenario=plugins-empty&lang=${lang}`);
+		await page.getByRole('button', { name: /^(Install from file|Aus Datei installieren)$/ }).click();
+		const dialog = page.getByRole('dialog');
+		await expect(dialog.getByRole('listitem')).toHaveCount(7);
+		await page.screenshot({ path: `${SHOTS}/g9-plugin-install-${lang}.png` });
+		await dialog.getByRole('button', { name: /^(Install|Installieren)$/ }).click();
+		await expect(page.getByText('Version 1.0.0')).toBeVisible();
+		await structure(page);
+		await noHorizontalScroll(page);
+		await page.screenshot({ path: `${SHOTS}/g9-plugins-${lang}.png` });
+		await page.getByRole('button', { name: /^(Remove Example plugin|Example plugin entfernen)$/ }).click();
+		await page
+			.getByRole('dialog')
+			.getByRole('button', { name: /^(Remove|Entfernen)$/ })
+			.click();
+		await expect(page.getByText(/^(No plugin is installed|Kein Plugin ist installiert)\.$/)).toBeVisible();
+	});
+}
+
+for (const lang of ['en', 'de']) {
+	test(`a microscope is added as a source and shows its state (${lang})`, async ({ page }) => {
+		await open(page, `/folders/new?scenario=plugins-source&lang=${lang}`);
+		await page.getByRole('radio', { name: /Example microscope/ }).click();
+		await expect(page.getByLabel('Address')).toBeVisible();
+		await structure(page);
+		await noHorizontalScroll(page);
+		await page.screenshot({ fullPage: true, path: `${SHOTS}/g10-source-new-${lang}.png` });
+
+		await open(page, `/?scenario=plugins-source&lang=${lang}`);
+		await expect(page.getByText('Connected to 10.0.0.7')).toBeVisible();
+		await expect(page.getByRole('alert').filter({ hasText: 'The microscope does not answer.' })).toBeVisible();
+		await structure(page);
+		await page.screenshot({ path: `${SHOTS}/g10-source-overview-${lang}.png` });
+
+		await open(page, `/folders/1/settings?scenario=plugins-source&lang=${lang}`);
+		const address = page.getByLabel('Address');
+		await expect(address).toHaveValue('10.0.0.7');
+		await expect(page.getByLabel('Password', { exact: false }).first()).toHaveValue('');
+		await address.fill('wrong');
+		await page.getByRole('button', { name: /^(Save|Speichern)$/ }).click();
+		await expect(page.getByText('The microscope does not answer.')).toBeVisible();
+		await page.screenshot({ path: `${SHOTS}/g10-source-settings-${lang}.png` });
+	});
+}
+
+for (const lang of ['en', 'de']) {
+	test(`a plugin that is too old says so (${lang})`, async ({ page }) => {
+		await open(page, `/settings/plugins?scenario=plugins-old&lang=${lang}`);
+		await expect(page.getByText(/(is too old for|ist zu alt für)/)).toBeVisible();
+		await structure(page);
+		await page.screenshot({ path: `${SHOTS}/g9-plugin-old-${lang}.png` });
+		await expect(page.getByRole('button', { name: /^(Remove camera|camera entfernen)$/ })).toBeVisible();
+		await expect(page.getByRole('button', { name: /^(Open|Öffnen)/ })).toHaveCount(0);
+
+		await open(page, `/?scenario=plugins-old&lang=${lang}`);
+		await expect(page.getByRole('alert').filter({ hasText: /(is too old for|ist zu alt für)/ })).toBeVisible();
+		await page.getByRole('button', { name: /^(Settings|Einstellungen)$/ }).click();
+		await expect(page.getByRole('heading', { name: /^(Image source|Bildquelle): camera$/ })).toBeVisible();
+		await expect(page.getByText(/(is too old for|ist zu alt für)/)).toBeVisible();
+		await expect(page.getByRole('button', { name: /^(Save|Speichern)$/ })).toHaveCount(0);
+	});
+}
+
+for (const lang of ['en', 'de']) {
 	test(`update settings with a ready update (${lang})`, async ({ page }) => {
 		await open(page, `/settings/updates?scenario=update-ready&lang=${lang}`);
 		await expect(page.getByText(/2\.1\.0 is ready|2\.1\.0 ist bereit/)).toBeVisible();
@@ -270,4 +335,13 @@ test('the account panel offers the tabs without an account and still takes a pas
 	await field.fill('mv-AbCdEfGhIjKlMnOpQrStUvWxYzAbCdEfGhIjKlMnOpQrStUvWxYzAbCdEfGhIjKl');
 	await page.getByRole('button', { name: 'Save key' }).click();
 	await expect(page.getByText('New API key saved.')).toBeVisible();
+});
+
+test('a plugin adds an entry to the menu of a series', async ({ page }) => {
+	await open(page, '/history?scenario=plugins');
+	await page.getByRole('button', { name: 'More actions' }).first().click();
+	await expect(page.getByRole('menuitem', { name: 'Export results' })).toBeVisible();
+	await open(page, '/settings/account?scenario=calm');
+	await expect(page.getByRole('link', { name: 'Updates' })).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Plugins' })).toHaveCount(0);
 });

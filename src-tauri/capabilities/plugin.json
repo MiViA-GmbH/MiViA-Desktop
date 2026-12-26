@@ -1,0 +1,8 @@
+{
+	"$schema": "../gen/schemas/desktop-schema.json",
+	"identifier": "plugin",
+	"description": "A plugin window: calls to its own plugin only.",
+	"windows": ["plugin-*"],
+	"local": true,
+	"permissions": ["allow-plugin-call"]
+}

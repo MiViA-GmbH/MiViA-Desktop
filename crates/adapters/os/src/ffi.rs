@@ -1,9 +1,11 @@
 mod com;
 mod files;
+mod job;
 mod pipe;
 mod probe;
 mod process;
 mod proxy;
+mod secret;
 mod security;
 mod shell;
 mod system;
@@ -11,11 +13,12 @@ mod trust;
 mod window;
 
 pub use com::{pick_files, pick_folder, read_link, save_link};
-pub(crate) use files::{
-    file_times, final_path_of, free_bytes, local_civil, move_without_replace, set_hidden,
-};
+pub use files::move_without_replace;
+pub(crate) use files::{file_times, final_path_of, free_bytes, local_civil, set_hidden};
+pub use job::ProcessJob;
 pub use pipe::{
-    PIPE_INSTANCE_LIMIT, accept_pipe_client, create_pipe_instance, pipe_client, pipe_server_pid,
+    PIPE_INSTANCE_LIMIT, accept_pipe_client, create_async_pipe, create_pipe_instance, pipe_client,
+    pipe_server_pid,
 };
 pub use probe::{
     ProcessRow, ThreadRow, close_windows_of, own_thread_count, physical_memory_bytes,
@@ -28,6 +31,7 @@ pub use process::{
 };
 pub use proxy::{certificate_issuer, proxy_for_url};
 pub(crate) use proxy::{machine_proxy_config, user_proxy_config};
+pub use secret::{protect, unprotect};
 pub use security::{
     ProcessIdentity, create_user_only, current_user_sid, is_elevated, process_identity,
     windows_user,

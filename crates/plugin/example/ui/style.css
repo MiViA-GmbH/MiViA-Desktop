@@ -1,0 +1,25 @@
+body {
+	max-width: 32rem;
+	margin: 2rem auto;
+	color: #00393d;
+	font:
+		1rem / 1.5 "Segoe UI",
+		sans-serif;
+}
+
+label,
+select {
+	display: block;
+	width: 100%;
+	margin-bottom: 0.5rem;
+}
+
+select,
+button {
+	padding: 0.5rem;
+	font: inherit;
+}
+
+img {
+	max-width: 100%;
+}

@@ -32,6 +32,10 @@
 				"folder": "Eingangsordner",
 				"models": "Modelle",
 				"overlaps": "Dieser Ordner liegt in einem anderen Eingangsordner oder enthält einen. Wählen Sie einen anderen Ordner.",
+				"saveTo": "Wo die Bilder gespeichert werden",
+				"source": "Woher kommen die Bilder?",
+				"thisPc": "Ordner auf diesem PC",
+				"thisPcHint": "Ein Programm speichert die Bilder dort",
 				"title": "Eingangsordner hinzufügen"
 			}
 		},
