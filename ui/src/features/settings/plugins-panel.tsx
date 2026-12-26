@@ -15,6 +15,7 @@ const CAPABILITIES = {
 	'models.read': 'desktop.plugins.can.modelsRead',
 	'series.read': 'desktop.plugins.can.seriesRead',
 	'results.read': 'desktop.plugins.can.resultsRead',
+	'images.read': 'desktop.plugins.can.imagesRead',
 	'reports.read': 'desktop.plugins.can.reportsRead',
 	'images.save': 'desktop.plugins.can.imagesSave',
 	'series.control': 'desktop.plugins.can.seriesControl',

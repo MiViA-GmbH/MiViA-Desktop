@@ -5,8 +5,9 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::timeout;
 use tonic::transport::{Channel, Server};
 
-use super::{CallError, Plugin, Service};
+use super::{Plugin, Service};
 use crate::app::AppError;
+use crate::error::CallError;
 use crate::link::{self, Closed, is_lost};
 use crate::v1::CallRequest;
 use crate::v1::plugin_client::PluginClient;

@@ -11,6 +11,7 @@ pub struct Start {
     pub plugin_pipe: String,
     pub app_pipe: String,
     pub data_dir: PathBuf,
-    pub staging_dir: PathBuf,
+    pub inbox_dir: PathBuf,
+    pub outbox_dir: PathBuf,
     pub language: String,
 }

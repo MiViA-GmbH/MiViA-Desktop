@@ -1,16 +1,15 @@
-use std::fmt::Write as _;
 use std::future::{Future, ready};
 
 use mivia_plugin_sdk::v1::{
     BuildReportRequest, BuildReportResponse, ComputeModel, EndJobRequest, EndJobResponse,
     GetComputeStateRequest, GetComputeStateResponse, GetJobResultRequest, GetJobResultResponse,
     GetJobsRequest, GetJobsResponse, GetResultsRequest, GetSecretRequest, GetSeriesRequest, Job,
-    JobState, ListComputeModelsRequest, ListComputeModelsResponse, Model, Problem, ProblemKind,
-    StartJobRequest, StartJobResponse,
+    JobState, ListComputeModelsRequest, ListComputeModelsResponse, NamedFile, Problem, ProblemKind,
+    StartJobRequest, StartJobResponse, Text,
 };
 use mivia_plugin_sdk::{CallError, Plugin, Session};
 
-use crate::jobs::{Jobs, MODEL_VERSION, staged_path};
+use crate::jobs::{Jobs, MODEL_VERSION};
 
 const MODEL: &str = "brightness";
 const LICENSE: &str = "license";
@@ -32,25 +31,25 @@ impl Compute {
         let license = GetSecretRequest {
             name: LICENSE.to_owned(),
         };
-        let license = self.session.app.get_secret(license).await.map_err(failed)?;
-        Ok(license.secret.is_none().then(|| Problem {
-            kind: ProblemKind::License.into(),
-            text: "Enter the license key.".to_owned(),
-        }))
+        let license = self.session.app.get_secret(license).await?;
+        let text = Text::new(
+            "Enter the license key.",
+            "Geben Sie den Lizenzschlüssel ein.",
+        );
+        let missing = license.secret.is_none();
+        Ok(missing.then(|| Problem::new(ProblemKind::License, text)))
     }
 
     fn on_list_compute_models() -> ListComputeModelsResponse {
-        let model = Model {
+        let model = ComputeModel {
             id: MODEL.to_owned(),
-            name: "Brightness".to_owned(),
+            name: Some(Text::new("Brightness", "Helligkeit")),
+            description: Some("Counts dark and bright bytes".into()),
+            version: MODEL_VERSION.to_owned(),
             customizations: Vec::new(),
         };
         ListComputeModelsResponse {
-            models: vec![ComputeModel {
-                model: Some(model),
-                version: MODEL_VERSION.to_owned(),
-                description: "Counts dark and bright bytes".to_owned(),
-            }],
+            models: vec![model],
         }
     }
 
@@ -76,12 +75,12 @@ impl Compute {
         &self,
         request: &GetJobResultRequest,
     ) -> Result<GetJobResultResponse, CallError> {
-        let staging = &self.session.staging_dir;
-        self.jobs.result(&request.job_id, staging).map_err(failed)
+        let outbox = &self.session.outbox_dir;
+        Ok(self.jobs.result(&request.job_id, outbox)?)
     }
 
     fn on_end_job(&self, request: &EndJobRequest) -> Result<EndJobResponse, CallError> {
-        self.jobs.end(&request.job_id).map_err(failed)?;
+        self.jobs.end(&request.job_id)?;
         Ok(EndJobResponse {})
     }
 }
@@ -107,16 +106,16 @@ impl Plugin for Compute {
 
     async fn start_job(&self, request: StartJobRequest) -> Result<StartJobResponse, CallError> {
         if let Some(problem) = self.problem().await? {
-            return Err(CallError::Failed(problem.text));
+            return Err(CallError::Failed(problem));
         }
         let model = request.model.unwrap_or_default();
         if model.model_id != MODEL {
             return Err(CallError::InvalidPayload("unknown model".to_owned()));
         }
         let image = request.image.unwrap_or_default();
-        let image = staged_path(&self.session.staging_dir, &image);
+        let image = self.session.inbox_dir.join(image.staged_name);
         let computed = self.jobs.compute(&request.job_id, &image, &model);
-        computed.map_err(failed)?;
+        computed?;
         Ok(StartJobResponse {})
     }
 
@@ -149,20 +148,24 @@ impl Plugin for Compute {
         let mut report = format!("{}\n", request.name);
         for series_id in request.series_ids {
             let series = app.get_series(GetSeriesRequest { series_id }).await;
-            for image in series.map_err(failed)?.images {
-                let results = app.get_results(GetResultsRequest { image_id: image.id });
-                let results = results.await.map_err(failed)?.results;
+            for image in series?.images {
+                let results = app.get_results(GetResultsRequest {
+                    image_id: image.id,
+                    with_pictures: request.include_images,
+                });
+                let results = results.await?.results;
                 let values: usize = results.iter().map(|result| result.values().count()).sum();
-                writeln!(report, "{}: {values}", image.file_name).map_err(failed)?;
+                report.extend([image.file_name, format!(": {values}\n")]);
             }
         }
         let staged_name = "report.txt".to_owned();
-        let target = self.session.staging_dir.join(&staged_name);
-        std::fs::write(target, report).map_err(failed)?;
-        Ok(BuildReportResponse { staged_name })
+        let target = self.session.outbox_dir.join(&staged_name);
+        std::fs::write(target, report)?;
+        Ok(BuildReportResponse {
+            files: vec![NamedFile {
+                file_name: format!("{}.txt", request.name),
+                staged_name,
+            }],
+        })
     }
-}
-
-fn failed(error: impl std::fmt::Display) -> CallError {
-    CallError::Failed(error.to_string())
 }

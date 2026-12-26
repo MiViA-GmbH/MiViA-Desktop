@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use super::is_id;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Field {
     pub name: String,
     pub kind: FieldKind,
@@ -34,7 +34,7 @@ pub enum FieldKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Choice {
     pub value: String,
     pub title: BTreeMap<String, String>,

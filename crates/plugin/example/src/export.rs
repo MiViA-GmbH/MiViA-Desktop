@@ -1,32 +1,38 @@
 use mivia_plugin_sdk::v1::value::Value;
-use mivia_plugin_sdk::v1::{GetResultsRequest, GetSeriesRequest, Result as Computed};
+use mivia_plugin_sdk::v1::{GetResultsRequest, GetSeriesRequest, ImageResult};
 use mivia_plugin_sdk::{CallError, Session};
-
-use crate::plugin::failed;
 
 pub(crate) async fn series(session: &Session, series_id: &str) -> Result<(), CallError> {
     let request = GetSeriesRequest {
         series_id: series_id.to_owned(),
     };
-    let series = session.app.get_series(request).await.map_err(failed)?;
+    let series = session.app.get_series(request).await?;
+    let language = &session.language;
     let mut table = String::from("image;value;unit;result\n");
     for image in series.images {
-        let request = GetResultsRequest { image_id: image.id };
-        let results = session.app.get_results(request).await.map_err(failed)?;
-        for value in results.results.iter().flat_map(Computed::values) {
+        let request = GetResultsRequest {
+            image_id: image.id,
+            with_pictures: false,
+        };
+        let results = session.app.get_results(request).await?;
+        for value in results.results.iter().flat_map(ImageResult::values) {
+            let label = value
+                .label
+                .as_ref()
+                .map_or("", |label| label.shown(language));
             let cells = [
-                &image.file_name,
-                &value.label,
-                &value.unit,
+                image.file_name.as_str(),
+                label,
+                value.unit.as_str(),
                 &text(value.value.as_ref()),
             ];
-            table.push_str(&cells.map(|cell| quoted(cell)).join(";"));
+            table.push_str(&cells.map(quoted).join(";"));
             table.push('\n');
         }
     }
-    std::fs::create_dir_all(&session.data_dir).map_err(failed)?;
+    std::fs::create_dir_all(&session.data_dir)?;
     let file = session.data_dir.join("last-export.csv");
-    std::fs::write(file, table).map_err(failed)
+    Ok(std::fs::write(file, table)?)
 }
 
 fn text(value: Option<&Value>) -> String {

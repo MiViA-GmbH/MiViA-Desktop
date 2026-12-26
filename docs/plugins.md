@@ -26,7 +26,8 @@ The first three reuse what the app already has, so they are broad from the start
 | `folders.read` | Watched folders: name, paused or missing, model set, open series |
 | `models.read` | Models and customizations the account can use |
 | `series.read` | Series and their images with states, report states, history |
-| `results.read` | Values with units and result pictures |
+| `results.read` | Values, tables and charts, result pictures and masks on request |
+| `images.read` | Original images |
 | `reports.read` | Saved report files |
 
 ### Events
@@ -42,6 +43,7 @@ An event needs the capability that covers its data, for example a finished serie
 | `images.save` | Save an image to a watched folder |
 | `series.control` | Finish a series |
 | `reports.create` | Create a report from chosen series |
+| `results.save` | Add its own result to an image or a series, also after measuring by hand; shown in the app, not in the reports of the server |
 | `folders.control` | Pause and resume a watched folder |
 | `app.notify` | Show a Windows notification |
 | `app.open` | Open a series, a report or a settings page in the app window |
@@ -52,15 +54,11 @@ A plugin lists its offers in `provides` of `plugin.json`: point, id, title and t
 
 | Capability | Offer | Where the user meets it | Example |
 |---|---|---|---|
-| `source.provide` | Images from a device, saved to a folder the app makes for it | Adding a folder | Microscope |
-| `format.provide` | Turning files the app cannot read into PNG or TIFF | Works by itself, by file extension | CZI, LIF, VSI |
-| `image.check` | Accepting an image, warning about it or holding it back | Folder settings | Blurred images |
-| `image.describe` | Scale and other data of an image | Folder settings | Scale, sample, order number |
+| `source.provide` | Images from a device, saved to a folder the app makes for it. Address and password belong to the source, so one plugin runs several devices | Adding a folder | Microscope |
+| `format.provide` | Turning files the app cannot read into PNG or TIFF; a damaged scene does not stop the others | Works by itself, by file extension | CZI, LIF, VSI |
 | `compute.provide` | Computing in place of the MiViA server | Setup and account | Work offline |
-| `results.extend` | More values made from a result | Folder settings | Grade by a standard |
 | `report.provide` | A report file from chosen series | Creating a report | PDF offline |
-| `export.provide` | Passing on a finished series | Folder settings | LIMS |
-| `details.provide` | Extra lines for a series or an image | Series and image page | Order in the LIMS |
+| `export.provide` | Passing on a finished series; the app shows whether it was sent, waits or was rejected, and can send it again | Folder settings | LIMS |
 
 Two plugins never talk to each other. A microscope plugin fills a folder and a computing plugin gets the images from the app, so either can be replaced alone.
 
@@ -70,7 +68,7 @@ Two plugins never talk to each other. A microscope plugin fills a folder and a c
 
 ### User interface
 
-`ui.window` gives a plugin its own window, `ui.command` an entry in the menu of a series, image or folder.
+`ui.window` gives a plugin its own window, `ui.command` an entry in the menu of a series, image or folder. A menu entry can open the window with the chosen image. The page can read large files of its plugin and use the graphics card, so tools for measuring on images fit in a plugin.
 
 ## Capabilities
 
@@ -85,7 +83,7 @@ The SDK has a version number. A plugin names the lowest one it needs, and an app
 The app owns all data. A plugin never opens the database; it asks for what it needs and gets a copy in the format of the plugin contract.
 
 - The contract has its own model of folders, series, images, results and reports, separate from the database and from the server API. Both can change without breaking plugins.
-- Values and names travel in messages. Images and reports travel as files that the app copies into the staging folder of the plugin.
+- Values and names travel in messages. Images and reports travel as files: the inbox of the plugin holds what the app gives it, the outbox what it gives the app.
 - Result values come from the server each time a plugin asks, so `results.read` needs a connection. Storing them on this PC is planned for reports without a server.
 - A result is an ordered list of values, tables, pictures, charts, raw measurements and remarks. A computing plugin returns it complete: data in the message, pictures as files with size and SHA-256, no links.
 
@@ -101,7 +99,7 @@ An event says what changed, not the new data; the plugin reads what it needs. Th
 | Menu entries for images, folders and reports | the package format has them, the app does not show them yet |
 | Contract, checks and example plugins for offers, settings and status | done |
 | Settings, status and image sources in the app | next |
-| Export, details and more menu entries in the app | after that |
+| Export, own results and more menu entries in the app | after that |
 | The other offers in the app | with the first plugin that needs them; until then they may change |
 | Results stored on this PC | with computing offline |
 | Signing key and a command to pack and sign | missing; without the key the app hides Plugins |

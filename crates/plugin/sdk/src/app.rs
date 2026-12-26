@@ -12,16 +12,25 @@ pub enum AppError {
     #[error("{0}")]
     NotAllowed(String),
     #[error("{0}")]
+    Offline(String),
+    #[error("{0}")]
+    NotFound(String),
+    #[error("{0}")]
     Refused(String),
 }
 
 impl From<Status> for AppError {
     fn from(status: Status) -> Self {
         let message = status.message().to_owned();
+        let code = status.code();
         if is_lost(&status) {
             Self::Gone
-        } else if status.code() == Code::PermissionDenied {
+        } else if code == Code::PermissionDenied {
             Self::NotAllowed(message)
+        } else if code == Code::Unavailable {
+            Self::Offline(message)
+        } else if code == Code::NotFound {
+            Self::NotFound(message)
         } else {
             Self::Refused(message)
         }
@@ -51,6 +60,7 @@ calls! {
     list_series(ListSeriesRequest) -> ListSeriesResponse,
     get_series(GetSeriesRequest) -> GetSeriesResponse,
     get_results(GetResultsRequest) -> GetResultsResponse,
+    copy_image(CopyImageRequest) -> CopyImageResponse,
     copy_report(CopyReportRequest) -> CopyReportResponse,
     save_image(SaveImageRequest) -> SaveImageResponse,
     finish_series(FinishSeriesRequest) -> FinishSeriesResponse,
@@ -58,10 +68,13 @@ calls! {
     pause_folder(PauseFolderRequest) -> PauseFolderResponse,
     resume_folder(ResumeFolderRequest) -> ResumeFolderResponse,
     notify(NotifyRequest) -> NotifyResponse,
-    open(Target) -> OpenResponse,
+    open(OpenRequest) -> OpenResponse,
     get_settings(GetSettingsRequest) -> GetSettingsResponse,
     get_secret(GetSecretRequest) -> GetSecretResponse,
     save_settings(SaveSettingsRequest) -> SaveSettingsResponse,
+    send_to_window(SendToWindowRequest) -> SendToWindowResponse,
+    save_result(SaveResultRequest) -> SaveResultResponse,
+    remove_result(RemoveResultRequest) -> RemoveResultResponse,
     set_status(SetStatusRequest) -> SetStatusResponse,
     add_source_image(AddSourceImageRequest) -> AddSourceImageResponse,
     finish_source_series(FinishSourceSeriesRequest) -> FinishSourceSeriesResponse,

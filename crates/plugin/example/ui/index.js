@@ -26,3 +26,20 @@ show(async () => {
 	folder.replaceChildren(...folders.map(({ id, name }) => new Option(name, id)));
 	return `Connected to MiViA Desktop ${appVersion}`;
 });
+
+const image = document.querySelector('#image');
+
+function showImage(name) {
+	image.hidden = !name;
+	if (name) {
+		image.src = `/own/inbox/${name}`;
+	}
+}
+
+window.addEventListener('plugin-message', ({ detail }) => {
+	if (detail.name === 'chosen') {
+		showImage(detail.payload);
+	}
+});
+
+call('chosen').then(showImage);

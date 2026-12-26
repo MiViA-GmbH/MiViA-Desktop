@@ -1,8 +1,9 @@
+use std::io;
 use std::path::Path;
 
 const SIZE: u32 = 256;
 
-pub(crate) fn write_test_image(path: &Path) -> Result<(), png::EncodingError> {
+pub(crate) fn write_test_image(path: &Path) -> io::Result<()> {
     let file = std::fs::File::create(path)?;
     let mut encoder = png::Encoder::new(file, SIZE, SIZE);
     encoder.set_color(png::ColorType::Grayscale);
@@ -12,5 +13,5 @@ pub(crate) fn write_test_image(path: &Path) -> Result<(), png::EncodingError> {
         .collect();
     let mut writer = encoder.write_header()?;
     writer.write_image_data(&pixels)?;
-    writer.finish()
+    Ok(writer.finish()?)
 }

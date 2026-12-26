@@ -15,8 +15,6 @@ service Plugin {
   rpc StartSource(StartSourceRequest) returns (StartSourceResponse);
   rpc StopSource(StopSourceRequest) returns (StopSourceResponse);
   rpc ConvertImage(ConvertImageRequest) returns (ConvertImageResponse);
-  rpc CheckImage(CheckImageRequest) returns (CheckImageResponse);
-  rpc DescribeImage(DescribeImageRequest) returns (DescribeImageResponse);
 
   rpc GetComputeState(GetComputeStateRequest) returns (GetComputeStateResponse);
   rpc ListComputeModels(ListComputeModelsRequest) returns (ListComputeModelsResponse);
@@ -25,10 +23,8 @@ service Plugin {
   rpc GetJobResult(GetJobResultRequest) returns (GetJobResultResponse);
   rpc EndJob(EndJobRequest) returns (EndJobResponse);
 
-  rpc ExtendResult(ExtendResultRequest) returns (ExtendResultResponse);
   rpc BuildReport(BuildReportRequest) returns (BuildReportResponse);
   rpc ExportSeries(ExportSeriesRequest) returns (ExportSeriesResponse);
-  rpc GetDetails(GetDetailsRequest) returns (GetDetailsResponse);
 }
 
 service App {
@@ -39,6 +35,7 @@ service App {
   rpc ListSeries(ListSeriesRequest) returns (ListSeriesResponse);
   rpc GetSeries(GetSeriesRequest) returns (GetSeriesResponse);
   rpc GetResults(GetResultsRequest) returns (GetResultsResponse);
+  rpc CopyImage(CopyImageRequest) returns (CopyImageResponse);
   rpc CopyReport(CopyReportRequest) returns (CopyReportResponse);
 
   rpc SaveImage(SaveImageRequest) returns (SaveImageResponse);
@@ -47,11 +44,14 @@ service App {
   rpc PauseFolder(PauseFolderRequest) returns (PauseFolderResponse);
   rpc ResumeFolder(ResumeFolderRequest) returns (ResumeFolderResponse);
   rpc Notify(NotifyRequest) returns (NotifyResponse);
-  rpc Open(Target) returns (OpenResponse);
+  rpc Open(OpenRequest) returns (OpenResponse);
 
   rpc GetSettings(GetSettingsRequest) returns (GetSettingsResponse);
   rpc GetSecret(GetSecretRequest) returns (GetSecretResponse);
   rpc SaveSettings(SaveSettingsRequest) returns (SaveSettingsResponse);
+  rpc SendToWindow(SendToWindowRequest) returns (SendToWindowResponse);
+  rpc SaveResult(SaveResultRequest) returns (SaveResultResponse);
+  rpc RemoveResult(RemoveResultRequest) returns (RemoveResultResponse);
   rpc SetStatus(SetStatusRequest) returns (SetStatusResponse);
   rpc AddSourceImage(AddSourceImageRequest) returns (AddSourceImageResponse);
   rpc FinishSourceSeries(FinishSourceSeriesRequest) returns (FinishSourceSeriesResponse);
@@ -67,9 +67,8 @@ message CallResponse {
 }
 
 message Event {
-  uint64 id = 1;
-  EventKind kind = 2;
-  Target target = 3;
+  EventKind kind = 1;
+  Target target = 2;
 }
 
 message HandleEventResponse {}
@@ -80,7 +79,7 @@ message RunCommandRequest {
 }
 
 message RunCommandResponse {
-  string text = 1;
+  Text text = 1;
 }
 
 message GetAppRequest {}
@@ -132,10 +131,11 @@ message GetSeriesResponse {
 
 message GetResultsRequest {
   string image_id = 1;
+  bool with_pictures = 2;
 }
 
 message GetResultsResponse {
-  repeated Result results = 1;
+  repeated ImageResult results = 1;
 }
 
 message CopyReportRequest {
@@ -183,12 +183,16 @@ message ResumeFolderRequest {
 message ResumeFolderResponse {}
 
 message NotifyRequest {
-  string title = 1;
-  string text = 2;
+  Text title = 1;
+  Text text = 2;
   optional Target target = 3;
 }
 
 message NotifyResponse {}
+
+message OpenRequest {
+  Target target = 1;
+}
 
 message OpenResponse {}
 
@@ -196,7 +200,6 @@ message GetSettingsRequest {}
 
 message GetSettingsResponse {
   repeated Setting settings = 1;
-  uint32 version = 2;
 }
 
 message GetSecretRequest {
@@ -211,14 +214,13 @@ message SaveSettingsRequest {
   repeated Setting settings = 1;
   repeated Secret secrets = 2;
   repeated string removed = 3;
-  optional uint32 version = 4;
 }
 
 message SaveSettingsResponse {}
 
 message SetStatusRequest {
   string source_id = 1;
-  string text = 2;
+  Text text = 2;
   optional Problem problem = 3;
 }
 
@@ -228,6 +230,7 @@ message AddSourceImageRequest {
   string source_id = 1;
   string staged_name = 2;
   string file_name = 3;
+  ImageData data = 4;
 }
 
 message AddSourceImageResponse {
@@ -239,3 +242,35 @@ message FinishSourceSeriesRequest {
 }
 
 message FinishSourceSeriesResponse {}
+
+message CopyImageRequest {
+  string image_id = 1;
+}
+
+message CopyImageResponse {
+  NamedFile image = 1;
+}
+
+message SendToWindowRequest {
+  string name = 1;
+  string payload_json = 2;
+}
+
+message SendToWindowResponse {}
+
+message SaveResultRequest {
+  Target target = 1;
+  string name = 2;
+  Text title = 3;
+  repeated Part parts = 4;
+  Verdict verdict = 5;
+}
+
+message SaveResultResponse {}
+
+message RemoveResultRequest {
+  Target target = 1;
+  string name = 2;
+}
+
+message RemoveResultResponse {}

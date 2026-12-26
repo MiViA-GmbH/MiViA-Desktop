@@ -36,10 +36,10 @@ async fn main() -> Result<(), RunError> {
 
 | Plugin | Shows |
 |---|---|
-| `src/main.rs` | A window, reading app data, saving an image, exporting a finished series, a menu command |
+| `src/main.rs` | A window, reading app data, saving an image, exporting a finished series, opening its window with an image from the menu of a series |
 | `src/microscope` | An image source with settings, a password and a status |
 | `src/compute` | Computing in place of the MiViA server, and a report |
-| `src/tools` | File format, image check, image data, extra results, export, details |
+| `src/tools` | File format, export, measuring an original image and saving its own result |
 
 The app can run the first one today. The others work in the tests (`tests/points.rs`) until the app supports their offers, see [the state of the work](../../../docs/plugins.md#state-of-the-work).
 
@@ -52,9 +52,9 @@ The app can run the first one today. The others work in the tests (`tests/points
 | `command` | The user picked a menu entry of the plugin |
 | `check_settings` | The user saves the settings; name the wrong fields |
 | `start_source`, `stop_source` | An image source is switched on or off |
-| `convert_image`, `check_image`, `describe_image` | A new image or file arrives |
+| `convert_image` | A file arrives that the app cannot read |
 | `get_compute_state`, `list_compute_models`, `start_job`, `get_jobs`, `get_job_result`, `end_job` | The plugin computes in place of the server |
-| `extend_result`, `build_report`, `export_series`, `get_details` | A result, report, export or detail is needed |
+| `build_report`, `export_series` | The user wants a report or a finished series is passed on |
 
 Every function has a default, so write only those your plugin offers.
 
@@ -68,12 +68,39 @@ Calls to the app are methods of `session.app`, one for each `rpc` of the `App` s
 |---|---|
 | `app` | Calls to the app |
 | `data_dir` | Where the plugin keeps its own files |
-| `staging_dir` | Where files are exchanged: images for `save_image`, copies from `copy_report` and `get_results` |
-| `language` | Language of the app, `en` or `de` |
+| `inbox_dir` | Files from the app, see below |
+| `outbox_dir` | Files for the app, see below |
+| `language` | Language of the app when the plugin started, `en` or `de` |
+| `sdk` | SDK version of the app |
+
+## Files
+
+Images and other large data travel as files, messages only name them.
+
+- **Inbox:** the app writes, you read. A file that comes with a call is there until the call ends; one you asked for stays until you delete it. The app empties the inbox at every start of the plugin.
+- **Outbox:** you write, the app reads and deletes the file after it was taken over. The outbox survives a restart, so send what is left in it again.
+- Your own data belongs in `data_dir`. It is also the working folder of the program.
+
+## Texts
+
+Texts for the user are a `Text` with English and German; without German the app shows English. Texts from the app hold its current language in both fields.
+
+## Problems
+
+Answer with `CallError::failed(kind, text)`. The kind tells the app what to do:
+
+| Kind | What the app does |
+|---|---|
+| `Connection`, `Resources` | Tries again by itself, less and less often, at most once an hour |
+| `SignIn`, `License`, `Settings` | Stops the work and shows the user where to fix it |
+| `Image`, `Model` | Gives up this image and goes on |
+| `Other` | Shows the text and lets the user try again |
+
+Calls to the app fail with an `AppError`; `Offline` is worth another try. `?` turns it and an `io::Error` into a `CallError`.
 
 ## Settings
 
-Declare fields in `settings` of `plugin.json`. The app draws the form and keeps the values. Read them with `app.get_settings`, passwords one by one with `app.get_secret`, and save your own values with `app.save_settings`. The event `OwnSettingsChanged` tells you that the user changed something.
+Declare fields in `settings` of `plugin.json`. The app draws the form and keeps the values. Read them with `app.get_settings`, passwords one by one with `app.get_secret`, and save your own values with `app.save_settings`. Fields of a single device, such as its address and password, belong in the `options` of its offer: the app asks for them when a source is added, so one plugin can run several devices. The event `OwnSettingsChanged` tells you that the user changed something.
 
 Kinds of fields: `text`, `number`, `password`, `choice`, `switch`, `folder`.
 
@@ -81,7 +108,14 @@ Kinds of fields: `text`, `number`, `password`, `choice`, `switch`, `folder`.
 
 - `start_job` can arrive twice with the same `job_id`. Compute it once.
 - Keep a result until `end_job`, also over a restart. The app calls it after the result is stored or the job is no longer needed.
-- Return everything: data in `Result`, pictures as files in `staging_dir`, listed with `staged_file`. The app refuses a result with a missing or changed file.
+- `start_job` only takes the job in. Compute after you answered.
+- Return everything: data in `ImageResult`, pictures as files in `outbox_dir`, listed with `staged_file`. The app refuses a result with a missing or changed file.
+
+## Own results
+
+`app.save_result` adds a result to an image or a series, for example a measurement with a verdict. The `name` identifies it: saving again under the same name replaces it, `app.remove_result` removes it. It is shown in the app, not in the reports of the server.
+
+Parts of a result with the same `row` number are shown next to each other.
 
 ## Package
 
@@ -100,7 +134,14 @@ A plugin is installed from one `.mivia-plugin` file: a ZIP archive with `plugin.
 | `provides` | Offers: `point`, `id`, `title`, optional `icon` and `options`; `extensions` for a file format |
 | `files` | Every file with its SHA-256; packing fills in the sums |
 
+### The window
+
 The window calls its plugin with `window.__TAURI_INTERNALS__.invoke('plugin_call', { method, payload })`, see `ui/index.js` of the example. It has no access to the internet or to the app.
+
+- `app.send_to_window` reaches the page as the event `plugin-message` with `detail.name` and `detail.payload`.
+- The page reads files of its plugin from `/own/files/`, `/own/inbox/` and `/own/outbox/`, also in parts with a `Range` header. Scripts from there are not run.
+- To open the window with an image, let a menu command keep the choice, open the window with `app.open` (capability `app.open`) and send a message; the page asks for the choice when it loads. See `show` in the example.
+- WebGPU, workers and storage of the browser work.
 
 To try a package in a debug build, pack it with the test key (`cargo run -p mivia-plugin-example --example pack -- <folder> <package>`) and start the app with `MIVIA_PLUGIN_KEY` set to that public key.
 
@@ -111,7 +152,7 @@ File names are lowercase ASCII. The app checks the signature and every file befo
 - `call` can run several times at once. Protect shared state, for example the connection to a device.
 - When the app cancels a call, its future is dropped. Leave devices in a safe state.
 - `run` returns when the app stops the plugin. Close devices after it returns; the app ends the process after 5 seconds.
-- One message can hold 64 MB. Pass images and other large data as files in `staging_dir`.
+- One message can hold 64 MB. Pass images and other large data as files.
 - Write log lines to stderr, the app adds them to its log. Never log secrets or personal data.
 - A plugin started by hand ends with an error, because it gets its connection from the app.
 
@@ -125,10 +166,10 @@ The SDK version is a whole number, `SDK_VERSION` in `src/start.rs`. An app conta
 
 - Set `sdk` to the lowest version that has everything your plugin uses, and test the plugin with it.
 - `session.sdk` is the version of the running app. Use it to switch off what an older app cannot do.
-- Every change of the contract raises the number by one. The oldest supported version changes only when something is removed.
+- Every released change of the contract raises the number by one. The oldest supported version changes only when something is removed.
 
 ## Contract
 
-The files in `proto/mivia/plugin/v1` are the whole contract, `plugin.proto` is the start. From release 2.1 on we only add calls and fields within `v1`; `promised.txt` lists what stays, and a test fails when the contract changes without a new version. A plugin in another language can use this file directly: it reads one JSON line from stdin (`Start` in `src/start.rs`), opens both pipes, serves `Plugin` on the first and calls `App` on the second.
+The files in `proto/mivia/plugin/v1` are the whole contract, `plugin.proto` is the start. A capability is binding from the first released app that supports it; until then its calls may change. After that we only add calls and fields. `promised.txt` lists what stays, and a test fails when the contract changes without a new version. A plugin in another language can use this file directly: it reads one JSON line from stdin (`Start` in `src/start.rs`), opens both pipes, serves `Plugin` on the first and calls `App` on the second.
 
 Licensed under the Apache License 2.0.

@@ -107,6 +107,11 @@ enum ReportFormat {
   REPORT_FORMAT_CSV = 2;
 }
 
+message Text {
+  string en = 1;
+  string de = 2;
+}
+
 message Setting {
   string name = 1;
   oneof value {
@@ -135,5 +140,5 @@ enum ProblemKind {
 
 message Problem {
   ProblemKind kind = 1;
-  string text = 2;
+  Text text = 2;
 }

@@ -1,6 +1,7 @@
 use mivia_plugin_host::{Manifest, PackageError, PluginError};
 use serde::Serialize;
 use serde_json::Value;
+use tauri::http::response::Builder;
 use tauri::http::{Request, Response, StatusCode, header};
 use tauri::webview::{NewWindowResponse, PermissionResponse};
 use tauri::{
@@ -8,7 +9,7 @@ use tauri::{
     WebviewWindowBuilder, Wry,
 };
 
-use super::{UseError, blocking, using};
+use super::{UseError, blocking, own_files, using};
 use crate::shell::cx::Cx;
 use crate::shell::window::NO_PEER_CONNECTIONS;
 #[cfg(feature = "e2e")]
@@ -18,8 +19,8 @@ pub(crate) const SCHEME: &str = "mivia-plugin";
 const LABEL_PREFIX: &str = "plugin-";
 const HOST: &str = "mivia-plugin.localhost";
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
-    img-src 'self' data: blob:; font-src 'self'; connect-src ipc: http://ipc.localhost; \
-    frame-src 'none'; base-uri 'none'; form-action 'none'";
+    img-src 'self' data: blob:; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost; \
+    worker-src 'self'; frame-src 'none'; base-uri 'none'; form-action 'none'";
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -43,7 +44,7 @@ fn split(window: &str) -> (&str, &str) {
         .unwrap_or(("", window))
 }
 
-fn mime(path: &str) -> &'static str {
+pub(super) fn mime(path: &str) -> &'static str {
     match path.rsplit_once('.').map(|(_, extension)| extension) {
         Some("html") => "text/html; charset=utf-8",
         Some("js" | "mjs") => "text/javascript; charset=utf-8",
@@ -58,14 +59,17 @@ fn mime(path: &str) -> &'static str {
 }
 
 fn answer(status: StatusCode, mime: &str, body: Vec<u8>) -> Response<Vec<u8>> {
+    let answer = head(status, mime).body(body);
+    answer.unwrap_or_default()
+}
+
+pub(super) fn head(status: StatusCode, mime: &str) -> Builder {
     Response::builder()
         .status(status)
         .header(header::CONTENT_TYPE, mime)
         .header(header::CONTENT_SECURITY_POLICY, CSP)
         .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
         .header(header::CACHE_CONTROL, "no-store")
-        .body(body)
-        .unwrap_or_default()
 }
 
 pub(crate) fn serve(
@@ -79,9 +83,16 @@ pub(crate) fn serve(
         .strip_prefix(LABEL_PREFIX)
         .map(str::to_owned);
     let path = request.uri().path().trim_start_matches('/').to_owned();
+    let range = request.headers().get(header::RANGE);
+    let range = range
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
     tauri::async_runtime::spawn(async move {
         let found = match id {
-            Some(id) => page(&app, id, path).await,
+            Some(id) => match path.strip_prefix(own_files::PREFIX) {
+                Some(file) => own_files::serve(&app, id, file.to_owned(), range).await,
+                None => page(&app, id, path).await,
+            },
             None => None,
         };
         let missing = || answer(StatusCode::NOT_FOUND, "text/plain", Vec::new());
@@ -139,6 +150,15 @@ fn build(app: &AppHandle, manifest: &Manifest, url: Url) -> tauri::Result<Webvie
 }
 
 pub(super) async fn open(app: &AppHandle, id: &str) -> Result<(), UseError> {
+    using(app, id, async |_| Ok(())).await?;
+    if let Err(error) = show(app, id) {
+        app.state::<Cx>().plugins.stop(id).await;
+        return Err(error);
+    }
+    Ok(())
+}
+
+pub(super) fn show(app: &AppHandle, id: &str) -> Result<(), UseError> {
     if let Some(window) = app.get_webview_window(&label(id)) {
         drop(window.unminimize().and_then(|()| window.set_focus()));
         return Ok(());
@@ -148,16 +168,23 @@ pub(super) async fn open(app: &AppHandle, id: &str) -> Result<(), UseError> {
         .window
         .as_deref()
         .ok_or(PackageError::NotInstalled)?;
-    using(app, id, async |_| Ok(())).await?;
     let (_, page) = split(page);
     let url = format!("{SCHEME}://localhost/{page}");
     let url = Url::parse(&url).map_err(|_| UseError::Task)?;
-    if let Err(error) = build(app, &manifest, url) {
+    build(app, &manifest, url).map(drop).map_err(|error| {
         tracing::error!(%error, plugin = id, "plugin.windowFailed");
-        app.state::<Cx>().plugins.stop(id).await;
-        return Err(UseError::Task);
+        UseError::Task
+    })
+}
+
+pub(super) fn send(app: &AppHandle, id: &str, name: &str, payload: &Value) -> tauri::Result<()> {
+    let detail = serde_json::json!({ "name": name, "payload": payload });
+    let script =
+        format!("window.dispatchEvent(new CustomEvent('plugin-message', {{ detail: {detail} }}))");
+    match app.get_webview_window(&label(id)) {
+        Some(window) => window.eval(script),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 pub(super) fn close(app: &AppHandle, id: &str) {
@@ -197,7 +224,9 @@ pub(crate) async fn call(
 
 fn call_failure(error: UseError) -> CallFailure {
     let (code, message) = match error {
-        UseError::Plugin(PluginError::Failed(text)) => ("failed", text),
+        UseError::Plugin(PluginError::Failed(problem)) => {
+            ("failed", problem.shown("en").to_owned())
+        }
         UseError::Plugin(PluginError::InvalidPayload(text)) => ("invalidPayload", text),
         UseError::Plugin(PluginError::UnknownMethod) => ("unknownMethod", String::new()),
         other @ (UseError::Plugin(

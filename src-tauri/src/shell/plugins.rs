@@ -1,9 +1,11 @@
 mod act;
 mod app;
 mod convert;
+mod copy;
 mod events;
 mod files;
 mod manage;
+mod own_files;
 mod read;
 mod results;
 mod window;
@@ -41,6 +43,7 @@ const SUPPORTED: &[Capability] = &[
     Capability::ModelsRead,
     Capability::SeriesRead,
     Capability::ResultsRead,
+    Capability::ImagesRead,
     Capability::ReportsRead,
     Capability::ImagesSave,
     Capability::SeriesControl,
@@ -205,23 +208,20 @@ async fn launch(app: &AppHandle, id: &str) -> Result<Running, UseError> {
     let name = id.to_owned();
     let opened = blocking(app, move |plugins| -> Result<_, PackageError> {
         let verified = plugins.store.open(&name)?;
-        let data_dir = plugins.data_dir(&name).join("files");
-        let staging_dir = plugins.data_dir(&name).join("staging");
-        drop(std::fs::remove_dir_all(&staging_dir));
-        std::fs::create_dir_all(&staging_dir)?;
-        std::fs::create_dir_all(&data_dir)?;
-        Ok((verified, data_dir, staging_dir))
+        let own = plugins.data_dir(&name);
+        Ok((verified, own))
     });
-    let (verified, data_dir, staging_dir) = opened.await??;
+    let (verified, own) = opened.await??;
     let cx = app.state::<Cx>();
     let language = match setup::language(&*cx.ready().await).await {
         Language::De => "de",
         Language::En => "en",
     };
-    let service = PluginApp::new(app.clone(), id.to_owned(), staging_dir.clone());
+    let service = PluginApp::new(app.clone(), id.to_owned(), &own);
     let place = Place {
-        data_dir,
-        staging_dir,
+        data_dir: own.join("files"),
+        inbox_dir: own.join("inbox"),
+        outbox_dir: own.join("outbox"),
         language: language.to_owned(),
     };
     let running = start(verified, &place, Arc::new(service)).await?;

@@ -10,9 +10,9 @@ use mivia_plugin_host::Status;
 use mivia_plugin_sdk::v1::target::Target as On;
 use mivia_plugin_sdk::v1::{
     CreateReportRequest, CreateReportResponse, FinishSeriesRequest, FinishSeriesResponse,
-    NotifyRequest, NotifyResponse, OpenResponse, OwnPlace, PauseFolderRequest, PauseFolderResponse,
-    ReportFormat, ResumeFolderRequest, ResumeFolderResponse, SaveImageRequest, SaveImageResponse,
-    Target,
+    NotifyRequest, NotifyResponse, OpenRequest, OpenResponse, OwnPlace, PauseFolderRequest,
+    PauseFolderResponse, ReportFormat, ResumeFolderRequest, ResumeFolderResponse, SaveImageRequest,
+    SaveImageResponse, SendToWindowRequest, SendToWindowResponse, Text,
 };
 use mivia_ports::ipc::history::{CustomReportInput, ReportOrder};
 use mivia_ports::ipc::screens::{Language, OpenTarget};
@@ -21,7 +21,7 @@ pub(super) async fn save_image(
     plugin: &PluginApp,
     request: SaveImageRequest,
 ) -> Result<SaveImageResponse, Status> {
-    let from = files::staged(&plugin.staging, &request.staged_name)?;
+    let from = files::staged(&plugin.outbox, &request.staged_name)?;
     let folders = plugin.folder_views().await?.into_iter();
     let folder = folders
         .filter(|folder| !folder.missing && folder.waiting_since.is_none())
@@ -95,11 +95,19 @@ pub(super) async fn notify(
     request: NotifyRequest,
 ) -> Result<NotifyResponse, Status> {
     let tag = format!("plugin-{}", plugin.id);
+    let ready = plugin.cx().ready().await;
+    let language: Language = setup::language(&ready).await.into();
+    let language = match language {
+        Language::De => "de",
+        Language::En => "en",
+    };
+    let shown = |text: Option<Text>| capped(text.unwrap_or_default().shown(language));
+    let (title, text) = (shown(request.title), shown(request.text));
     let shown = on_disk(move || {
         let toast = Toast {
             tag: &tag,
-            title: &capped(&request.title),
-            body: Some(&capped(&request.text)),
+            title: &title,
+            body: Some(&text),
             button: None,
         };
         mivia_os::show_toast(&toast, || {})
@@ -108,8 +116,8 @@ pub(super) async fn notify(
     Ok(NotifyResponse {})
 }
 
-pub(super) async fn open(plugin: &PluginApp, request: Target) -> Result<OpenResponse, Status> {
-    let route = match request.target {
+pub(super) async fn open(plugin: &PluginApp, request: OpenRequest) -> Result<OpenResponse, Status> {
+    let route = match request.target.and_then(|target| target.target) {
         Some(On::FolderId(id)) => Route::Folder { id },
         Some(On::SeriesId(id)) => Route::Series { id },
         Some(On::ImageId(id)) => {
@@ -126,7 +134,7 @@ pub(super) async fn open(plugin: &PluginApp, request: Target) -> Result<OpenResp
             return Ok(OpenResponse {});
         }
         Some(On::Own(place)) if place == i32::from(OwnPlace::Window) => {
-            let opened = own_window::open(&plugin.app, &plugin.id).await;
+            let opened = own_window::show(&plugin.app, &plugin.id);
             opened.map_err(|error| Status::failed_precondition(error.to_string()))?;
             return Ok(OpenResponse {});
         }
@@ -135,4 +143,15 @@ pub(super) async fn open(plugin: &PluginApp, request: Target) -> Result<OpenResp
     };
     window::open_at(&plugin.app, route);
     Ok(OpenResponse {})
+}
+
+pub(super) fn send_to_window(
+    plugin: &PluginApp,
+    request: &SendToWindowRequest,
+) -> Result<SendToWindowResponse, Status> {
+    let payload: serde_json::Value = serde_json::from_str(&request.payload_json)
+        .map_err(|error| Status::invalid_argument(error.to_string()))?;
+    own_window::send(&plugin.app, &plugin.id, &request.name, &payload)
+        .map_err(|error| Status::internal(error.to_string()))?;
+    Ok(SendToWindowResponse {})
 }

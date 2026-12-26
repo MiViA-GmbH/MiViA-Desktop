@@ -1,26 +1,28 @@
 use super::convert::unread;
-use super::{act, read};
+use super::{act, copy, read};
 use crate::shell::cx::Cx;
 use mivia_plugin_host::{AppApi, Request, Response, Status, async_trait};
 use mivia_plugin_sdk::v1::{
-    CopyReportRequest, CopyReportResponse, CreateReportRequest, CreateReportResponse,
-    FinishSeriesRequest, FinishSeriesResponse, GetAccountRequest, GetAccountResponse,
-    GetAppRequest, GetAppResponse, GetResultsRequest, GetResultsResponse, GetSeriesRequest,
-    GetSeriesResponse, ListFoldersRequest, ListFoldersResponse, ListModelsRequest,
-    ListModelsResponse, ListSeriesRequest, ListSeriesResponse, NotifyRequest, NotifyResponse,
-    OpenResponse, PauseFolderRequest, PauseFolderResponse, ResumeFolderRequest,
-    ResumeFolderResponse, SaveImageRequest, SaveImageResponse, Target,
+    CopyImageRequest, CopyImageResponse, CopyReportRequest, CopyReportResponse,
+    CreateReportRequest, CreateReportResponse, FinishSeriesRequest, FinishSeriesResponse,
+    GetAccountRequest, GetAccountResponse, GetAppRequest, GetAppResponse, GetResultsRequest,
+    GetResultsResponse, GetSeriesRequest, GetSeriesResponse, ListFoldersRequest,
+    ListFoldersResponse, ListModelsRequest, ListModelsResponse, ListSeriesRequest,
+    ListSeriesResponse, NotifyRequest, NotifyResponse, OpenRequest, OpenResponse,
+    PauseFolderRequest, PauseFolderResponse, ResumeFolderRequest, ResumeFolderResponse,
+    SaveImageRequest, SaveImageResponse, SendToWindowRequest, SendToWindowResponse,
 };
 use mivia_ports::ipc::views::FolderView;
 use mivia_ports::queries::Queries;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
 pub(super) struct PluginApp {
     pub(super) app: AppHandle,
     pub(super) id: String,
-    pub(super) staging: PathBuf,
+    pub(super) inbox: PathBuf,
+    pub(super) outbox: PathBuf,
 }
 
 pub(super) async fn on_disk<T: Send + 'static>(
@@ -32,8 +34,13 @@ pub(super) async fn on_disk<T: Send + 'static>(
 }
 
 impl PluginApp {
-    pub(super) const fn new(app: AppHandle, id: String, staging: PathBuf) -> Self {
-        Self { app, id, staging }
+    pub(super) fn new(app: AppHandle, id: String, own: &Path) -> Self {
+        Self {
+            app,
+            id,
+            inbox: own.join("inbox"),
+            outbox: own.join("outbox"),
+        }
     }
 
     pub(super) fn cx(&self) -> tauri::State<'_, Cx> {
@@ -114,11 +121,20 @@ impl AppApi for PluginApp {
             .map(Response::new)
     }
 
+    async fn copy_image(
+        &self,
+        request: Request<CopyImageRequest>,
+    ) -> Result<Response<CopyImageResponse>, Status> {
+        copy::copy_image(self, request.into_inner())
+            .await
+            .map(Response::new)
+    }
+
     async fn copy_report(
         &self,
         request: Request<CopyReportRequest>,
     ) -> Result<Response<CopyReportResponse>, Status> {
-        read::copy_report(self, request.into_inner())
+        copy::copy_report(self, request.into_inner())
             .await
             .map(Response::new)
     }
@@ -177,9 +193,16 @@ impl AppApi for PluginApp {
             .map(Response::new)
     }
 
-    async fn open(&self, request: Request<Target>) -> Result<Response<OpenResponse>, Status> {
+    async fn open(&self, request: Request<OpenRequest>) -> Result<Response<OpenResponse>, Status> {
         act::open(self, request.into_inner())
             .await
             .map(Response::new)
+    }
+
+    async fn send_to_window(
+        &self,
+        request: Request<SendToWindowRequest>,
+    ) -> Result<Response<SendToWindowResponse>, Status> {
+        act::send_to_window(self, &request.into_inner()).map(Response::new)
     }
 }

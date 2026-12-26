@@ -8,8 +8,8 @@ use std::time::Duration;
 use mivia_os::{ProcessJob, create_async_pipe, current_user_sid, pipe_client};
 use mivia_plugin_sdk::v1::app_server::{App, AppServer};
 use mivia_plugin_sdk::v1::plugin_client::PluginClient;
-use mivia_plugin_sdk::v1::{CallRequest, Event, RunCommandRequest, Target};
-use mivia_plugin_sdk::{Capability, SDK_VERSION, Start, link};
+use mivia_plugin_sdk::v1::{CallRequest, Event, Problem, RunCommandRequest, Target, Text};
+use mivia_plugin_sdk::{Capability, SDK_VERSION, Start, link, problem_of};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::windows::named_pipe::NamedPipeServer;
 use tokio::process::{Child, ChildStderr, Command};
@@ -29,18 +29,19 @@ const LOGGED_BYTES: u64 = 2000;
 #[derive(Clone, Debug)]
 pub struct Place {
     pub data_dir: PathBuf,
-    pub staging_dir: PathBuf,
+    pub inbox_dir: PathBuf,
+    pub outbox_dir: PathBuf,
     pub language: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum PluginError {
     Gone,
     NotDeclared,
     UnknownMethod,
     InvalidPayload(String),
     Incomplete(String),
-    Failed(String),
+    Failed(Problem),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -59,7 +60,7 @@ pub enum StartError {
 
 pub struct Running {
     pub(crate) client: PluginClient<Channel>,
-    pub(crate) staging_dir: PathBuf,
+    pub(crate) outbox_dir: PathBuf,
     capabilities: Vec<Capability>,
     child: Child,
     job: ProcessJob,
@@ -82,7 +83,7 @@ pub async fn start<A: App>(
         AppServer::from_arc(app).max_decoding_message_size(link::MAX_MESSAGE_BYTES),
         capabilities.clone(),
     );
-    let mut child = spawn(&plugin.dir.join(&plugin.manifest.exe))?;
+    let mut child = spawn(&plugin.dir.join(&plugin.manifest.exe), &place.data_dir)?;
     let pid = child.id().ok_or(StartError::Ended)?;
     let job = ProcessJob::new()?;
     job.assign(pid)?;
@@ -100,7 +101,7 @@ pub async fn start<A: App>(
     };
     Ok(Running {
         client,
-        staging_dir: place.staging_dir.clone(),
+        outbox_dir: place.outbox_dir.clone(),
         capabilities,
         child,
         job,
@@ -108,7 +109,19 @@ pub async fn start<A: App>(
     })
 }
 
+fn make_folders(place: &Place) -> io::Result<()> {
+    match std::fs::remove_dir_all(&place.inbox_dir) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        Ok(()) | Err(_) => {}
+    }
+    for folder in [&place.inbox_dir, &place.outbox_dir, &place.data_dir] {
+        std::fs::create_dir_all(folder)?;
+    }
+    Ok(())
+}
+
 fn prepare(place: &Place) -> Result<(Pipes, Vec<u8>), StartError> {
+    make_folders(place)?;
     let sid = current_user_sid()?;
     let plugin_pipe = pipe_name()?;
     let app_pipe = pipe_name()?;
@@ -121,7 +134,8 @@ fn prepare(place: &Place) -> Result<(Pipes, Vec<u8>), StartError> {
         plugin_pipe,
         app_pipe,
         data_dir: place.data_dir.clone(),
-        staging_dir: place.staging_dir.clone(),
+        inbox_dir: place.inbox_dir.clone(),
+        outbox_dir: place.outbox_dir.clone(),
         language: place.language.clone(),
     };
     let mut line = serde_json::to_vec(&start).map_err(io::Error::from)?;
@@ -136,8 +150,9 @@ fn pipe_name() -> io::Result<String> {
     Ok(format!(r"\\.\pipe\ai.mivia.desktop.plugin-{number:032x}"))
 }
 
-fn spawn(exe: &Path) -> io::Result<Child> {
+fn spawn(exe: &Path, folder: &Path) -> io::Result<Child> {
     Command::new(exe)
+        .current_dir(folder)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -216,7 +231,7 @@ impl Running {
         answer.map(drop).map_err(|status| failure(&status))
     }
 
-    pub async fn run_command(&self, command: &str, target: Target) -> Result<String, PluginError> {
+    pub async fn run_command(&self, command: &str, target: Target) -> Result<Text, PluginError> {
         self.require(Some(Capability::UiCommand))?;
         let request = RunCommandRequest {
             command: command.to_owned(),
@@ -224,7 +239,7 @@ impl Running {
         };
         let answer = self.client.clone().run_command(request).await;
         let answer = answer.map_err(|status| failure(&status))?;
-        Ok(answer.into_inner().text)
+        Ok(answer.into_inner().text.unwrap_or_default())
     }
 
     pub(crate) fn require(&self, needed: Option<Capability>) -> Result<(), PluginError> {
@@ -271,6 +286,6 @@ pub(crate) fn failure(status: &Status) -> PluginError {
     } else if code == Code::InvalidArgument {
         PluginError::InvalidPayload(message)
     } else {
-        PluginError::Failed(message)
+        PluginError::Failed(problem_of(status))
     }
 }

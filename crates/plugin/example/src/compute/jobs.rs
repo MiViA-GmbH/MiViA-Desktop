@@ -6,8 +6,8 @@ use mivia_plugin_sdk::staged_file;
 use mivia_plugin_sdk::v1::bin::X;
 use mivia_plugin_sdk::v1::part::Part as Content;
 use mivia_plugin_sdk::v1::{
-    Axis, Bin, GetJobResultResponse, Histogram, ModelChoice, Picture, Result as Computed,
-    StagedImage, Value, Values, value,
+    Axis, Bin, GetJobResultResponse, Histogram, ImageResult, ModelChoice, Picture, Value, Values,
+    value,
 };
 
 pub(crate) const MODEL_VERSION: &str = "1.0.0";
@@ -60,14 +60,14 @@ impl Jobs {
         fs::rename(next, place)
     }
 
-    pub(crate) fn result(&self, job_id: &str, staging: &Path) -> io::Result<GetJobResultResponse> {
+    pub(crate) fn result(&self, job_id: &str, outbox: &Path) -> io::Result<GetJobResultResponse> {
         let place = self.place(job_id)?;
         let bytes = fs::read(place.join(PICTURE))?;
         let staged_name = format!("{job_id}-{PICTURE}");
-        fs::write(staging.join(&staged_name), &bytes)?;
+        fs::write(outbox.join(&staged_name), &bytes)?;
         let dark = bytes.iter().filter(|byte| **byte < DARK).count();
         let picture = Picture {
-            label: "Checked area".to_owned(),
+            label: Some("Checked area".into()),
             staged_name: staged_name.clone(),
             ..Default::default()
         };
@@ -77,7 +77,7 @@ impl Jobs {
             Content::Histogram(histogram(dark, bytes.len() - dark)),
         ];
         Ok(GetJobResultResponse {
-            result: Some(Computed {
+            result: Some(ImageResult {
                 model: Some(ModelChoice {
                     model_id: fs::read_to_string(place.join(MODEL))?,
                     customization_id: None,
@@ -85,7 +85,7 @@ impl Jobs {
                 model_version: MODEL_VERSION.to_owned(),
                 parts: parts.into_iter().map(Into::into).collect(),
             }),
-            files: vec![staged_file(staging, &staged_name)?],
+            files: vec![staged_file(outbox, &staged_name)?],
         })
     }
 
@@ -97,10 +97,6 @@ impl Jobs {
     }
 }
 
-pub(crate) fn staged_path(staging: &Path, image: &StagedImage) -> PathBuf {
-    staging.join(&image.staged_name)
-}
-
 fn count(items: usize) -> f64 {
     f64::from(u32::try_from(items).unwrap_or(u32::MAX))
 }
@@ -108,7 +104,7 @@ fn count(items: usize) -> f64 {
 fn size(bytes: usize) -> Values {
     let size = Value {
         key: "SIZE".to_owned(),
-        label: "Size".to_owned(),
+        label: Some("Size".into()),
         unit: "B".to_owned(),
         value: Some(value::Value::Number(count(bytes))),
         ..Default::default()
@@ -123,9 +119,9 @@ fn histogram(dark: usize, bright: usize) -> Histogram {
         ..Default::default()
     };
     Histogram {
-        label: "Brightness".to_owned(),
+        label: Some("Brightness".into()),
         y: Some(Axis {
-            label: "Bytes".to_owned(),
+            label: Some("Bytes".into()),
             ..Default::default()
         }),
         bins: vec![bin("dark", dark), bin("bright", bright)],

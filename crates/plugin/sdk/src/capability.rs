@@ -26,10 +26,12 @@ capabilities! {
     ModelsRead = "models.read",
     SeriesRead = "series.read",
     ResultsRead = "results.read",
+    ImagesRead = "images.read",
     ReportsRead = "reports.read",
     ImagesSave = "images.save",
     SeriesControl = "series.control",
     ReportsCreate = "reports.create",
+    ResultsSave = "results.save",
     FoldersControl = "folders.control",
     AppNotify = "app.notify",
     AppOpen = "app.open",
@@ -39,13 +41,9 @@ capabilities! {
     StatusShow = "status.show",
     SourceProvide = "source.provide",
     FormatProvide = "format.provide",
-    ImageCheck = "image.check",
-    ImageDescribe = "image.describe",
     ComputeProvide = "compute.provide",
-    ResultsExtend = "results.extend",
     ReportProvide = "report.provide",
     ExportProvide = "export.provide",
-    DetailsProvide = "details.provide",
 }
 
 const APP_CALLS: &[(&str, Capability)] = &[
@@ -56,6 +54,7 @@ const APP_CALLS: &[(&str, Capability)] = &[
     ("ListSeries", Capability::SeriesRead),
     ("GetSeries", Capability::SeriesRead),
     ("GetResults", Capability::ResultsRead),
+    ("CopyImage", Capability::ImagesRead),
     ("CopyReport", Capability::ReportsRead),
     ("SaveImage", Capability::ImagesSave),
     ("FinishSeries", Capability::SeriesControl),
@@ -67,6 +66,9 @@ const APP_CALLS: &[(&str, Capability)] = &[
     ("GetSettings", Capability::SettingsOwn),
     ("GetSecret", Capability::SettingsOwn),
     ("SaveSettings", Capability::SettingsOwn),
+    ("SendToWindow", Capability::UiWindow),
+    ("SaveResult", Capability::ResultsSave),
+    ("RemoveResult", Capability::ResultsSave),
     ("SetStatus", Capability::StatusShow),
     ("AddSourceImage", Capability::SourceProvide),
     ("FinishSourceSeries", Capability::SourceProvide),
@@ -85,13 +87,9 @@ impl Capability {
             self,
             Self::SourceProvide
                 | Self::FormatProvide
-                | Self::ImageCheck
-                | Self::ImageDescribe
                 | Self::ComputeProvide
-                | Self::ResultsExtend
                 | Self::ReportProvide
                 | Self::ExportProvide
-                | Self::DetailsProvide
         )
     }
 

@@ -5,8 +5,8 @@ use mivia_plugin_sdk::v1::part::Part as Content;
 use mivia_plugin_sdk::v1::remark::Level;
 use mivia_plugin_sdk::v1::{
     Axis, BarChart, BarGroup, BarSet, Bin, Cell, Column, Histogram, LegendEntry, Line,
-    MeasuredColumn, Measurements, Part, Picture, Range, Remark, Row, Table, Value, Values, XyChart,
-    cell, value,
+    MeasuredColumn, Measurements, Part, Picture, Range, Remark, Row, Table, Text, Value, Values,
+    XyChart, cell, value,
 };
 use serde_json::Value as Json;
 
@@ -53,8 +53,9 @@ fn cell(json: &Json) -> Cell {
 struct Names<'a>(&'a BTreeMap<String, String>);
 
 impl Names<'_> {
-    fn name(&self, key: &str) -> String {
-        self.0.get(key).cloned().unwrap_or_else(|| key.to_owned())
+    fn name(&self, key: &str) -> Option<Text> {
+        let name = self.0.get(key).map_or(key, String::as_str);
+        (!name.is_empty()).then(|| Text::new(name, name))
     }
 
     fn axis(&self, label: &str, unit: String) -> Axis {
@@ -91,6 +92,7 @@ impl Names<'_> {
             hint: self.name(&item.label_tooltip),
             group: self.name(&item.group),
             color: item.color,
+            ..Default::default()
         }
     }
 

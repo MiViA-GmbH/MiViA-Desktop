@@ -10,16 +10,18 @@ use mivia_plugin_host::{
 };
 use mivia_plugin_sdk::Capability;
 use mivia_plugin_sdk::v1::part::Part as Content;
+use mivia_plugin_sdk::v1::target::Target as On;
 use mivia_plugin_sdk::v1::{
-    AddSourceImageRequest, AddSourceImageResponse, BuildReportRequest, CheckImageRequest,
-    CheckSettingsRequest, ConvertImageRequest, DescribeImageRequest, EndJobRequest,
-    ExportSeriesRequest, ExtendResultRequest, FinishSourceSeriesRequest,
-    FinishSourceSeriesResponse, GetComputeStateRequest, GetDetailsRequest, GetJobResultRequest,
-    GetJobsRequest, GetResultsRequest, GetResultsResponse, GetSecretRequest, GetSecretResponse,
-    GetSeriesRequest, GetSeriesResponse, GetSettingsRequest, GetSettingsResponse, Image, JobState,
-    ListComputeModelsRequest, ModelChoice, ProblemKind, Result as Computed, SaveSettingsRequest,
-    SaveSettingsResponse, Secret, SetStatusRequest, SetStatusResponse, Setting, StagedImage,
-    StartJobRequest, StartSourceRequest, StopSourceRequest, Value, Values, Verdict,
+    AddSourceImageRequest, AddSourceImageResponse, BuildReportRequest, CheckSettingsRequest,
+    ConvertImageRequest, CopyImageRequest, CopyImageResponse, EndJobRequest, ExportOutcome,
+    ExportSeriesRequest, FinishSourceSeriesRequest, FinishSourceSeriesResponse,
+    GetComputeStateRequest, GetJobResultRequest, GetJobsRequest, GetResultsRequest,
+    GetResultsResponse, GetSecretRequest, GetSecretResponse, GetSeriesRequest, GetSeriesResponse,
+    GetSettingsRequest, GetSettingsResponse, Image, ImageResult, JobState,
+    ListComputeModelsRequest, ModelChoice, NamedFile, ProblemKind, SaveResultRequest,
+    SaveResultResponse, SaveSettingsRequest, SaveSettingsResponse, Secret, SetStatusRequest,
+    SetStatusResponse, Setting, StartJobRequest, StartSourceRequest, StopSourceRequest, Target,
+    Value, Values, Verdict,
 };
 use mivia_testkit::update::TEST_UPDATE_KEY_A;
 use parking_lot::Mutex;
@@ -44,11 +46,13 @@ const TOOLS: (&str, &str) = (
 const SOON: Duration = Duration::from_secs(10);
 
 struct FakeApp {
-    staging: PathBuf,
+    inbox: PathBuf,
+    outbox: PathBuf,
     folder: PathBuf,
     settings: Mutex<Vec<Setting>>,
     secrets: Mutex<Vec<Secret>>,
     statuses: Mutex<Vec<SetStatusRequest>>,
+    results: Mutex<Vec<SaveResultRequest>>,
     finished: Notify,
 }
 
@@ -60,7 +64,6 @@ impl AppApi for FakeApp {
     ) -> Result<Response<GetSettingsResponse>, Status> {
         Ok(Response::new(GetSettingsResponse {
             settings: self.settings.lock().clone(),
-            version: 1,
         }))
     }
 
@@ -99,11 +102,31 @@ impl AppApi for FakeApp {
         request: Request<AddSourceImageRequest>,
     ) -> Result<Response<AddSourceImageResponse>, Status> {
         let image = request.into_inner();
-        let from = self.staging.join(&image.staged_name);
+        assert!(image.data.unwrap().micrometers_per_pixel.is_some());
+        let from = self.outbox.join(&image.staged_name);
         std::fs::rename(from, self.folder.join(&image.file_name))?;
         Ok(Response::new(AddSourceImageResponse {
             file_name: image.file_name,
         }))
+    }
+
+    async fn copy_image(
+        &self,
+        request: Request<CopyImageRequest>,
+    ) -> Result<Response<CopyImageResponse>, Status> {
+        assert_eq!(request.into_inner().image_id, "31");
+        std::fs::copy(self.folder.join("steel.png"), self.inbox.join("31.png"))?;
+        Ok(Response::new(CopyImageResponse {
+            image: Some(staged("31.png")),
+        }))
+    }
+
+    async fn save_result(
+        &self,
+        request: Request<SaveResultRequest>,
+    ) -> Result<Response<SaveResultResponse>, Status> {
+        self.results.lock().push(request.into_inner());
+        Ok(Response::new(SaveResultResponse {}))
     }
 
     async fn finish_source_series(
@@ -139,9 +162,9 @@ impl AppApi for FakeApp {
     }
 }
 
-fn one_value() -> Computed {
+fn one_value() -> ImageResult {
     let values = vec![Value::default()];
-    Computed {
+    ImageResult {
         parts: vec![Content::Values(Values { values }).into()],
         ..Default::default()
     }
@@ -166,15 +189,15 @@ struct Ready {
 async fn started(dir: &Path, manifest: Manifest, exe: &str, secrets: Vec<Secret>) -> Ready {
     let place = place(dir);
     let folder = dir.join("folder");
-    for folder in [&place.staging_dir, &place.data_dir, &folder] {
-        std::fs::create_dir_all(folder).unwrap();
-    }
+    std::fs::create_dir_all(&folder).unwrap();
     let app = Arc::new(FakeApp {
-        staging: place.staging_dir.clone(),
+        inbox: place.inbox_dir.clone(),
+        outbox: place.outbox_dir.clone(),
         folder,
         settings: Mutex::new(vec![Setting::text("address", "10.0.0.7")]),
         secrets: Mutex::new(secrets),
         statuses: Mutex::default(),
+        results: Mutex::default(),
         finished: Notify::new(),
     });
     let store = store(dir);
@@ -189,11 +212,20 @@ async fn compute(dir: &Path) -> Ready {
     started(dir, read(COMPUTE.0), COMPUTE.1, vec![secret("license")]).await
 }
 
-fn source(images: f64) -> StartSourceRequest {
+fn password() -> Vec<Secret> {
+    vec![secret("password")]
+}
+
+fn source(images: f64, secrets: Vec<Secret>) -> StartSourceRequest {
     StartSourceRequest {
         provider: "camera".to_owned(),
         source_id: "7".to_owned(),
-        options: vec![Setting::number("images", images)],
+        name: "Lab 1".to_owned(),
+        options: vec![
+            Setting::text("address", "10.0.0.7"),
+            Setting::number("images", images),
+        ],
+        secrets,
     }
 }
 
@@ -210,8 +242,8 @@ fn job(job_id: &str, staged_name: &str) -> StartJobRequest {
     }
 }
 
-fn staged(name: &str) -> StagedImage {
-    StagedImage {
+fn staged(name: &str) -> NamedFile {
+    NamedFile {
         staged_name: name.to_owned(),
         file_name: name.to_owned(),
     }
@@ -253,18 +285,23 @@ async fn any_microscope_works_with_the_same_local_computing() {
         let dir = TempDir::new().unwrap();
         let mut manifest = read(MICROSCOPE.0);
         manifest.id = id.to_owned();
-        let password = vec![secret("password")];
-        let camera = started(dir.path(), manifest, MICROSCOPE.1, password).await;
-        camera.plugin.start_source(source(2.0)).await.unwrap();
+        let camera = started(dir.path(), manifest, MICROSCOPE.1, Vec::new()).await;
+        camera
+            .plugin
+            .start_source(source(2.0, password()))
+            .await
+            .unwrap();
         let finished = tokio::time::timeout(SOON, camera.app.finished.notified());
         finished.await.unwrap();
-        assert_eq!(camera.app.statuses.lock()[0].text, "Connected to 10.0.0.7");
+        let status = camera.app.statuses.lock()[0].clone();
+        assert_eq!(status.source_id, "7");
+        assert_eq!(status.text, Some("Connected to 10.0.0.7".into()));
         let position = Setting::number("position", 2.0);
         assert!(camera.app.settings.lock().contains(&position));
 
         for name in ["field-1.png", "field-2.png"] {
             let image = std::fs::read(camera.app.folder.join(name)).unwrap();
-            std::fs::write(local.app.staging.join(name), &image).unwrap();
+            std::fs::write(local.app.inbox.join(name), &image).unwrap();
             let job_id = format!("{id}-{}", name.trim_end_matches(".png"));
             local.plugin.start_job(job(&job_id, name)).await.unwrap();
             assert_eq!(state(&local.plugin, &job_id).await, JobState::Done);
@@ -273,7 +310,7 @@ async fn any_microscope_works_with_the_same_local_computing() {
             let result = answer.result.unwrap();
             assert_eq!(result.parts.len(), 3);
             assert_eq!(result.values().count(), 1);
-            let picture = local.app.staging.join(&answer.files[0].staged_name);
+            let picture = local.app.outbox.join(&answer.files[0].staged_name);
             assert_eq!(std::fs::read(picture).unwrap(), image);
         }
         camera.plugin.stop().await;
@@ -284,7 +321,7 @@ async fn any_microscope_works_with_the_same_local_computing() {
 async fn a_job_is_computed_once_and_kept_until_it_is_ended() {
     let dir = TempDir::new().unwrap();
     let first = compute(dir.path()).await;
-    std::fs::write(first.app.staging.join("a.png"), "image").unwrap();
+    std::fs::write(first.app.inbox.join("a.png"), "image").unwrap();
     first.plugin.start_job(job("1", "a.png")).await.unwrap();
     first.plugin.stop().await;
 
@@ -315,7 +352,7 @@ async fn computing_without_a_license_says_what_is_missing() {
     assert_eq!(models.models[0].version, "1.0.0");
     assert_eq!(
         local.plugin.start_job(job("1", "a.png")).await,
-        Err(PluginError::Failed("Enter the license key.".to_owned()))
+        Err(PluginError::Failed(problem))
     );
 }
 
@@ -325,6 +362,7 @@ async fn settings_are_checked_and_a_missing_password_is_shown() {
     let camera = started(dir.path(), read(MICROSCOPE.0), MICROSCOPE.1, Vec::new()).await;
     let check = async |settings| {
         let request = CheckSettingsRequest {
+            provider: "camera".to_owned(),
             settings,
             secrets: vec![secret("password")],
         };
@@ -332,19 +370,24 @@ async fn settings_are_checked_and_a_missing_password_is_shown() {
     };
     assert_eq!(check(Vec::new()).await.problems[0].field, "address");
     let answer = check(vec![Setting::text("address", "10.0.0.7")]).await;
-    assert_eq!(answer.text, "The microscope answers.");
+    assert_eq!(answer.text, Some("The microscope answers.".into()));
 
-    assert!(camera.plugin.start_source(source(1.0)).await.is_err());
+    let started = camera.plugin.start_source(source(1.0, Vec::new())).await;
     let shown = camera.app.statuses.lock()[0].problem.clone().unwrap();
     assert_eq!(shown.kind(), ProblemKind::SignIn);
+    assert_eq!(shown.shown("de"), "Geben Sie das Passwort ein.");
+    assert_eq!(started, Err(PluginError::Failed(shown)));
 }
 
 #[tokio::test]
 async fn a_stopped_source_takes_no_more_images() {
     let dir = TempDir::new().unwrap();
-    let password = vec![secret("password")];
-    let camera = started(dir.path(), read(MICROSCOPE.0), MICROSCOPE.1, password).await;
-    camera.plugin.start_source(source(10_000.0)).await.unwrap();
+    let camera = started(dir.path(), read(MICROSCOPE.0), MICROSCOPE.1, Vec::new()).await;
+    camera
+        .plugin
+        .start_source(source(10_000.0, password()))
+        .await
+        .unwrap();
     let stop = StopSourceRequest {
         provider: "camera".to_owned(),
         source_id: "7".to_owned(),
@@ -357,54 +400,70 @@ async fn a_stopped_source_takes_no_more_images() {
     assert_eq!(count(), before);
 }
 
-#[tokio::test]
-async fn images_and_results_pass_through_the_other_points() {
-    let dir = TempDir::new().unwrap();
-    let tools = started(dir.path(), read(TOOLS.0), TOOLS.1, Vec::new()).await;
-    let plugin = &tools.plugin;
-    std::fs::write(tools.app.staging.join("a.raw"), "raw").unwrap();
+async fn tools(dir: &Path) -> Ready {
+    started(dir, read(TOOLS.0), TOOLS.1, Vec::new()).await
+}
 
-    let converted = plugin.convert_image(ConvertImageRequest {
+#[tokio::test]
+async fn a_damaged_scene_does_not_stop_the_others() {
+    let dir = TempDir::new().unwrap();
+    let tools = tools(dir.path()).await;
+    std::fs::write(tools.app.inbox.join("a.raw"), "good\nbroken\ngood\n").unwrap();
+    let converted = tools.plugin.convert_image(ConvertImageRequest {
         provider: "raw".to_owned(),
         file: Some(staged("a.raw")),
     });
-    let converted = converted.await.unwrap().images.remove(0);
-    let image = converted.image.unwrap();
-    assert_eq!(image.file_name, "a.raw.png");
+    let images = converted.await.unwrap().images;
+    let whole = |number: usize| {
+        let image = images[number].image.as_ref().unwrap();
+        tools.app.outbox.join(&image.staged_name).exists()
+    };
+    assert!(whole(0) && whole(2));
+    let problem = images[1].problem.clone().unwrap();
+    assert_eq!(problem.kind(), ProblemKind::Image);
+}
 
-    let checked = plugin.check_image(CheckImageRequest {
-        provider: "size".to_owned(),
-        image: Some(staged("a.raw")),
-        options: Vec::new(),
-    });
-    assert_eq!(checked.await.unwrap().verdict(), Verdict::Warn);
+#[tokio::test]
+async fn an_export_says_what_happened_and_can_be_repeated() {
+    let dir = TempDir::new().unwrap();
+    let tools = tools(dir.path()).await;
+    let export = async |series_id: &str, resend| {
+        let request = ExportSeriesRequest {
+            provider: "orders".to_owned(),
+            series_id: series_id.to_owned(),
+            options: Vec::new(),
+            resend,
+        };
+        tools.plugin.export_series(request).await.unwrap()
+    };
+    let sent = || std::fs::read_to_string(dir.path().join("data").join("3")).unwrap();
+    for _ in 0..2 {
+        let answer = export("3", false).await;
+        assert_eq!(answer.outcome(), ExportOutcome::Sent);
+        assert_eq!(answer.url, "https://lims.example/orders/3");
+    }
+    assert_eq!(sent(), "x");
+    export("3", true).await;
+    assert_eq!(sent(), "xx");
+    let rejected = export("404", false).await;
+    assert_eq!(rejected.outcome(), ExportOutcome::Rejected);
+}
 
-    let described = plugin.describe_image(DescribeImageRequest {
-        provider: "scale".to_owned(),
-        image: Some(image),
-        options: Vec::new(),
-    });
-    assert_eq!(described.await.unwrap().data, converted.data);
-
-    let extended = plugin.extend_result(ExtendResultRequest {
-        provider: "grade".to_owned(),
-        result: Some(one_value()),
-        options: Vec::new(),
-    });
-    assert_eq!(extended.await.unwrap().parts.len(), 1);
-
-    let exported = plugin.export_series(ExportSeriesRequest {
-        provider: "orders".to_owned(),
-        series_id: "3".to_owned(),
-        options: Vec::new(),
-    });
-    assert_eq!(exported.await.unwrap().text, "Sent as order 3");
-
-    let details = plugin.get_details(GetDetailsRequest {
-        provider: "order".to_owned(),
-        target: None,
-    });
-    assert_eq!(details.await.unwrap().details[0].value, "A-17");
+#[tokio::test]
+async fn a_plugin_measures_an_original_and_saves_its_own_result() {
+    let dir = TempDir::new().unwrap();
+    let tools = tools(dir.path()).await;
+    for (bytes, expected) in [(10, Verdict::Passed), (2000, Verdict::Failed)] {
+        std::fs::write(tools.app.folder.join("steel.png"), vec![0; bytes]).unwrap();
+        let on = Target {
+            target: Some(On::ImageId("31".to_owned())),
+        };
+        let text = tools.plugin.run_command("measure", on.clone()).await;
+        assert_eq!(text.unwrap().shown("de"), "Gemessen");
+        let saved = tools.app.results.lock().pop().unwrap();
+        assert_eq!(saved.target, Some(on));
+        assert_eq!(saved.verdict(), expected);
+    }
 }
 
 #[tokio::test]
@@ -415,10 +474,13 @@ async fn a_plugin_builds_a_report_from_app_data() {
         provider: provider.to_owned(),
         series_ids: vec!["3".to_owned()],
         name: "Week 52".to_owned(),
-        options: Vec::new(),
+        language: "en".to_owned(),
+        ..Default::default()
     };
     let report = local.plugin.build_report(request("text")).await.unwrap();
-    let report = std::fs::read_to_string(local.app.staging.join(report.staged_name));
+    let file = &report.files[0];
+    assert_eq!(file.file_name, "Week 52.txt");
+    let report = std::fs::read_to_string(local.app.outbox.join(&file.staged_name));
     assert_eq!(report.unwrap(), "Week 52\nsteel.png: 1\n");
     assert_eq!(
         local.plugin.build_report(request("local")).await,

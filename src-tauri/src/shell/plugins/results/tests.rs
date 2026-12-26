@@ -1,6 +1,12 @@
+use mivia_plugin_sdk::v1::Text;
+
 use super::{BTreeMap, Content, Level, Part, X, cell, parse, value};
 
 const MOCK: &str = include_str!("../../../../../ui/src/app/mock/preview-results.json");
+
+fn named(text: &str) -> Text {
+    Text::new(text, text)
+}
 
 fn read(json: &str) -> Vec<Content> {
     let labels = BTreeMap::from([("FERRITE".to_owned(), "Ferrite".to_owned())]);
@@ -32,15 +38,15 @@ fn values_tables_and_pictures_are_read_in_their_order() {
         panic!("{parts:?}");
     };
     assert_eq!(
-        (picture.label.as_str(), picture.legend.len()),
-        ("Ferrite", 1)
+        (&picture.label, picture.legend.len()),
+        (&Some(named("Ferrite")), 1)
     );
     let [ferrite, grade] = values.values.as_slice() else {
         panic!("{values:?}");
     };
     assert_eq!(
-        (ferrite.key.as_str(), ferrite.label.as_str()),
-        ("FERRITE", "Ferrite")
+        (ferrite.key.as_str(), &ferrite.label),
+        ("FERRITE", &Some(named("Ferrite")))
     );
     assert_eq!(ferrite.value, Some(value::Value::Number(69.5)));
     assert_eq!(grade.value, Some(value::Value::Text("A".to_owned())));
@@ -75,13 +81,13 @@ fn charts_and_messages_are_read() {
         panic!("{parts:?}");
     };
     assert!(matches!(histogram.bins[0].x, Some(X::Range(range)) if range.to > 1.9));
-    assert_eq!(bars.sets[0].label, "Ferrite");
+    assert_eq!(bars.sets[0].label, Some(named("Ferrite")));
     assert_eq!(bars.groups[0].values, [0.0, 2.0]);
     assert!(xy.lines[0].joined && xy.lines[0].points);
     assert_eq!(xy.lines[0].point_sizes, [3.0, 3.0]);
     assert_eq!(
-        (remark.title.as_str(), remark.level()),
-        ("Ferrite", Level::Warning)
+        (&remark.title, remark.level()),
+        (&Some(named("Ferrite")), Level::Warning)
     );
 }
 

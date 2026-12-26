@@ -20,17 +20,13 @@ provided! {
     start_source(StartSourceRequest) -> StartSourceResponse: SourceProvide,
     stop_source(StopSourceRequest) -> StopSourceResponse: SourceProvide,
     convert_image(ConvertImageRequest) -> ConvertImageResponse: FormatProvide,
-    check_image(CheckImageRequest) -> CheckImageResponse: ImageCheck,
-    describe_image(DescribeImageRequest) -> DescribeImageResponse: ImageDescribe,
     get_compute_state(GetComputeStateRequest) -> GetComputeStateResponse: ComputeProvide,
     list_compute_models(ListComputeModelsRequest) -> ListComputeModelsResponse: ComputeProvide,
     start_job(StartJobRequest) -> StartJobResponse: ComputeProvide,
     get_jobs(GetJobsRequest) -> GetJobsResponse: ComputeProvide,
     end_job(EndJobRequest) -> EndJobResponse: ComputeProvide,
-    extend_result(ExtendResultRequest) -> ExtendResultResponse: ResultsExtend,
     build_report(BuildReportRequest) -> BuildReportResponse: ReportProvide,
     export_series(ExportSeriesRequest) -> ExportSeriesResponse: ExportProvide,
-    get_details(GetDetailsRequest) -> GetDetailsResponse: DetailsProvide,
 }
 
 impl Running {
@@ -46,7 +42,11 @@ impl Running {
         &self,
         request: v1::CheckSettingsRequest,
     ) -> Result<v1::CheckSettingsResponse, PluginError> {
-        self.require(Some(Capability::SettingsOwn))?;
+        if request.provider.is_empty() {
+            self.require(Some(Capability::SettingsOwn))?;
+        } else {
+            self.require_provided(Capability::SourceProvide, &request.provider)?;
+        }
         let answer = self.client.clone().check_settings(request).await;
         let answer = answer.map_err(|status| failure(&status));
         if answer.as_ref().err() == Some(&PluginError::UnknownMethod) {
@@ -62,8 +62,8 @@ impl Running {
         self.require_provided(Capability::ComputeProvide, &request.provider)?;
         let answer = self.client.clone().get_job_result(request).await;
         let answer = answer.map_err(|status| failure(&status))?.into_inner();
-        let staging = self.staging_dir.clone();
-        let check = tokio::task::spawn_blocking(move || match first_gap(&staging, &answer) {
+        let outbox = self.outbox_dir.clone();
+        let check = tokio::task::spawn_blocking(move || match first_gap(&outbox, &answer) {
             Some(name) => Err(PluginError::Incomplete(name)),
             None => Ok(answer),
         });
@@ -71,8 +71,8 @@ impl Running {
     }
 }
 
-fn first_gap(staging: &Path, answer: &v1::GetJobResultResponse) -> Option<String> {
-    let broken = |file: &&v1::StagedFile| !is_whole(staging, file);
+fn first_gap(outbox: &Path, answer: &v1::GetJobResultResponse) -> Option<String> {
+    let broken = |file: &&v1::StagedFile| !is_whole(outbox, file);
     if let Some(file) = answer.files.iter().find(broken) {
         return Some(file.staged_name.clone());
     }
@@ -84,11 +84,11 @@ fn first_gap(staging: &Path, answer: &v1::GetJobResultResponse) -> Option<String
     names.find(|name| !listed(name)).cloned()
 }
 
-fn is_whole(staging: &Path, file: &v1::StagedFile) -> bool {
+fn is_whole(outbox: &Path, file: &v1::StagedFile) -> bool {
     if !is_plain(&file.staged_name) {
         return false;
     }
-    staged_file(staging, &file.staged_name).is_ok_and(|found| found == *file)
+    staged_file(outbox, &file.staged_name).is_ok_and(|found| found == *file)
 }
 
 fn is_plain(name: &str) -> bool {
@@ -99,7 +99,7 @@ fn is_plain(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use mivia_plugin_sdk::v1::part::Part as Content;
-    use mivia_plugin_sdk::v1::{GetJobResultResponse, Picture, Result as Computed};
+    use mivia_plugin_sdk::v1::{GetJobResultResponse, ImageResult, Picture};
     use mivia_plugin_sdk::{staged_file, v1::StagedFile};
 
     use super::first_gap;
@@ -114,7 +114,7 @@ mod tests {
                 staged_name: "a.png".to_owned(),
                 ..Default::default()
             };
-            let result = Computed {
+            let result = ImageResult {
                 parts: vec![Content::Picture(picture).into()],
                 ..Default::default()
             };

@@ -5,9 +5,9 @@ use std::time::Duration;
 use mivia_plugin_sdk::v1::setting::Value;
 use mivia_plugin_sdk::v1::{
     AddSourceImageRequest, CheckSettingsRequest, CheckSettingsResponse, FieldProblem,
-    FinishSourceSeriesRequest, GetSecretRequest, GetSettingsRequest, Problem, ProblemKind,
-    SaveSettingsRequest, SetStatusRequest, Setting, StartSourceRequest, StartSourceResponse,
-    StopSourceRequest, StopSourceResponse,
+    FinishSourceSeriesRequest, ImageData, Problem, ProblemKind, SaveSettingsRequest,
+    SetStatusRequest, Setting, StartSourceRequest, StartSourceResponse, StopSourceRequest,
+    StopSourceResponse, Text,
 };
 use mivia_plugin_sdk::{CallError, Plugin, Session};
 use parking_lot::Mutex;
@@ -34,33 +34,21 @@ impl Microscope {
         }
     }
 
-    async fn connect(&self, source_id: &str) -> Result<(), CallError> {
+    async fn connect(&self, request: &StartSourceRequest) -> Result<(), CallError> {
         let app = &self.session.app;
-        let own = app.get_settings(GetSettingsRequest {}).await;
-        let own = own.map_err(failed)?.settings;
-        let password = GetSecretRequest {
-            name: PASSWORD.to_owned(),
+        let is_set = request.secrets.iter().any(|secret| secret.name == PASSWORD);
+        let missing = Text::new("Enter the password.", "Geben Sie das Passwort ein.");
+        let problem = (!is_set).then(|| Problem::new(ProblemKind::SignIn, missing));
+        let connected = format!("Connected to {}", text(&request.options, ADDRESS));
+        let status = SetStatusRequest {
+            source_id: request.source_id.clone(),
+            text: problem.is_none().then(|| connected.into()),
+            problem: problem.clone(),
         };
-        let password = app.get_secret(password).await.map_err(failed)?;
-        let is_set = password.secret.is_some();
-        let mut status = SetStatusRequest {
-            source_id: source_id.to_owned(),
-            text: format!("Connected to {}", text(&own, ADDRESS)),
-            problem: None,
-        };
-        if !is_set {
-            let text = "The microscope needs a password.".to_owned();
-            status.text.clone_from(&text);
-            status.problem = Some(Problem {
-                kind: ProblemKind::SignIn.into(),
-                text,
-            });
-        }
-        app.set_status(status).await.map_err(failed)?;
-        if is_set {
-            Ok(())
-        } else {
-            Err(CallError::Failed("the password is missing".to_owned()))
+        app.set_status(status).await?;
+        match problem {
+            Some(problem) => Err(CallError::Failed(problem)),
+            None => Ok(()),
         }
     }
 
@@ -68,7 +56,7 @@ impl Microscope {
         if text(&request.settings, ADDRESS).is_empty() {
             let problem = FieldProblem {
                 field: ADDRESS.to_owned(),
-                text: "Enter the address of the microscope.".to_owned(),
+                text: Some("Enter the address of the microscope.".into()),
             };
             return CheckSettingsResponse {
                 problems: vec![problem],
@@ -76,7 +64,7 @@ impl Microscope {
             };
         }
         CheckSettingsResponse {
-            text: "The microscope answers.".to_owned(),
+            text: Some("The microscope answers.".into()),
             ..Default::default()
         }
     }
@@ -102,7 +90,7 @@ impl Plugin for Microscope {
         &self,
         request: StartSourceRequest,
     ) -> Result<StartSourceResponse, CallError> {
-        self.connect(&request.source_id).await?;
+        self.connect(&request).await?;
         let wanted = number(&request.options, IMAGES).unwrap_or(1.0);
         let work = take(self.session.clone(), request.source_id.clone(), wanted);
         let mut active = self.active.lock();
@@ -122,14 +110,11 @@ impl Plugin for Microscope {
 
 async fn take(session: Session, source_id: String, wanted: f64) {
     if let Err(error) = take_all(&session, &source_id, wanted).await {
-        let text = error.to_string();
+        let problem = Problem::new(ProblemKind::Connection, error.to_string());
         let status = SetStatusRequest {
             source_id,
-            text: text.clone(),
-            problem: Some(Problem {
-                kind: ProblemKind::Connection.into(),
-                text,
-            }),
+            text: None,
+            problem: Some(problem),
         };
         session.app.set_status(status).await.ok();
     }
@@ -140,28 +125,28 @@ async fn take_all(session: &Session, source_id: &str, wanted: f64) -> Result<(),
     while f64::from(taken) < wanted {
         taken += 1;
         let staged_name = format!("{source_id}-{taken}.png");
-        image::write_test_image(&session.staging_dir.join(&staged_name)).map_err(failed)?;
+        image::write_test_image(&session.outbox_dir.join(&staged_name))?;
         let image = AddSourceImageRequest {
             source_id: source_id.to_owned(),
             staged_name,
             file_name: format!("field-{taken}.png"),
+            data: Some(ImageData {
+                micrometers_per_pixel: Some(0.5),
+                ..Default::default()
+            }),
         };
-        session.app.add_source_image(image).await.map_err(failed)?;
+        session.app.add_source_image(image).await?;
         let moved = SaveSettingsRequest {
             settings: vec![Setting::number(POSITION, f64::from(taken))],
             ..Default::default()
         };
-        session.app.save_settings(moved).await.map_err(failed)?;
+        session.app.save_settings(moved).await?;
         tokio::time::sleep(BETWEEN_IMAGES).await;
     }
     let finished = FinishSourceSeriesRequest {
         source_id: source_id.to_owned(),
     };
-    session
-        .app
-        .finish_source_series(finished)
-        .await
-        .map_err(failed)?;
+    session.app.finish_source_series(finished).await?;
     Ok(())
 }
 
@@ -182,8 +167,4 @@ fn number(settings: &[Setting], name: &str) -> Option<f64> {
         Some(Value::Number(number)) => Some(*number),
         Some(Value::Text(_) | Value::Flag(_)) | None => None,
     }
-}
-
-fn failed(error: impl std::fmt::Display) -> CallError {
-    CallError::Failed(error.to_string())
 }

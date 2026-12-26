@@ -4,26 +4,37 @@
 	"version": "1.0.0",
 	"sdk": 1,
 	"exe": "mivia-plugin-tools.exe",
-	"capabilities": [
-		"format.provide",
-		"image.check",
-		"image.describe",
-		"results.extend",
-		"export.provide",
-		"details.provide"
+	"capabilities": ["images.read", "results.save", "ui.command", "format.provide", "export.provide"],
+	"commands": [
+		{
+			"id": "measure",
+			"target": "image",
+			"title": {
+				"en": "Check size",
+				"de": "Größe prüfen"
+			}
+		}
 	],
 	"provides": [
 		{
 			"point": "format.provide",
 			"id": "raw",
-			"title": { "en": "Raw images", "de": "Rohbilder" },
+			"title": {
+				"en": "Raw images",
+				"de": "Rohbilder"
+			},
 			"extensions": ["raw"]
 		},
-		{ "point": "image.check", "id": "size", "title": { "en": "Image size", "de": "Bildgröße" } },
-		{ "point": "image.describe", "id": "scale", "title": { "en": "Scale", "de": "Maßstab" } },
-		{ "point": "results.extend", "id": "grade", "title": { "en": "Grade", "de": "Klasse" } },
-		{ "point": "export.provide", "id": "orders", "title": { "en": "Orders", "de": "Aufträge" } },
-		{ "point": "details.provide", "id": "order", "title": { "en": "Order", "de": "Auftrag" } }
+		{
+			"point": "export.provide",
+			"id": "orders",
+			"title": {
+				"en": "Orders",
+				"de": "Aufträge"
+			}
+		}
 	],
-	"files": { "mivia-plugin-tools.exe": "" }
+	"files": {
+		"mivia-plugin-tools.exe": ""
+	}
 }

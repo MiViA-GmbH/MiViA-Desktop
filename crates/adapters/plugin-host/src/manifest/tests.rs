@@ -13,7 +13,7 @@ fn with(field: &str, value: Value) -> Result<Manifest, ManifestError> {
         "exe": "demo.exe",
         "capabilities": [
             "series.read", "ui.window", "ui.command",
-            "settings.own", "source.provide", "format.provide"
+            "settings.own", "source.provide", "format.provide", "export.provide"
         ],
         "files": { "demo.exe": "", "ui/index.html": "" }
     });
@@ -103,7 +103,7 @@ fn provided_points_and_fields_are_checked() {
         json!({ "extensions": ["czi"] }),
         json!({ "point": "format.provide", "extensions": [".CZI"] }),
         json!({ "icon": "missing.svg" }),
-        json!({ "options": [field(&json!({ "kind": "password" }))] }),
+        json!({ "point": "export.provide", "options": [field(&json!({ "kind": "password" }))] }),
     ];
     for change in wrong {
         let found = with("provides", json!([source(&change)]));
@@ -139,6 +139,13 @@ fn unknown_points_and_fields_need_a_newer_app() {
         later,
         Err(ManifestError::NewerApp("image.stack".to_owned()))
     );
+    for field_of in [
+        with("later", json!(1)),
+        with("provides", json!([source(&json!({ "later": 1 }))])),
+        with("settings", json!([field(&json!({ "later": 1 }))])),
+    ] {
+        assert!(matches!(field_of, Err(ManifestError::NewerApp(_))));
+    }
     let later = with("settings", json!([field(&json!({ "kind": "colour" }))]));
     assert_eq!(later, Err(ManifestError::NewerApp("port".to_owned())));
 }

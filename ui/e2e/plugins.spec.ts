@@ -140,6 +140,14 @@ test.describe
 			await page.getByRole('menuitem', { name: 'Export results' }).click();
 			await expect.poll(exported, { timeout: 30_000 }).toHaveLength(1);
 
+			await page.getByRole('button', { name: 'More actions' }).first().click();
+			await page.getByRole('menuitem', { name: 'Open in Example plugin' }).click();
+			const { browser, page: plugin } = await pluginWindow();
+			const image = plugin.getByRole('img', { name: 'Start of the series' });
+			await expect(image).toBeVisible();
+			await expect.poll(() => image.evaluate((shown: HTMLImageElement) => shown.naturalWidth)).toBe(256);
+			await browser.close();
+
 			await page.getByRole('link', { name: 'Settings' }).click();
 			await page.getByRole('link', { name: 'Plugins' }).click();
 			await page.getByRole('button', { name: 'Remove Example plugin' }).click();

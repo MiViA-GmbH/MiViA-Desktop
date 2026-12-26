@@ -391,6 +391,7 @@
 				"appRead": "See the app version, language and connection",
 				"foldersControl": "Pause and resume watched folders",
 				"foldersRead": "See your watched folders",
+				"imagesRead": "Read original images",
 				"imagesSave": "Save images to watched folders",
 				"modelsRead": "See the models you can use",
 				"reportsCreate": "Create reports",

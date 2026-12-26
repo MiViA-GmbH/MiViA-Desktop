@@ -7,8 +7,8 @@ use sha2::{Digest, Sha256};
 
 use crate::v1::StagedFile;
 
-pub fn staged_file(staging_dir: &Path, name: &str) -> io::Result<StagedFile> {
-    let mut file = File::open(staging_dir.join(name))?;
+pub fn staged_file(outbox_dir: &Path, name: &str) -> io::Result<StagedFile> {
+    let mut file = File::open(outbox_dir.join(name))?;
     Ok(StagedFile {
         staged_name: name.to_owned(),
         size: file.metadata()?.len(),

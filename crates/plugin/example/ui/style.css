@@ -19,3 +19,7 @@ button {
 	padding: 0.5rem;
 	font: inherit;
 }
+
+img {
+	max-width: 100%;
+}

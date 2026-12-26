@@ -16,7 +16,7 @@ const MAX_PATH: usize = 200;
 const MAX_EXTENSION: usize = 10;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Manifest {
     pub id: String,
     pub name: String,
@@ -39,7 +39,7 @@ pub struct Manifest {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MenuCommand {
     pub id: String,
     pub target: CommandTarget,
@@ -47,7 +47,7 @@ pub struct MenuCommand {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Provided {
     pub point: String,
     pub id: String,
@@ -96,8 +96,7 @@ impl Manifest {
         if head.sdk < OLDEST_SDK_VERSION {
             return Err(ManifestError::OldPlugin(head.sdk));
         }
-        let manifest: Self =
-            serde_json::from_slice(bytes).map_err(|_| ManifestError::Unreadable)?;
+        let manifest: Self = serde_json::from_slice(bytes).map_err(|error| unread(&error))?;
         manifest.check()?;
         Ok(manifest)
     }
@@ -231,11 +230,20 @@ impl Manifest {
             provided.title.contains_key("en"),
             icon.is_none_or(|path| self.files.contains_key(path)),
             fields::are_valid(&provided.options),
-            !provided.options.iter().any(has_password),
+            point == Capability::SourceProvide || !provided.options.iter().any(has_password),
             reads_files != provided.extensions.is_empty(),
             provided.extensions.iter().all(|text| is_extension(text)),
         ];
         rules.iter().all(|holds| *holds)
+    }
+}
+
+fn unread(error: &serde_json::Error) -> ManifestError {
+    let text = error.to_string();
+    if text.starts_with("unknown field") {
+        ManifestError::NewerApp(text)
+    } else {
+        ManifestError::Unreadable
     }
 }
 

@@ -3,7 +3,7 @@ use std::future::{Future, ready};
 use serde_json::Value;
 use tonic::{Request, Response, Status};
 
-use crate::serve::CallError;
+use crate::error::CallError;
 use crate::v1;
 use crate::v1::plugin_server::Plugin as PluginService;
 use crate::v1::{
@@ -92,16 +92,12 @@ plugin! {
     start_source(StartSourceRequest) -> StartSourceResponse,
     stop_source(StopSourceRequest) -> StopSourceResponse,
     convert_image(ConvertImageRequest) -> ConvertImageResponse,
-    check_image(CheckImageRequest) -> CheckImageResponse,
-    describe_image(DescribeImageRequest) -> DescribeImageResponse,
     get_compute_state(GetComputeStateRequest) -> GetComputeStateResponse,
     list_compute_models(ListComputeModelsRequest) -> ListComputeModelsResponse,
     start_job(StartJobRequest) -> StartJobResponse,
     get_jobs(GetJobsRequest) -> GetJobsResponse,
     get_job_result(GetJobResultRequest) -> GetJobResultResponse,
     end_job(EndJobRequest) -> EndJobResponse,
-    extend_result(ExtendResultRequest) -> ExtendResultResponse,
     build_report(BuildReportRequest) -> BuildReportResponse,
     export_series(ExportSeriesRequest) -> ExportSeriesResponse,
-    get_details(GetDetailsRequest) -> GetDetailsResponse,
 }

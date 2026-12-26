@@ -17,5 +17,6 @@ A prototype with two plugin windows on Tauri 2.12.1 and WebView2 confirmed that 
 - A plugin does not look embedded in the app; the main window only offers a way to open it.
 - ADR 0048 holds for plugins too: the page passes ids, and the app opens file and folder pickers.
 - The page cannot reach the network. The plugin process does that.
+- The page can read the files of its own plugin through the same scheme, so large images need no JSON. Only images keep their type; everything else is plain data, so an unsigned script is not run. A trial in the real app loaded an image of 192 megapixels and used WebGPU and a worker.
 - The scripts of a plugin page can be read by anyone who has the package.
 - One scheme for all plugins means a new plugin opens without a restart. Its own profile keeps stored browser data apart and costs one more WebView2 process group while the window is open.

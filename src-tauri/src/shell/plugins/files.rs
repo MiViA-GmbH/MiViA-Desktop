@@ -7,9 +7,9 @@ use mivia_ports::server::plain_result_name;
 
 const MAX_COPIES: u32 = 10_000;
 
-pub(super) fn staged(staging: &Path, name: &str) -> io::Result<PathBuf> {
+pub(super) fn staged(folder: &Path, name: &str) -> io::Result<PathBuf> {
     if plain_result_name(name) {
-        Ok(staging.join(name))
+        Ok(folder.join(name))
     } else {
         Err(io::Error::new(
             io::ErrorKind::InvalidInput,

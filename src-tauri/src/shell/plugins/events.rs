@@ -110,7 +110,6 @@ async fn live(app: &AppHandle, changes: &[Change]) {
     let mut events: Vec<Event> = Vec::new();
     for (kind, target) in changes.iter().filter_map(target) {
         let event = Event {
-            id: 0,
             kind: kind.into(),
             target,
         };
@@ -216,7 +215,6 @@ async fn deliver(app: &AppHandle, manifest: &Manifest) -> Result<bool, UseError>
         .collect();
     for series in due {
         let event = Event {
-            id: series.id.parse().unwrap_or_default(),
             kind: EventKind::SeriesFinished.into(),
             target: Some(Target {
                 target: Some(On::SeriesId(series.id.clone())),

@@ -14,9 +14,9 @@ use mivia_plugin_sdk::v1::part::Part as Content;
 use mivia_plugin_sdk::v1::target::Target as On;
 use mivia_plugin_sdk::v1::{
     Event, EventKind, Folder, GetAppRequest, GetAppResponse, GetResultsRequest, GetResultsResponse,
-    GetSeriesRequest, GetSeriesResponse, Image, ListFoldersRequest, ListFoldersResponse,
-    NotifyRequest, NotifyResponse, SaveImageRequest, SaveImageResponse, Target, Value, Values,
-    value,
+    GetSeriesRequest, GetSeriesResponse, Image, ImageResult, ListFoldersRequest,
+    ListFoldersResponse, NotifyRequest, NotifyResponse, Problem, ProblemKind, SaveImageRequest,
+    SaveImageResponse, SendToWindowRequest, SendToWindowResponse, Target, Value, Values, value,
 };
 use mivia_testkit::update::{TEST_UPDATE_KEY_A, TEST_UPDATE_KEY_B};
 use support::{packed, place, store};
@@ -29,7 +29,7 @@ const MANIFEST: &str = include_str!("../plugin.json");
 const FOLDER: &str = r#"{"folderId":"7"}"#;
 
 struct FakeApp {
-    staging: PathBuf,
+    outbox: PathBuf,
     folder: PathBuf,
 }
 
@@ -64,7 +64,7 @@ impl AppApi for FakeApp {
         if image.folder_id != "7" {
             return Err(Status::failed_precondition("unknown folder"));
         }
-        let from = self.staging.join(&image.staged_name);
+        let from = self.outbox.join(&image.staged_name);
         std::fs::rename(from, self.folder.join(&image.file_name))?;
         Ok(Response::new(SaveImageResponse {
             file_name: image.file_name,
@@ -92,12 +92,12 @@ impl AppApi for FakeApp {
         _: Request<GetResultsRequest>,
     ) -> Result<Response<GetResultsResponse>, Status> {
         let value = Value {
-            label: "Ferrite \"alpha\"".to_owned(),
+            label: Some("Ferrite \"alpha\"".into()),
             unit: "%".to_owned(),
             value: Some(value::Value::Number(69.5)),
             ..Default::default()
         };
-        let result = mivia_plugin_sdk::v1::Result {
+        let result = ImageResult {
             parts: vec![
                 Content::Values(Values {
                     values: vec![value],
@@ -111,6 +111,13 @@ impl AppApi for FakeApp {
         }))
     }
 
+    async fn send_to_window(
+        &self,
+        _: Request<SendToWindowRequest>,
+    ) -> Result<Response<SendToWindowResponse>, Status> {
+        Ok(Response::new(SendToWindowResponse {}))
+    }
+
     async fn notify(&self, _: Request<NotifyRequest>) -> Result<Response<NotifyResponse>, Status> {
         Ok(Response::new(NotifyResponse {}))
     }
@@ -118,7 +125,6 @@ impl AppApi for FakeApp {
 
 fn finished(series: &str) -> Event {
     Event {
-        id: 1,
         kind: EventKind::SeriesFinished.into(),
         target: Some(on_series(series)),
     }
@@ -145,11 +151,10 @@ async fn started(dir: &TempDir) -> Running {
 
 async fn started_with(dir: &TempDir, manifest: Manifest) -> Running {
     let place = place(dir.path());
-    std::fs::create_dir_all(&place.staging_dir).unwrap();
     let folder = dir.path().join("folder");
     std::fs::create_dir_all(&folder).unwrap();
     let app = FakeApp {
-        staging: place.staging_dir.clone(),
+        outbox: place.outbox_dir.clone(),
         folder,
     };
     let store = store(dir.path());
@@ -158,6 +163,10 @@ async fn started_with(dir: &TempDir, manifest: Manifest) -> Running {
         .unwrap();
     let plugin = store.open("example").unwrap();
     start(plugin, &place, Arc::new(app)).await.unwrap()
+}
+
+fn other(text: &str) -> PluginError {
+    PluginError::Failed(Problem::new(ProblemKind::Other, text))
 }
 
 fn alive(pid: u32) -> bool {
@@ -231,9 +240,7 @@ async fn only_declared_capabilities_work() {
     assert!(plugin.call("overview", "null".to_owned()).await.is_ok());
     assert_eq!(
         plugin.call("capture", FOLDER.to_owned()).await,
-        Err(PluginError::Failed(
-            "the plugin did not declare images.save".to_owned()
-        ))
+        Err(other("the plugin did not declare images.save"))
     );
     assert!(!dir.path().join("folder").join("example-1.png").exists());
     assert_eq!(
@@ -265,7 +272,7 @@ async fn errors_keep_their_meaning_across_the_process_border() {
     ));
     assert_eq!(
         call("capture", r#"{"folderId":"8"}"#).await,
-        Err(PluginError::Failed("unknown folder".to_owned()))
+        Err(other("unknown folder"))
     );
 }
 
@@ -275,9 +282,18 @@ async fn a_stopped_plugin_ends_by_itself() {
     let plugin = started(&dir).await;
     let pid = plugin.pid().unwrap();
     let since = Instant::now();
+    let boxes = place(dir.path());
+    for folder in [&boxes.inbox_dir, &boxes.outbox_dir] {
+        std::fs::write(folder.join("a.png"), "image").unwrap();
+    }
     plugin.stop().await;
     assert!(!alive(pid));
     assert!(since.elapsed() < Duration::from_secs(4), "it was killed");
+
+    let again = started(&dir).await;
+    assert!(!boxes.inbox_dir.join("a.png").exists());
+    assert!(boxes.outbox_dir.join("a.png").exists());
+    again.stop().await;
 }
 
 #[tokio::test]
@@ -307,7 +323,7 @@ async fn a_killed_plugin_is_reported_as_gone() {
 async fn a_program_that_is_no_plugin_fails_to_start() {
     let dir = TempDir::new().unwrap();
     let app = Arc::new(FakeApp {
-        staging: dir.path().to_owned(),
+        outbox: dir.path().to_owned(),
         folder: dir.path().to_owned(),
     });
     let store = store(dir.path());

@@ -2,13 +2,55 @@ use std::fmt;
 
 use crate::v1::part::Part as Content;
 use crate::v1::setting::Value as Set;
-use crate::v1::{Part, Picture, Result as Computed, Secret, Setting, Value};
+use crate::v1::{ImageResult, Part, Picture, Problem, ProblemKind, Secret, Setting, Text, Value};
 
 impl fmt::Debug for Secret {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Secret")
             .field("name", &self.name)
             .finish_non_exhaustive()
+    }
+}
+
+impl Text {
+    pub fn new(en: impl Into<String>, de: impl Into<String>) -> Self {
+        Self {
+            en: en.into(),
+            de: de.into(),
+        }
+    }
+
+    pub fn shown(&self, language: &str) -> &str {
+        if language == "de" && !self.de.is_empty() {
+            &self.de
+        } else {
+            &self.en
+        }
+    }
+}
+
+impl From<&str> for Text {
+    fn from(text: &str) -> Self {
+        Self::new(text, "")
+    }
+}
+
+impl From<String> for Text {
+    fn from(text: String) -> Self {
+        Self::new(text, "")
+    }
+}
+
+impl Problem {
+    pub fn new(kind: ProblemKind, text: impl Into<Text>) -> Self {
+        Self {
+            kind: kind.into(),
+            text: Some(text.into()),
+        }
+    }
+
+    pub fn shown(&self, language: &str) -> &str {
+        self.text.as_ref().map_or("", |text| text.shown(language))
     }
 }
 
@@ -42,7 +84,7 @@ impl From<Content> for Part {
     }
 }
 
-impl Computed {
+impl ImageResult {
     pub fn values(&self) -> impl Iterator<Item = &Value> {
         self.contents()
             .filter_map(|content| {

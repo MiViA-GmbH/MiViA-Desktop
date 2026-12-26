@@ -7,18 +7,17 @@ use super::files;
 use super::results;
 use crate::shell::cx::{Ready, parse_id};
 use crate::shell::{one_off, preview, setup};
-use mivia_application::errors::{not_found, pipeline_error};
-use mivia_application::pipeline::{Original, PreviewSubject, SavedCheck};
-use mivia_domain::ids::{BatchId, ComputationId, ModelChoice as Choice, ReportPartId};
+use mivia_application::errors::pipeline_error;
+use mivia_application::pipeline::{Original, PreviewSubject};
+use mivia_domain::ids::{BatchId, ComputationId, ModelChoice as Choice};
 use mivia_domain::path::WinPath;
 use mivia_plugin_host::Status;
 use mivia_plugin_sdk::v1::part::Part as Content;
 use mivia_plugin_sdk::v1::{
-    Account, CopyReportRequest, CopyReportResponse, Customization, Folder, GetAccountRequest,
-    GetAccountResponse, GetAppRequest, GetAppResponse, GetResultsRequest, GetResultsResponse,
-    GetSeriesRequest, GetSeriesResponse, Image, ListFoldersRequest, ListFoldersResponse,
-    ListModelsRequest, ListModelsResponse, ListSeriesRequest, ListSeriesResponse, Model,
-    ModelChoice, Report, Result as Computed,
+    Account, Customization, Folder, GetAccountRequest, GetAccountResponse, GetAppRequest,
+    GetAppResponse, GetResultsRequest, GetResultsResponse, GetSeriesRequest, GetSeriesResponse,
+    Image, ImageResult, ListFoldersRequest, ListFoldersResponse, ListModelsRequest,
+    ListModelsResponse, ListSeriesRequest, ListSeriesResponse, Model, ModelChoice, Report,
 };
 use mivia_ports::ipc::history::HistoryFilter;
 use mivia_ports::ipc::screens::Language;
@@ -45,7 +44,8 @@ impl PluginApp {
         &self,
         ready: &Ready,
         computation: &ComputationItem,
-    ) -> Result<Computed, Status> {
+        with_pictures: bool,
+    ) -> Result<ImageResult, Status> {
         let found = preview::results(ready, &computation.id).await;
         let found = found.map_err(refused)?;
         if found.offline {
@@ -56,6 +56,11 @@ impl PluginApp {
         let mut parts = Vec::new();
         for mut part in results::parse(&json, &found.labels) {
             if let Some(Content::Picture(picture)) = &mut part.part {
+                if !with_pictures {
+                    picture.staged_name.clear();
+                    parts.push(part);
+                    continue;
+                }
                 let Some(name) = self.picture(ready, id, &picture.staged_name).await? else {
                     continue;
                 };
@@ -64,7 +69,7 @@ impl PluginApp {
             parts.push(part);
         }
         let choice = Choice::from_key(&computation.model_choice_key);
-        Ok(Computed {
+        Ok(ImageResult {
             model: choice.map(|choice| ModelChoice {
                 model_id: choice.model_id,
                 customization_id: choice.customization_id,
@@ -81,7 +86,7 @@ impl PluginApp {
         filename: &str,
     ) -> Result<Option<String>, Status> {
         let staged_name = format!("result-{}-{filename}", computation.0);
-        let target = files::staged(&self.staging, &staged_name)?;
+        let target = files::staged(&self.inbox, &staged_name)?;
         let subject = PreviewSubject::Result {
             computation,
             filename: filename.to_owned(),
@@ -263,30 +268,9 @@ pub(super) async fn get_results(
     let mut results = Vec::new();
     for computation in &found.computations {
         if computation.state == "done" {
-            results.push(plugin.computed(&ready, computation).await?);
+            let result = plugin.computed(&ready, computation, request.with_pictures);
+            results.push(result.await?);
         }
     }
     Ok(GetResultsResponse { results })
-}
-
-pub(super) async fn copy_report(
-    plugin: &PluginApp,
-    request: CopyReportRequest,
-) -> Result<CopyReportResponse, Status> {
-    let id = parse_id(&request.report_id, SITE).map_err(refused)?;
-    let ready = plugin.cx().ready().await;
-    let pipeline = ready.pipeline().map_err(refused)?;
-    let check = pipeline.check_saved_report(ReportPartId(id)).await;
-    let path = match check.map_err(|error| refused(pipeline_error(&error, SITE)))? {
-        SavedCheck::Intact(path) => path.to_string(),
-        SavedCheck::Changed(_) => return Err(refused(not_found("reportChanged", SITE))),
-        SavedCheck::Missing(_) => return Err(refused(not_found("reportMissing", SITE))),
-    };
-    let extension = path
-        .rsplit_once('.')
-        .map_or("pdf", |(_, extension)| extension);
-    let staged_name = format!("report-{id}.{}", extension.to_ascii_lowercase());
-    let target = files::staged(&plugin.staging, &staged_name)?;
-    on_disk(move || std::fs::copy(path, target)).await?;
-    Ok(CopyReportResponse { staged_name })
 }

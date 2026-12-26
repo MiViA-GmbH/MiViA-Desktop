@@ -7,7 +7,8 @@ use mivia_testkit::update::{TEST_UPDATE_KEY_A, trusted_comment};
 pub(crate) fn place(dir: &Path) -> Place {
     Place {
         data_dir: dir.join("data"),
-        staging_dir: dir.join("staging"),
+        inbox_dir: dir.join("inbox"),
+        outbox_dir: dir.join("outbox"),
         language: "en".to_owned(),
     }
 }

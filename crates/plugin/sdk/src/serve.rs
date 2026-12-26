@@ -2,7 +2,6 @@ use std::io;
 use std::path::PathBuf;
 
 use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient};
-use tonic::Status;
 use tonic::transport::Server;
 
 use crate::app::App;
@@ -20,19 +19,10 @@ const IDENTIFICATION_ONLY: u32 = 0x0001_0000;
 pub struct Session {
     pub app: App,
     pub data_dir: PathBuf,
-    pub staging_dir: PathBuf,
+    pub inbox_dir: PathBuf,
+    pub outbox_dir: PathBuf,
     pub language: String,
     pub sdk: u32,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-pub enum CallError {
-    #[error("unknown method")]
-    UnknownMethod,
-    #[error("{0}")]
-    InvalidPayload(String),
-    #[error("{0}")]
-    Failed(String),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -51,7 +41,8 @@ pub async fn run<P: Plugin>(build: impl FnOnce(Session) -> P) -> Result<(), RunE
     let plugin = build(Session {
         app,
         data_dir: start.data_dir,
-        staging_dir: start.staging_dir,
+        inbox_dir: start.inbox_dir,
+        outbox_dir: start.outbox_dir,
         language: start.language,
         sdk: start.sdk,
     });
@@ -73,15 +64,4 @@ fn open(name: &str) -> io::Result<NamedPipeClient> {
     ClientOptions::new()
         .security_qos_flags(IDENTIFICATION_ONLY)
         .open(name)
-}
-
-impl From<CallError> for Status {
-    fn from(error: CallError) -> Self {
-        let message = error.to_string();
-        match error {
-            CallError::UnknownMethod => Self::unimplemented(message),
-            CallError::InvalidPayload(_) => Self::invalid_argument(message),
-            CallError::Failed(_) => Self::failed_precondition(message),
-        }
-    }
 }

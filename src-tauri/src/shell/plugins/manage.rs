@@ -45,8 +45,8 @@ pub(super) fn failed(error: UseError) -> AppError {
         error.to_string(),
         SITE,
     );
-    if let UseError::Plugin(PluginError::Failed(text)) = error {
-        shown.message = text.into();
+    if let UseError::Plugin(PluginError::Failed(problem)) = error {
+        shown.message = problem.shown("en").into();
     }
     shown
 }

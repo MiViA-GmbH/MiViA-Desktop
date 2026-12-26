@@ -356,6 +356,10 @@ _Avoid_: permission, scope (of an access key)
 A part a plugin adds and the app shows for the user to choose, such as an image source, a report or computing.
 _Avoid_: hook, step, extension point
 
+**Own result**:
+A result a plugin adds to an image or a series, next to the results of the models.
+_Avoid_: extra values, additional result
+
 **Plugin window**:
 The window in which a plugin shows its own UI; it can reach only that plugin.
 
