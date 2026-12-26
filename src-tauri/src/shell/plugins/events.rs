@@ -25,39 +25,52 @@ pub(crate) async fn run(app: AppHandle) {
     }
 }
 
-fn target(change: &Change) -> Option<(EventKind, Option<Target>)> {
-    let on = |target: On| {
-        Some(Target {
-            target: Some(target),
-        })
+const LIVE_KINDS: [EventKind; 6] = [
+    EventKind::ConnectionChanged,
+    EventKind::SettingsChanged,
+    EventKind::ModelsChanged,
+    EventKind::FolderChanged,
+    EventKind::SeriesChanged,
+    EventKind::AttentionNeeded,
+];
+
+fn events(change: &Change) -> Vec<Event> {
+    let one = |kind: EventKind, target: Option<On>| {
+        vec![Event {
+            kind: kind.into(),
+            target: target.map(|target| Target {
+                target: Some(target),
+            }),
+        }]
     };
     match change {
-        Change::Folder { id } => Some((EventKind::FolderChanged, on(On::FolderId(id.clone())))),
+        Change::Folder { id } => one(EventKind::FolderChanged, Some(On::FolderId(id.clone()))),
         Change::BatchSummary { batch_id, .. }
         | Change::BatchItems { batch_id }
         | Change::Reports { batch_id } => {
-            Some((EventKind::SeriesChanged, on(On::SeriesId(batch_id.clone()))))
+            let series = On::SeriesId(batch_id.clone());
+            one(EventKind::SeriesChanged, Some(series))
         }
-        Change::NeedsAttention => Some((EventKind::AttentionNeeded, None)),
-        Change::Holds => Some((EventKind::ConnectionChanged, None)),
-        Change::Catalogue => Some((EventKind::ModelsChanged, None)),
-        Change::Settings => Some((EventKind::SettingsChanged, None)),
-        Change::History | Change::OneOff | Change::All => None,
+        Change::NeedsAttention => one(EventKind::AttentionNeeded, None),
+        Change::Holds => one(EventKind::ConnectionChanged, None),
+        Change::Catalogue => one(EventKind::ModelsChanged, None),
+        Change::Settings => one(EventKind::SettingsChanged, None),
+        Change::All => LIVE_KINDS
+            .iter()
+            .flat_map(|kind| one(*kind, None))
+            .collect(),
+        Change::History | Change::OneOff => Vec::new(),
     }
 }
 
 async fn live(app: &AppHandle, changes: &[Change]) {
-    let mut events: Vec<Event> = Vec::new();
-    for (kind, target) in changes.iter().filter_map(target) {
-        let event = Event {
-            kind: kind.into(),
-            target,
-        };
-        if !events.contains(&event) {
-            events.push(event);
+    let mut found: Vec<Event> = Vec::new();
+    for event in changes.iter().flat_map(events) {
+        if !found.contains(&event) {
+            found.push(event);
         }
     }
-    let events: Arc<[Event]> = events.into();
+    let events: Arc<[Event]> = found.into();
     let mut sending = JoinSet::new();
     for (id, slot) in app.state::<Cx>().plugins.slots() {
         sending.spawn(send_live(id, slot, Arc::clone(&events)));
@@ -85,5 +98,23 @@ async fn send_live(id: String, slot: Slot, events: Arc<[Event]>) {
         if sent.is_err() {
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Change, EventKind, LIVE_KINDS, events};
+
+    #[test]
+    fn many_changes_at_once_reach_a_plugin_as_one_event_of_each_kind() {
+        let found = events(&Change::All);
+        let kinds: Vec<EventKind> = found.iter().map(|event| event.kind()).collect();
+        assert_eq!(kinds, LIVE_KINDS);
+        assert!(found.iter().all(|event| event.target.is_none()));
+
+        let folder = events(&Change::Folder { id: "7".to_owned() });
+        assert_eq!(folder.len(), 1);
+        assert!(folder[0].target.is_some());
+        assert!(events(&Change::History).is_empty());
     }
 }

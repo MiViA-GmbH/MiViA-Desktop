@@ -34,7 +34,7 @@ The first three reuse what the app already has, so they are broad from the start
 
 Series finished, series changed, folder changed, attention needed, connection changed, models changed, settings changed.
 
-An event needs the capability that covers its data, for example a finished series needs `series.read`. Only a finished series can start a plugin in the background. The other events reach it while it runs and are not repeated.
+An event needs the capability that covers its data, for example a finished series needs `series.read`. Only a finished series can start a plugin in the background. The other events reach it while it runs and are not repeated. A folder or series event without an id means that many things changed at once and the plugin should read everything again.
 
 ### Actions
 
