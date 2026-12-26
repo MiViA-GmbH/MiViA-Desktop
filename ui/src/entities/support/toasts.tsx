@@ -33,6 +33,9 @@ export function failureMessage(error: unknown): string {
 	if (name && (code === 'reportChanged' || code === 'reportMissing')) {
 		return i18n.t(NAMED[code], { name });
 	}
+	if (fields?.text && code === 'pluginFailed') {
+		return fields.text;
+	}
 	return i18n.t(messageKey(code), { missing });
 }
 
@@ -51,6 +54,10 @@ const STATUS = { role: 'status' } as const;
 
 export function notifyStatus(title: ParseKeys, message: string, extra: Partial<NotificationData> = {}): void {
 	notify({ title: i18n.t(title), message, ...STATUS, ...extra });
+}
+
+export function notifyAnswer(title: string, message: string): void {
+	notify({ title, message, ...STATUS });
 }
 
 function notifyAction(message: string, action: string, run: () => void, style: Partial<NotificationData>): void {

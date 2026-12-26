@@ -112,9 +112,9 @@ pub(super) async fn run_command(
     id: &str,
     command: &str,
     target: Target,
-) -> Result<(), UseError> {
+) -> Result<Text, UseError> {
     let ran = using(app, id, async |plugin| {
-        plugin.run_command(command, target).await.map(drop)
+        plugin.run_command(command, target).await
     });
     let ran = ran.await;
     release(app, id);

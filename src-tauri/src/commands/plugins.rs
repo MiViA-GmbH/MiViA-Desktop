@@ -48,7 +48,7 @@ pub(crate) async fn run_plugin_command(
     id: String,
     command: String,
     series: String,
-) -> Result<(), AppError> {
+) -> Result<Option<String>, AppError> {
     plugins::command(&app, &id, &command, series).await
 }
 

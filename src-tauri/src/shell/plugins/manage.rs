@@ -12,6 +12,7 @@ use mivia_ports::ipc::plugins::{
 use tauri::{AppHandle, Manager};
 use uuid::Uuid;
 
+use super::convert::capped;
 use super::fields::{title, views};
 use super::kept::{self, Kept, Sealed, Values};
 use super::source_state::Key;
@@ -235,11 +236,25 @@ pub(crate) async fn command(
     id: &str,
     command: &str,
     series: String,
-) -> Result<(), AppError> {
+) -> Result<Option<String>, AppError> {
     let target = Target {
         target: Some(On::SeriesId(series)),
     };
-    run_command(app, id, command, target).await.map_err(failed)
+    let ran = run_command(app, id, command, target).await;
+    let language = language(app).await;
+    let shown = |text: &str| Some(capped(text)).filter(|text| !text.is_empty());
+    match ran {
+        Ok(text) => Ok(shown(text.shown(language))),
+        Err(error) => {
+            let mut text = None;
+            if let UseError::Plugin(PluginError::Failed(problem)) = &error {
+                text = shown(problem.shown(language));
+            }
+            let mut failure = failed(error);
+            failure.fields = text.map(|text| Box::new([("text".to_owned(), text)].into()));
+            Err(failure)
+        }
+    }
 }
 
 #[cfg(test)]
