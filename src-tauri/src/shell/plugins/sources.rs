@@ -71,6 +71,15 @@ impl Plugins {
         self.wake_sources.notify_one();
     }
 
+    fn retry_if_saved(&self, key: &Key, before: u32) {
+        let mut sources = self.sources.lock();
+        if sources.times_saved(&key.plugin) != before {
+            sources.waiting.remove(key);
+            drop(sources);
+            self.wake_sources.notify_one();
+        }
+    }
+
     pub(super) fn show_status(&self, app: &AppHandle, key: Key, status: StatusEntry) {
         let before = self.sources.lock().statuses.insert(key, status.clone());
         if before != Some(status)
@@ -170,6 +179,8 @@ async fn start(app: &AppHandle, key: &Key, source: &KeptSource, name: &str) {
         options: kept::settings(&source.values),
         secrets: source.secrets.open_all(),
     };
+    let plugins = &app.state::<Cx>().plugins;
+    let saved = plugins.sources.lock().times_saved(&key.plugin);
     let started = using(app, &key.plugin, async |plugin| {
         plugin.start_source(request).await?;
         plugin.pid().ok_or(PluginError::Gone)
@@ -177,7 +188,6 @@ async fn start(app: &AppHandle, key: &Key, source: &KeptSource, name: &str) {
     match started.await {
         Ok(pid) => {
             tracing::info!(plugin = %key.plugin, "plugin.sourceStarted");
-            let plugins = &app.state::<Cx>().plugins;
             let with = source.clone();
             if plugins.started(key, Started { pid, with }) {
                 plugins.show_status(app, key.clone(), StatusEntry::default());
@@ -193,6 +203,7 @@ async fn start(app: &AppHandle, key: &Key, source: &KeptSource, name: &str) {
                 | UseError::Task => Problem::new(ProblemKind::Other, ""),
             };
             fail(app, key, problem);
+            plugins.retry_if_saved(key, saved);
             super::release(app, &key.plugin).await;
         }
     }

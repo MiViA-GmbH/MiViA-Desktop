@@ -64,6 +64,7 @@ impl Started {
 pub(super) struct Sources {
     pub(super) running: HashMap<Key, Started>,
     pub(super) waiting: HashMap<Key, Wait>,
+    saved: HashMap<String, u32>,
     pub(super) statuses: HashMap<Key, StatusEntry>,
     added: HashMap<Key, u32>,
     pub(super) held: HashSet<String>,
@@ -99,6 +100,10 @@ impl Sources {
             .is_none_or(|wait| wait.until.is_some_and(|until| until <= now))
     }
 
+    pub(super) fn times_saved(&self, plugin: &str) -> u32 {
+        self.saved.get(plugin).copied().unwrap_or_default()
+    }
+
     pub(super) fn failed(&mut self, key: &Key, kind: ProblemKind, now: Instant) {
         let before = self.waiting.get(key).map(|wait| wait.pause * 2);
         let pause = before.unwrap_or(FIRST_RETRY).min(LAST_RETRY);
@@ -107,6 +112,7 @@ impl Sources {
     }
 
     pub(super) fn try_again(&mut self, plugin: &str) {
+        *self.saved.entry(plugin.to_owned()).or_default() += 1;
         self.waiting.retain(|key, _| key.plugin != plugin);
     }
 
@@ -149,8 +155,11 @@ mod tests {
         assert!(!sources.may_start(&key, now + LAST_RETRY * 10));
         sources.try_again("b");
         assert!(!sources.may_start(&key, now));
+        let before = sources.times_saved("a");
         sources.try_again("a");
         assert!(sources.may_start(&key, now));
+        assert_ne!(sources.times_saved("a"), before);
+        assert_eq!(sources.times_saved("c"), 0);
     }
 
     #[test]
