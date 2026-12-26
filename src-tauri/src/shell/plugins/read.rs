@@ -20,6 +20,7 @@ use mivia_plugin_sdk::v1::{
     ListModelsResponse, ListSeriesRequest, ListSeriesResponse, Model, ModelChoice, Report,
 };
 use mivia_ports::ipc::history::HistoryFilter;
+use mivia_ports::ipc::preview::PreviewReason;
 use mivia_ports::ipc::screens::Language;
 use mivia_ports::ipc::views::{BatchItem, BatchSummary, ComputationItem};
 use mivia_ports::queries::Queries;
@@ -101,6 +102,9 @@ impl PluginApp {
             Original::Downloaded(path) => {
                 move_file(path, target).await?;
                 Ok(Some(staged_name))
+            }
+            Original::Unavailable(PreviewReason::Offline) => {
+                Err(Status::unavailable("a result picture could not be loaded"))
             }
             Original::Source(_) | Original::Unavailable(_) => Ok(None),
         }
