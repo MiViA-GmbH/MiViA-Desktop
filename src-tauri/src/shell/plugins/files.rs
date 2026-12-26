@@ -124,7 +124,13 @@ mod tests {
             assert!(save_image(&from, &target, name).is_err(), "{name}");
         }
         assert!(from.exists());
-        for name in ["../a.png", "a\\b.png", ".hidden", "c:a.png"] {
+        for name in [
+            "phase map.png",
+            "../a.png",
+            "a\\b.png",
+            ".hidden",
+            "c:a.png",
+        ] {
             assert!(staged(dir.path(), name).is_err(), "{name}");
         }
     }
