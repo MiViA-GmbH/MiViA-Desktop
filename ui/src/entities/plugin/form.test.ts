@@ -40,6 +40,17 @@ describe('plugin form', () => {
 		expect(inputsOf(fields, picked)).toEqual([{ name: 'target', value: { kind: 'text', value: 'p1' } }]);
 	});
 
+	it('clears an optional number or choice', () => {
+		const fields = [
+			field('port', 'number', { value: { kind: 'number', value: 80 } }),
+			field('mode', 'choice', { choices: [{ value: 'a', title: 'A' }] }),
+		];
+		expect(inputsOf(fields, { port: '', mode: '' })).toEqual([
+			{ name: 'port', value: { kind: 'text', value: '' } },
+			{ name: 'mode', value: { kind: 'text', value: '' } },
+		]);
+	});
+
 	it('sends numbers with a decimal comma and an emptied text', () => {
 		const fields = [field('scale', 'number'), field('note', 'text')];
 		expect(inputsOf(fields, { scale: '0,5', note: '' })).toEqual([

@@ -100,6 +100,11 @@ fn accept(field: &Field, value: FieldValue, cx: &Cx) -> Option<Json> {
     }
 }
 
+fn is_cleared(field: &Field, value: &FieldValue) -> bool {
+    let may_be_empty = matches!(field.kind, FieldKind::Number | FieldKind::Choice);
+    may_be_empty && *value == FieldValue::Text(String::new())
+}
+
 fn is_filled(field: &Field, values: &Values, secrets: &Sealed) -> bool {
     if field.kind == FieldKind::Password {
         return secrets.has(&field.name);
@@ -121,6 +126,10 @@ pub(super) fn fill(
             sealed.map_err(|error| failed(PackageError::Io(error).into()))?;
             continue;
         }
+        if is_cleared(field, &input.value) {
+            values.remove(&field.name);
+            continue;
+        }
         let value = accept(field, input.value, cx).ok_or_else(|| invalid(&field.name))?;
         values.insert(field.name.clone(), value);
     }
@@ -133,4 +142,30 @@ pub(super) fn fill(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Field, FieldKind, FieldValue, is_cleared};
+
+    #[test]
+    fn an_empty_number_or_choice_is_cleared() {
+        let field = |kind| Field {
+            name: "port".to_owned(),
+            kind,
+            title: [("en".to_owned(), "Port".to_owned())].into(),
+            hint: [].into(),
+            required: false,
+            default: None,
+            choices: Vec::new(),
+        };
+        let empty = FieldValue::Text(String::new());
+        assert!(is_cleared(&field(FieldKind::Number), &empty));
+        assert!(is_cleared(&field(FieldKind::Choice), &empty));
+        assert!(!is_cleared(&field(FieldKind::Text), &empty));
+        assert!(!is_cleared(
+            &field(FieldKind::Number),
+            &FieldValue::Number(1.0)
+        ));
+    }
 }

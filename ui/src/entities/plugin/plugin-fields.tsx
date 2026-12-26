@@ -71,7 +71,7 @@ function ChoiceField(props: FieldProps) {
 	return (
 		<NativeSelect
 			{...commonProps(props)}
-			data={value ? choices : [{ value: '', label: '' }, ...choices]}
+			data={value && field.required ? choices : [{ value: '', label: '' }, ...choices]}
 			onChange={(event) => onChange(event.currentTarget.value)}
 			value={String(value ?? '')}
 		/>

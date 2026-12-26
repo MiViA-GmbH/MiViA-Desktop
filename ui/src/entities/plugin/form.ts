@@ -39,11 +39,11 @@ function input(field: FieldView, value: DraftValue | undefined): FieldInput[] {
 	if (typeof value === 'object') {
 		return [{ name, value: { kind: 'text', value: value.pickId } }];
 	}
-	const isKept = kind === 'folder' || (value === '' && kind !== 'text');
+	const isKept = kind === 'folder' || (value === '' && kind === 'password');
 	if (value === undefined || isKept) {
 		return [];
 	}
-	if (kind === 'number') {
+	if (kind === 'number' && value !== '') {
 		return [{ name, value: { kind: 'number', value: Number(value.replace(',', '.')) } }];
 	}
 	return [{ name, value: { kind: 'text', value } }];

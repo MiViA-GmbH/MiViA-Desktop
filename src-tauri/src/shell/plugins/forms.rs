@@ -95,10 +95,11 @@ pub(crate) async fn save_settings(
         return Ok(outcome);
     }
     let saved = kept::change(app, id, move |stored| {
-        stored.values.extend(kept.values);
         for field in &fields {
+            stored.values.remove(&field.name);
             stored.secrets.copy(&kept.secrets, &field.name);
         }
+        stored.values.extend(kept.values);
         Ok(())
     });
     saved.await.map_err(failed)?;
