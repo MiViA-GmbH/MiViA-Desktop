@@ -22,6 +22,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
+#[derive(Clone)]
 pub(super) struct PluginApp {
     pub(super) app: AppHandle,
     pub(super) id: String,
