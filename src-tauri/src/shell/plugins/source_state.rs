@@ -94,6 +94,7 @@ pub(super) struct Sources {
     pub(super) statuses: HashMap<Key, StatusEntry>,
     added: HashMap<Key, Vec<Added>>,
     pub(super) held: HashSet<String>,
+    unreadable: HashSet<String>,
     pub(super) closing: bool,
 }
 
@@ -108,6 +109,14 @@ const fn is_worth_a_retry(kind: ProblemKind) -> bool {
 }
 
 impl Sources {
+    pub(super) fn is_newly_unreadable(&mut self, plugin: &str) -> bool {
+        self.unreadable.insert(plugin.to_owned())
+    }
+
+    pub(super) fn readable(&mut self, plugin: &str) {
+        self.unreadable.remove(plugin);
+    }
+
     pub(super) fn added(&mut self, key: Key, image: Added) {
         self.added.entry(key).or_default().push(image);
     }
@@ -259,6 +268,16 @@ mod tests {
         assert!(!started.is_current(Some(5), Some(&kept("b"))));
         assert!(!started.is_current(Some(6), Some(&kept("a"))));
         assert!(!started.is_current(Some(5), None));
+    }
+
+    #[test]
+    fn unreadable_settings_are_reported_once_until_they_can_be_read() {
+        let mut sources = Sources::default();
+        assert!(sources.is_newly_unreadable("a"));
+        assert!(!sources.is_newly_unreadable("a"));
+        assert!(sources.is_newly_unreadable("b"));
+        sources.readable("a");
+        assert!(sources.is_newly_unreadable("a"));
     }
 
     #[test]

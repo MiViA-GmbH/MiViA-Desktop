@@ -142,6 +142,7 @@ impl WantedSource {
 struct Wanted {
     sources: Vec<WantedSource>,
     unknown_plugins: HashSet<String>,
+    active_folders: HashSet<String>,
 }
 
 impl Wanted {
@@ -150,8 +151,8 @@ impl Wanted {
         found.map(|wanted| &wanted.source)
     }
 
-    fn is_unknown(&self, key: &Key) -> bool {
-        self.unknown_plugins.contains(&key.plugin)
+    fn may_still_be_wanted(&self, key: &Key) -> bool {
+        self.unknown_plugins.contains(&key.plugin) && self.active_folders.contains(&key.source)
     }
 
     fn is_empty(&self) -> bool {
@@ -163,17 +164,25 @@ async fn wanted(app: &AppHandle) -> Option<Wanted> {
     let cx = app.state::<Cx>();
     let ready = cx.ready().await;
     let folders = ready.store.list_folders(ready.scope).await.ok()?.folders;
-    let mut wanted = Wanted::default();
+    let active = folders.iter().filter(|folder| is_active(folder));
+    let mut wanted = Wanted {
+        active_folders: active.map(|folder| folder.id.clone()).collect(),
+        ..Wanted::default()
+    };
     for manifest in cx.plugins.installed() {
         if !declares(&manifest, Capability::SourceProvide) {
             continue;
         }
         match kept::read(app, &manifest.id).await {
-            Ok(kept) => wanted
-                .sources
-                .extend(active_sources(&manifest, kept.sources, &folders)),
+            Ok(kept) => {
+                cx.plugins.sources.lock().readable(&manifest.id);
+                let sources = active_sources(&manifest, kept.sources, &folders);
+                wanted.sources.extend(sources);
+            }
             Err(error) => {
-                tracing::warn!(plugin = %manifest.id, %error, "plugin.settingsUnreadable");
+                if cx.plugins.sources.lock().is_newly_unreadable(&manifest.id) {
+                    tracing::warn!(plugin = %manifest.id, %error, "plugin.settingsUnreadable");
+                }
                 if !kept::is_broken(&error) {
                     wanted.unknown_plugins.insert(manifest.id);
                 }
@@ -221,7 +230,7 @@ async fn reconcile(app: &AppHandle) -> bool {
         return false;
     };
     for (key, started) in running {
-        if !wanted.is_unknown(&key) {
+        if !wanted.may_still_be_wanted(&key) {
             end_if_outdated(app, &key, &started, wanted.source(&key)).await;
         }
     }
@@ -246,7 +255,7 @@ async fn end_if_outdated(
     }
     plugins.sources.lock().ended(key, Instant::now());
     if pid == Some(started.pid) {
-        stop(app, key).await;
+        stop(app, key, &started.with.provider).await;
     } else if wanted.is_some() {
         tracing::warn!(plugin = %key.plugin, "plugin.sourceEnded");
         fail(app, key, Problem::new(ProblemKind::Other, ""));
@@ -300,22 +309,18 @@ fn problem(error: UseError) -> Problem {
     }
 }
 
-async fn stop(app: &AppHandle, key: &Key) {
-    let request = |provider: String| StopSourceRequest {
-        provider,
+async fn stop(app: &AppHandle, key: &Key, provider: &str) {
+    let request = StopSourceRequest {
+        provider: provider.to_owned(),
         source_id: key.source.clone(),
     };
-    let kept = kept::read(app, &key.plugin).await.unwrap_or_default();
-    if let Some(source) = kept.sources.get(&key.source) {
-        let request = request(source.provider.clone());
-        let stopped = using(app, &key.plugin, async |plugin| {
-            within(STOP_LIMIT, plugin.stop_source(request))
-                .await
-                .map(drop)
-        });
-        if let Err(error) = stopped.await {
-            tracing::warn!(plugin = %key.plugin, %error, "plugin.sourceNotStopped");
-        }
+    let stopped = using(app, &key.plugin, async |plugin| {
+        within(STOP_LIMIT, plugin.stop_source(request))
+            .await
+            .map(drop)
+    });
+    if let Err(error) = stopped.await {
+        tracing::warn!(plugin = %key.plugin, %error, "plugin.sourceNotStopped");
     }
     let plugins = &app.state::<Cx>().plugins;
     plugins.show_status(app, key.clone(), StatusEntry::default());

@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
+use mivia_application::update::UpdateSettings;
 use mivia_diagnostics::{Bundle, BundleSpec, Covered, Redactor, build, preview, report_key};
 use mivia_domain::ids::{HOUR_MS, Timestamp};
-use mivia_domain::update::Channel;
 use mivia_ports::ipc::error::AppError;
 use mivia_ports::ipc::support::{ProblemReportInput, ProblemReportPreview, ReportRange};
 use mivia_ports::ipc::update::UpdateChannel;
@@ -26,10 +26,7 @@ fn channel(cx: &Cx, services: &Services) -> UpdateChannel {
     if let Some(updates) = cx.updates.get() {
         return updates.view().channel;
     }
-    match Channel::of_version(&services.version) {
-        Channel::Beta => UpdateChannel::Beta,
-        Channel::Stable => UpdateChannel::Stable,
-    }
+    UpdateSettings::default().effective_channel(&services.version)
 }
 
 struct Contents {

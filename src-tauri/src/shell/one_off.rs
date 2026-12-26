@@ -69,7 +69,7 @@ fn read_spool(path: &Path) -> Option<Spool> {
     }
 }
 
-pub(crate) async fn ingest(app: &AppHandle, path: &Path) {
+async fn ingest(app: &AppHandle, path: &Path) {
     let Some(id) = path.file_stem().and_then(|stem| stem.to_str()) else {
         return;
     };

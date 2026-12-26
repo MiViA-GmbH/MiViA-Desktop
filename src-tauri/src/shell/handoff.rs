@@ -26,9 +26,9 @@ pub(super) async fn receive(app: AppHandle, mut received: Receiver<Handoff>, dat
                 record(&app, HandoffKind::Wake).await;
                 window::open_from_task(&app);
             }
-            Handoff::Spool(id) => {
+            Handoff::Spool(_) => {
                 record(&app, HandoffKind::Spool).await;
-                one_off::ingest(&app, &instance::spool_file(&data_dir, id)).await;
+                one_off::ingest_inbox(&app, &instance::inbox(&data_dir)).await;
             }
         }
     }
