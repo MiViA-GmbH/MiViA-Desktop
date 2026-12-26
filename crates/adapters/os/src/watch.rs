@@ -95,7 +95,9 @@ fn notify_error(error: &notify::Error) -> FsError {
         notify::ErrorKind::Io(io) => fs_error(io),
         notify::ErrorKind::Generic(_)
         | notify::ErrorKind::InvalidConfig(_)
-        | notify::ErrorKind::MaxFilesWatch => FsError::Io,
+        | notify::ErrorKind::MaxFilesWatch
+        | notify::ErrorKind::WatchStartFailed
+        | _ => FsError::Io,
     }
 }
 
