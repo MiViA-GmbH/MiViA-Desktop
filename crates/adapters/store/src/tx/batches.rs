@@ -14,15 +14,6 @@ use super::SqlTx;
 use super::history::json;
 use crate::codec::closure_reason;
 use crate::errors::SqlResult;
-use crate::sql;
-
-const INSERT_BATCH: &str = "INSERT INTO batch (account_id, origin, folder_id, batch_key, label, \
-     label_sort, open, opened_at, sort_at, report_settings, app_version) \
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?8, ?9, ?10) RETURNING id";
-
-const INSERT_CHOICE: &str = "INSERT INTO batch_model_choice (batch_id, account_id, \
-     model_choice_key, model_id, customization_id, names, model_version, sort_at) \
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)";
 
 impl SqlTx<'_> {
     fn check_folder(&self, origin: Origin) -> Result<Option<i64>, TxError> {
@@ -52,7 +43,7 @@ impl SqlTx<'_> {
 
 impl SqlTx<'_> {
     fn insert_choices(&self, batch_id: i64, choices: &[BatchModelChoice]) -> Result<(), TxError> {
-        let mut insert = self.tx.prepare_cached(INSERT_CHOICE).tx()?;
+        let mut insert = self.tx.prepare_cached(sql!("series/insert_choice")).tx()?;
         for choice in choices {
             insert
                 .execute(params![
@@ -81,7 +72,7 @@ impl BatchRepo for SqlTx<'_> {
         };
         let id: i64 = self
             .tx
-            .prepare_cached(INSERT_BATCH)
+            .prepare_cached(sql!("series/insert_batch"))
             .and_then(|mut statement| {
                 statement.query_row(
                     params![
@@ -132,8 +123,7 @@ impl BatchRepo for SqlTx<'_> {
         let sort_at = batch::closed_sort_at(closed_at, latest);
         self.tx
             .execute(
-                "UPDATE batch SET open = 0, closure_reason = ?2, closed_at = ?3, sort_at = ?4 \
-                 WHERE id = ?1",
+                sql!("series/close_series"),
                 params![id.0, closure_reason(reason), closed_at.0, sort_at],
             )
             .tx()?;
@@ -166,8 +156,7 @@ impl BatchRepo for SqlTx<'_> {
         let updated = self
             .tx
             .execute(
-                "UPDATE batch SET needs_attention = 0, attention_cleared_at = ?3, \
-                 attention_cleared_how = ?4 WHERE id = ?1 AND account_id = ?2 AND needs_attention = 1",
+                sql!("series/clear_attention"),
                 params![id.0, self.account(), at.0, how],
             )
             .tx()?;
@@ -183,7 +172,7 @@ impl BatchRepo for SqlTx<'_> {
     }
 
     fn open_batches(&mut self) -> Result<Vec<BatchId>, TxError> {
-        let ids = self.column(sql::BATCH_OPEN, [self.account()])?;
+        let ids = self.column(sql!("series/batch_open"), [self.account()])?;
         Ok(ids.into_iter().map(BatchId).collect())
     }
 }
@@ -199,7 +188,7 @@ const fn closure_trigger(reason: ClosureReason) -> Trigger {
 }
 
 fn saved_names(tx: &Transaction<'_>, batch_id: i64) -> rusqlite::Result<Vec<String>> {
-    let mut saved = tx.prepare_cached(sql::history::SAVED_FILES)?;
+    let mut saved = tx.prepare_cached(sql!("history/saved_files"))?;
     let paths = saved
         .query_map([batch_id], |row| row.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;

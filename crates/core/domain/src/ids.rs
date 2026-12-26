@@ -63,7 +63,7 @@ impl fmt::Debug for Fingerprint {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Deserialize)]
 pub struct ModelChoice {
     pub model_id: String,
     pub customization_id: Option<String>,

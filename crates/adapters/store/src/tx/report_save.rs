@@ -14,7 +14,6 @@ use super::batches::write_search_doc;
 use super::report_parts::readable;
 use crate::codec::{known_code, report_folder};
 use crate::errors::SqlResult;
-use crate::sql::reports as sql;
 
 #[derive(Deserialize)]
 struct SaveRecord {
@@ -95,8 +94,7 @@ impl SqlTx<'_> {
         staged: &Staged,
     ) -> Result<(), TxError> {
         self.run(
-            "UPDATE report_part SET staging_path = ?2, size = ?3, sha256 = ?4, \
-             next_attempt_at = 0 WHERE id = ?1",
+            sql!("reports/record_download"),
             params![
                 id.0,
                 staging.to_string(),
@@ -107,7 +105,8 @@ impl SqlTx<'_> {
     }
 
     pub(super) fn saves_due(&self, now: Timestamp) -> Result<Vec<Readable<SaveRow>>, TxError> {
-        let ids: Vec<i64> = self.column(sql::SAVE_DUE, params![self.account(), now.0])?;
+        let ids: Vec<i64> =
+            self.column(sql!("reports/save_due"), params![self.account(), now.0])?;
         ids.into_iter()
             .map(ReportPartId)
             .map(|id| readable(id, self.read_save_row(id)))
@@ -115,14 +114,14 @@ impl SqlTx<'_> {
     }
 
     pub(super) fn read_save_row(&self, id: ReportPartId) -> Result<SaveRow, TxError> {
-        self.records::<SaveRecord>(sql::SAVE_ROW, [id.0, self.account()])?
+        self.records::<SaveRecord>(sql!("reports/save_row"), [id.0, self.account()])?
             .pop()
             .ok_or(TxError::NotFound)?
             .into_row()
     }
 
     pub(super) fn first_save(&self) -> Result<Option<Timestamp>, TxError> {
-        let next: Vec<Option<i64>> = self.column(sql::NEXT_SAVE, [self.account()])?;
+        let next: Vec<Option<i64>> = self.column(sql!("reports/next_save"), [self.account()])?;
         Ok(next.into_iter().flatten().next().map(Timestamp))
     }
 
@@ -134,8 +133,7 @@ impl SqlTx<'_> {
     ) -> Result<(), TxError> {
         self.part_event(id, PartEvent::Saved, now)?;
         self.run(
-            "UPDATE report_part SET file_path = ?2, saved_path = ?2, staging_path = NULL, \
-             save_problem = NULL WHERE id = ?1",
+            sql!("reports/record_saved"),
             params![id.0, path.to_string()],
         )?;
         match self.log_saved(id, path, now)? {
@@ -163,17 +161,23 @@ impl SqlTx<'_> {
     }
 
     pub(super) fn recover_report_parts(&self, now: Timestamp) -> Result<(), TxError> {
-        self.run(sql::RECOVER_POLLS, params![self.account(), now.0])?;
-        self.run(sql::RECOVER_SAVES, params![self.account(), now.0])
+        self.run(
+            sql!("reports/recover_polls"),
+            params![self.account(), now.0],
+        )?;
+        self.run(
+            sql!("reports/recover_saves"),
+            params![self.account(), now.0],
+        )
     }
 
     pub(super) fn read_saved_file(&self, id: ReportPartId) -> Result<Option<SavedFile>, TxError> {
-        let mut files = self.records(sql::SAVED_FILE, [id.0, self.account()])?;
+        let mut files = self.records(sql!("reports/saved_file"), [id.0, self.account()])?;
         Ok(files.pop())
     }
 
     pub(super) fn stale_after_run_again(&mut self, id: ComputationId) -> Result<(), TxError> {
-        let reports: Vec<i64> = self.column(sql::STALE_CANDIDATES, [id.0])?;
+        let reports: Vec<i64> = self.column(sql!("reports/stale_candidates"), [id.0])?;
         reports
             .into_iter()
             .try_for_each(|report| self.mark_stale(ReportId(report), true))

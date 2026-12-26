@@ -9,16 +9,6 @@ use super::counters::{self, Counts};
 use crate::codec::{SOURCE_STATES, decode, source_state};
 use crate::errors::SqlResult;
 
-const INSERT_FILE: &str = "INSERT INTO source_file (account_id, batch_id, path, label, size, \
-     mtime, state, arrival_seq, next_attempt_at) \
-     SELECT ?1, b.id, ?3, ?4, ?5, ?6, 'detected', \
-     COALESCE((SELECT max(arrival_seq) FROM source_file WHERE batch_id = b.id), 0) + 1, ?7 \
-     FROM batch b WHERE b.id = ?2 AND b.account_id = ?1 RETURNING id";
-
-const UPDATE_STATE: &str = "UPDATE source_file SET state = ?2, reason = ?3, \
-     next_attempt_at = CASE WHEN ?2 IN ('detected', 'ready', 'unreadable') THEN ?4 ELSE next_attempt_at END \
-     WHERE id = ?1";
-
 impl SqlTx<'_> {
     pub(super) fn batch_changed(
         &mut self,
@@ -42,7 +32,7 @@ impl SourceFileRepo for SqlTx<'_> {
         let size = i64::try_from(file.size).map_err(|_| TxError::Conflict)?;
         let id: i64 = self
             .tx
-            .prepare_cached(INSERT_FILE)
+            .prepare_cached(sql!("intake/insert_file"))
             .and_then(|mut statement| {
                 statement.query_row(
                     params![
@@ -89,7 +79,7 @@ impl SourceFileRepo for SqlTx<'_> {
         let after = before.apply(event)?;
         let (code, detail) = source_state(after);
         self.tx
-            .prepare_cached(UPDATE_STATE)
+            .prepare_cached(sql!("intake/update_state"))
             .and_then(|mut statement| statement.execute(params![id.0, code, detail, now.0]))
             .tx()?;
         let change = (

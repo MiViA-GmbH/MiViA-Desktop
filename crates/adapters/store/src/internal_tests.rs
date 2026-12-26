@@ -1,9 +1,9 @@
 use std::fmt::Write as _;
+use std::path::Path;
 
 use rusqlite::Connection;
 
 use crate::open::migrate_in_memory;
-use crate::sql;
 
 fn plan(conn: &Connection, query: &str) -> Vec<String> {
     let mut statement = conn
@@ -21,25 +21,73 @@ fn plan(conn: &Connection, query: &str) -> Vec<String> {
 
 const FORBIDDEN: &[&str] = &["USE TEMP B-TREE", "MULTI-INDEX OR", "AUTOMATIC"];
 
+const RARE_OR_SMALL: &[&str] = &[
+    "delete/images",
+    "delete/jobs",
+    "delete/member_reports",
+    "delete/release_ledger",
+    "delete/saved_parts",
+    "export/custom_reports",
+    "export/images",
+    "export/series_reports",
+    "folders/rebase_images",
+    "intake/folder_choices",
+    "pipeline/clamp_computations",
+    "pipeline/leftover",
+    "pipeline/leftovers",
+    "pipeline/recover_submits",
+    "reports/part_ids",
+    "reports/recover_polls",
+    "reports/recover_saves",
+    "telemetry/candidates",
+    "telemetry/oldest_unsent",
+    "telemetry/pending_batch",
+    "telemetry/release_batch",
+    "telemetry/sent_since",
+    "telemetry/unsent",
+];
+
 fn forbidden(line: &str) -> bool {
     let scans_table = line.starts_with("SCAN ") && !line.starts_with("SCAN json_each ");
     scans_table || FORBIDDEN.iter().any(|pattern| line.contains(pattern))
 }
 
+fn queries() -> Vec<(String, String)> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/sql");
+    let topics = std::fs::read_dir(root)
+        .unwrap()
+        .map(|entry| entry.unwrap().path());
+    let mut queries = Vec::new();
+    for topic in topics.filter(|path| path.is_dir()) {
+        for file in std::fs::read_dir(&topic).unwrap() {
+            let file = file.unwrap().path();
+            let name = [topic.file_name(), file.file_stem()]
+                .map(|part| part.unwrap().to_string_lossy().into_owned())
+                .join("/");
+            queries.push((name, std::fs::read_to_string(file).unwrap()));
+        }
+    }
+    queries.sort();
+    queries
+}
+
 #[test]
-fn claim_and_list_plans_use_indexes() {
+fn only_rare_or_small_queries_read_a_whole_table() {
     let conn = migrate_in_memory().unwrap();
+    conn.pragma_update(None, "foreign_keys", false).unwrap();
     let mut report = String::new();
-    for (name, query) in sql::planned() {
+    let mut full_reads = Vec::new();
+    for (name, query) in queries() {
         let lines = plan(&conn, &query);
-        for line in &lines {
-            assert!(!forbidden(line), "{name}: {line}");
+        if lines.iter().any(|line| forbidden(line)) {
+            full_reads.push(name.clone());
         }
         writeln!(report, "{name}:").unwrap();
         for line in lines {
             writeln!(report, "  {line}").unwrap();
         }
     }
+    assert_eq!(full_reads, RARE_OR_SMALL);
     insta::assert_snapshot!("query_plans", report);
 }
 

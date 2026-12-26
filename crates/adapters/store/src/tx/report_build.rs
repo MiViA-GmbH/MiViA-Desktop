@@ -13,7 +13,6 @@ use super::counters::Counts;
 use super::reports::Member;
 use crate::codec::{COMPUTATION_STATES, computation_state, decode};
 use crate::errors::SqlResult;
-use crate::sql::reports as sql;
 
 struct Candidate {
     computation: i64,
@@ -76,7 +75,7 @@ fn members(candidates: &[Candidate]) -> Vec<Member<'_>> {
 
 impl SqlTx<'_> {
     pub(super) fn waiting_reports(&self) -> Result<Vec<WaitingReport>, TxError> {
-        self.rows(sql::WAITING, [self.account()], |row| {
+        self.rows(sql!("reports/waiting"), [self.account()], |row| {
             Ok(WaitingReport {
                 id: ReportId(row.get(0)?),
                 settings_json: row.get(1)?,
@@ -86,12 +85,12 @@ impl SqlTx<'_> {
     }
 
     pub(super) fn insert_waiting(&self, batch: i64, now: Timestamp) -> Result<(), TxError> {
-        self.run(sql::INSERT_WAITING, params![batch, now.0])
+        self.run(sql!("reports/insert_waiting"), params![batch, now.0])
     }
 
     fn candidates(&self, batch: i64, choice: &str) -> Result<Vec<Candidate>, TxError> {
         let raws = self.rows(
-            sql::BUILD_MEMBERS,
+            sql!("reports/build_members"),
             params![batch, choice, self.account()],
             raw_candidate,
         )?;
@@ -108,8 +107,7 @@ impl SqlTx<'_> {
         let state = if parts == 0 { "nothing" } else { "creating" };
         let separator = if spec.decimal_comma { "," } else { "." };
         self.run(
-            "UPDATE report SET formats = ?2, language = ?3, decimal_separator = ?4, \
-             include_images = ?5, timezone = ?6, state = ?7 WHERE id = ?1",
+            sql!("reports/settle_report"),
             params![
                 id.0,
                 formats.join(","),
@@ -131,8 +129,7 @@ impl SqlTx<'_> {
         let (batch, choice): (i64, String) = self
             .tx
             .query_row(
-                "SELECT batch_id, model_choice_key FROM report \
-                 WHERE id = ?1 AND account_id = ?2 AND state = 'waiting'",
+                sql!("reports/waiting_report"),
                 [id.0, self.account()],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )

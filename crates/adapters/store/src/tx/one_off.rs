@@ -46,8 +46,7 @@ impl SqlTx<'_> {
         )?;
         if let Some(pending) = pending {
             self.run(
-                "INSERT INTO pending_one_off (account_id, spool_ids, paths, created_at) \
-                 VALUES (?1, ?2, ?3, ?4)",
+                sql!("intake/insert_pending_one_off"),
                 params![
                     scope.0.0,
                     text(&pending.spool_ids),

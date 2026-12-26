@@ -7,9 +7,6 @@ use rusqlite::{OptionalExtension, Row, params};
 use super::SqlTx;
 use crate::errors::SqlResult;
 
-const COLUMNS: &str = "seq, session_id, account_id, recorded_at, name, category, priority, \
-     payload, batch_id, sent_at";
-
 fn row(row: &Row<'_>) -> rusqlite::Result<TelemetryRow> {
     Ok(TelemetryRow {
         seq: row.get(0)?,
@@ -48,8 +45,7 @@ impl SqlTx<'_> {
         let deleted = self
             .tx
             .execute(
-                "DELETE FROM telemetry_event WHERE seq IN (SELECT seq FROM telemetry_event \
-                 WHERE sent_at IS NULL AND priority = ?1 ORDER BY seq LIMIT ?2)",
+                sql!("telemetry/delete_oldest"),
                 params![i64::from(interaction), count(limit)],
             )
             .tx()?;
@@ -58,10 +54,7 @@ impl SqlTx<'_> {
 
     fn insert_event(&self, seq: i64, new: &NewTelemetryRow) -> Result<(), TxError> {
         self.tx
-            .prepare_cached(
-                "INSERT INTO telemetry_event (seq, session_id, account_id, recorded_at, \
-                 name, category, priority, payload) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            )
+            .prepare_cached(sql!("telemetry/insert_event"))
             .and_then(|mut statement| {
                 statement.execute(params![
                     seq,
@@ -139,8 +132,7 @@ impl TelemetryRepo for SqlTx<'_> {
     fn save_session(&mut self, session_id: &str, resource: &str) -> Result<(), TxError> {
         self.tx
             .execute(
-                "INSERT INTO telemetry_session (session_id, resource) VALUES (?1, ?2) \
-                 ON CONFLICT (session_id) DO UPDATE SET resource = ?2",
+                sql!("telemetry/save_session"),
                 params![session_id, resource],
             )
             .tx()?;
@@ -156,37 +148,22 @@ impl TelemetryRepo for SqlTx<'_> {
     }
 
     fn pending_batch(&mut self) -> Result<Vec<TelemetryRow>, TxError> {
-        self.rows(
-            &format!(
-                "SELECT {COLUMNS} FROM telemetry_event WHERE sent_at IS NULL AND batch_id = \
-                 (SELECT batch_id FROM telemetry_event WHERE sent_at IS NULL \
-                 AND batch_id IS NOT NULL ORDER BY seq LIMIT 1) ORDER BY priority, seq"
-            ),
-            [],
-            row,
-        )
+        self.rows(sql!("telemetry/pending_batch"), [], row)
     }
 
     fn candidates(&mut self, limit: u32) -> Result<Vec<TelemetryRow>, TxError> {
         let oldest: Option<(String, Option<String>)> = self
             .tx
-            .query_row(
-                "SELECT session_id, account_id FROM telemetry_event \
-                 WHERE sent_at IS NULL AND batch_id IS NULL ORDER BY seq LIMIT 1",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
+            .query_row(sql!("telemetry/oldest_unsent"), [], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
             .optional()
             .tx()?;
         let Some((session, account)) = oldest else {
             return Ok(Vec::new());
         };
         self.rows(
-            &format!(
-                "SELECT {COLUMNS} FROM telemetry_event WHERE sent_at IS NULL \
-                 AND batch_id IS NULL AND session_id = ?1 AND account_id IS ?2 \
-                 ORDER BY priority, seq LIMIT ?3"
-            ),
+            sql!("telemetry/candidates"),
             params![session, account, limit],
             row,
         )
@@ -206,11 +183,7 @@ impl TelemetryRepo for SqlTx<'_> {
 
     fn release_batch(&mut self, batch_id: &str) -> Result<(), TxError> {
         self.tx
-            .execute(
-                "UPDATE telemetry_event SET batch_id = NULL \
-                 WHERE batch_id = ?1 AND sent_at IS NULL",
-                [batch_id],
-            )
+            .execute(sql!("telemetry/release_batch"), [batch_id])
             .tx()?;
         Ok(())
     }
@@ -237,12 +210,9 @@ impl TelemetryRepo for SqlTx<'_> {
     fn unsent(&mut self) -> Result<Unsent, TxError> {
         let (events, bytes, oldest_at): (i64, i64, Option<i64>) = self
             .tx
-            .query_row(
-                "SELECT count(*), ifnull(sum(length(payload)), 0), min(recorded_at) \
-                 FROM telemetry_event WHERE sent_at IS NULL",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
+            .query_row(sql!("telemetry/unsent"), [], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
             .tx()?;
         Ok(Unsent {
             events: unsigned(events),
@@ -279,13 +249,6 @@ impl TelemetryRepo for SqlTx<'_> {
     }
 
     fn sent_since(&mut self, since: i64) -> Result<Vec<TelemetryRow>, TxError> {
-        self.rows(
-            &format!(
-                "SELECT {COLUMNS} FROM telemetry_event WHERE sent_at >= ?1 \
-                 ORDER BY sent_at DESC, priority, seq"
-            ),
-            [since],
-            row,
-        )
+        self.rows(sql!("telemetry/sent_since"), [since], row)
     }
 }

@@ -16,7 +16,7 @@ use rusqlite::{OptionalExtension, Row, Transaction, params};
 
 use crate::errors::{SqlResult, call_error};
 use crate::screens;
-use crate::sql;
+use crate::sql::PAGE_SIZE;
 use crate::writer::SqliteStore;
 use crate::{config, export, history, history_lists};
 
@@ -67,9 +67,9 @@ fn items(
     batch: BatchId,
     after: u32,
 ) -> rusqlite::Result<(Vec<BatchItem>, Option<u32>)> {
-    let mut files = tx.prepare_cached(&sql::batch_items())?;
+    let mut files = tx.prepare_cached(sql!("screens/batch_items"))?;
     let rows = files
-        .query_map(params![scope.0.0, batch.0, after], |row| {
+        .query_map(params![scope.0.0, batch.0, after, PAGE_SIZE + 1], |row| {
             Ok((
                 row.get::<_, i64>(0)?,
                 row.get(1)?,
@@ -79,8 +79,8 @@ fn items(
             ))
         })?
         .collect::<rusqlite::Result<Vec<(i64, String, String, u32, Option<String>)>>>()?;
-    let mut computations = tx.prepare_cached(sql::ITEM_COMPUTATIONS)?;
-    let page = usize::try_from(sql::PAGE_SIZE).unwrap_or(usize::MAX);
+    let mut computations = tx.prepare_cached(sql!("screens/item_computations"))?;
+    let page = usize::try_from(PAGE_SIZE).unwrap_or(usize::MAX);
     let next = rows
         .get(page.saturating_sub(1))
         .filter(|_| rows.len() > page)
@@ -197,7 +197,7 @@ impl Queries for SqliteStore {
         self.readers
             .read(move |tx, revision| {
                 let found = tx
-                    .prepare_cached(&sql::batch_by_id())?
+                    .prepare_cached(sql!("history/batch_by_id"))?
                     .query_row([scope.0.0, id.0], summary)
                     .optional()?;
                 let analyses = screens::analyses(tx, id.0)?;
@@ -264,7 +264,7 @@ impl Queries for SqliteStore {
     async fn get_account(&self, scope: AccountScope) -> Result<Option<AccountView>, StoreError> {
         self.readers
             .read(move |tx, _| {
-                tx.prepare_cached(sql::screens::ACCOUNT)?
+                tx.prepare_cached(sql!("screens/account"))?
                     .query_row([scope.0.0], |row| {
                         Ok(AccountView {
                             display_name: row.get(0)?,
@@ -282,7 +282,7 @@ impl Queries for SqliteStore {
     async fn settings(&self, scope: SettingsScope) -> Result<Option<String>, StoreError> {
         self.readers
             .read(move |tx, _| {
-                tx.query_row(sql::screens::SETTINGS, [scope.name()], |row| row.get(0))
+                tx.query_row(sql!("screens/settings"), [scope.name()], |row| row.get(0))
                     .optional()
             })
             .await

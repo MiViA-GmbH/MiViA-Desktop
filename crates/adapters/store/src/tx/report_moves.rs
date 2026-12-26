@@ -11,11 +11,6 @@ use super::SqlTx;
 use super::counters::Counts;
 use super::history::json;
 use crate::errors::SqlResult;
-use crate::sql::reports as sql;
-
-const SETTLE: &str = "UPDATE batch SET needs_attention = 0, attention_cleared_at = ?2, \
-     attention_cleared_how = ?3 WHERE id = ?1 AND needs_attention = 1 \
-     AND problems = 0 AND reports_problem = 0 AND (?4 OR reports_stale = 0)";
 
 #[derive(Deserialize)]
 struct MoveHead {
@@ -39,7 +34,10 @@ impl SqlTx<'_> {
         let how = if keep_stale { "dismissed" } else { "opened" };
         let changed = self
             .tx
-            .execute(SETTLE, params![batch, now.0, how, keep_stale])
+            .execute(
+                sql!("reports/settle"),
+                params![batch, now.0, how, keep_stale],
+            )
             .tx()?;
         if changed > 0 {
             self.record(Change::NeedsAttention);
@@ -55,8 +53,7 @@ impl SqlTx<'_> {
         let batch: Option<Option<i64>> = self
             .tx
             .query_row(
-                "UPDATE report SET attention_cleared_at = ?3 WHERE id = ?1 AND account_id = ?2 \
-                 AND stale = 1 AND deleted_at IS NULL RETURNING batch_id",
+                sql!("reports/keep_report"),
                 params![id.0, self.account(), now.0],
                 |row| row.get(0),
             )
@@ -75,7 +72,7 @@ impl SqlTx<'_> {
 
     pub(super) fn read_move_set(&self, id: ReportId) -> Result<MoveSet, TxError> {
         let head: MoveHead = self
-            .records(sql::MOVE_HEAD, [id.0, self.account()])?
+            .records(sql!("reports/move_head"), [id.0, self.account()])?
             .pop()
             .ok_or(TxError::NotFound)?;
         Ok(MoveSet {
@@ -83,7 +80,7 @@ impl SqlTx<'_> {
             language: head.language,
             replacement_saved: head.replacement_saved,
             moved: head.moved,
-            parts: self.records(sql::MOVE_PARTS, [id.0])?,
+            parts: self.records(sql!("reports/move_parts"), [id.0])?,
             unsaved: head.unsaved,
         })
     }
@@ -97,15 +94,13 @@ impl SqlTx<'_> {
         let (batch, report, before): (Option<i64>, i64, Option<String>) = self
             .tx
             .query_row(
-                "SELECT r.batch_id, r.id, p.file_path FROM report_part p \
-                 JOIN report r ON r.id = p.report_id WHERE p.id = ?1 AND r.account_id = ?2 AND r.deleted_at IS NULL",
+                sql!("reports/part_to_move"),
                 [part.0, self.account()],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .tx()?;
         self.run(
-            "UPDATE report_part SET saved_path = COALESCE(saved_path, file_path), file_path = ?2, \
-             moved_to_replaced_at = ?3 WHERE id = ?1",
+            sql!("reports/record_move"),
             params![part.0, path.to_string(), moved_at(how)],
         )?;
         let (action, at) = match how {

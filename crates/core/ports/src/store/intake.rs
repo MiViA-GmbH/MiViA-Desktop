@@ -6,6 +6,8 @@ use mivia_domain::path::WinPath;
 use mivia_domain::readiness::Attempts;
 use mivia_domain::source_file::SourceFileState;
 
+use serde::Deserialize;
+
 use super::TxError;
 use crate::fs::{ImageRead, WalkEntry};
 
@@ -81,7 +83,7 @@ pub struct ProbeRow {
     pub attempts: Attempts,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct KnownPath {
     pub path: WinPath,
     pub size: u64,

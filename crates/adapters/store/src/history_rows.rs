@@ -9,8 +9,7 @@ use rusqlite::Transaction;
 use crate::history::status_ok;
 use crate::queries::summaries;
 use crate::screens;
-use crate::sql::history::{self as sql, Plan};
-use crate::sql::{self as base, screens as screen_sql};
+use crate::sql::history::Plan;
 
 fn head_accepts(
     plan: &Plan<'_>,
@@ -57,7 +56,7 @@ pub(crate) fn row(
 ) -> rusqlite::Result<HistoryRow> {
     let id: i64 = summary.id.parse().unwrap_or_default();
     let saved: Option<i64> = tx
-        .prepare_cached(screen_sql::LATEST_SAVED_PART)?
+        .prepare_cached(sql!("screens/latest_saved_part"))?
         .query_row([id], |row| row.get(0))?;
     Ok(HistoryRow {
         analyses: screens::analyses(tx, id)?,
@@ -85,7 +84,7 @@ fn matched(
     if matches(term, label) {
         return Ok(None);
     }
-    let image = texts(tx, sql::MEMBER_LABELS, batch)?
+    let image = texts(tx, sql!("history/member_labels"), batch)?
         .into_iter()
         .find(|name| matches(term, name))
         .map(|name| HistoryMatch {
@@ -95,7 +94,7 @@ fn matched(
     if image.is_some() {
         return Ok(image);
     }
-    Ok(texts(tx, sql::SAVED_FILES, batch)?
+    Ok(texts(tx, sql!("history/saved_files"), batch)?
         .into_iter()
         .filter_map(|path| WinPath::parse(&path).ok()?.file_name().map(str::to_owned))
         .find(|name| matches(term, name))
@@ -110,7 +109,7 @@ pub(crate) fn by_id(
     scope: AccountScope,
     id: i64,
 ) -> rusqlite::Result<Option<BatchSummary>> {
-    Ok(summaries(tx, &base::batch_by_id(), [scope.0.0, id])?
+    Ok(summaries(tx, sql!("history/batch_by_id"), [scope.0.0, id])?
         .into_iter()
         .next()
         .map(|(summary, _)| summary))
@@ -121,12 +120,12 @@ pub(crate) fn head(
     plan: &Plan<'_>,
     term: Option<&SearchTerm>,
 ) -> rusqlite::Result<Vec<HistoryRow>> {
-    let open = summaries(tx, &base::history_head(), [plan.account])?;
+    let open = summaries(tx, sql!("history/history_head"), [plan.account])?;
     let mut rows = Vec::new();
     for (summary, _) in open {
         let id: i64 = summary.id.parse().unwrap_or_default();
         let labels = match term {
-            Some(_) => texts(tx, sql::MEMBER_LABELS, id)?,
+            Some(_) => texts(tx, sql!("history/member_labels"), id)?,
             None => Vec::new(),
         };
         let row = row(tx, summary, None)?;
@@ -145,7 +144,7 @@ pub(crate) fn report_id_matches(
     let Some(prefix) = term.and_then(|term| term.report_id_prefix.clone()) else {
         return Ok(Vec::new());
     };
-    tx.prepare_cached(sql::REPORT_ID_MATCHES)?
+    tx.prepare_cached(sql!("history/report_id_matches"))?
         .query_map(rusqlite::params![scope.0.0, prefix], |row| row.get(0))?
         .collect()
 }

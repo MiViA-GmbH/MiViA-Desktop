@@ -13,77 +13,6 @@ use super::batches::write_search_doc;
 use super::history::json;
 use super::{SqlTx, id_list};
 use crate::errors::SqlResult;
-use crate::sql;
-
-const LIVE_BATCH: &str = "SELECT open, label FROM batch \
-     WHERE id = ?1 AND account_id = ?2 AND deleted_at IS NULL";
-
-const IMAGE_LABEL: &str =
-    "SELECT label FROM source_file WHERE id = ?1 AND batch_id = ?2 AND account_id = ?3";
-
-const FILES: &str = "SELECT id FROM source_file WHERE batch_id = ?1 ORDER BY arrival_seq";
-
-const JOBS: &str = "SELECT DISTINCT x.job FROM (SELECT c.id AS origin, c.server_job_id AS job \
-     FROM computation c WHERE c.source_file_id IN (SELECT value FROM json_each(?1)) \
-     AND c.server_job_id IS NOT NULL UNION SELECT o.id, o.server_job_id FROM computation c \
-     JOIN computation o ON o.id = c.reused_from JOIN batch ob ON ob.id = o.batch_id \
-     WHERE c.source_file_id IN (SELECT value FROM json_each(?1)) \
-     AND o.server_job_id IS NOT NULL AND ob.deleted_at IS NOT NULL) x \
-     WHERE NOT EXISTS (SELECT 1 FROM computation u JOIN batch ub ON ub.id = u.batch_id \
-     WHERE u.reused_from = x.origin AND ub.deleted_at IS NULL \
-     AND u.source_file_id NOT IN (SELECT value FROM json_each(?1))) ORDER BY x.job";
-
-const IMAGES: &str = "SELECT DISTINCT s.server_image_id FROM source_file s \
-     WHERE s.id IN (SELECT value FROM json_each(?1)) AND s.server_image_id IS NOT NULL \
-     AND NOT EXISTS (SELECT 1 FROM source_file o JOIN batch b ON b.id = o.batch_id \
-     WHERE o.account_id = s.account_id AND o.server_image_id = s.server_image_id \
-     AND b.deleted_at IS NULL AND o.id NOT IN (SELECT value FROM json_each(?1))) \
-     ORDER BY s.server_image_id";
-
-const RELEASE_LEDGER: &str = "DELETE FROM ledger_entry WHERE computation_id IN \
-     (SELECT id FROM computation WHERE source_file_id IN (SELECT value FROM json_each(?1)))";
-
-const MEMBER_REPORTS: &str = "SELECT DISTINCT r.id FROM computation c \
-     JOIN report_member m ON m.computation_id = c.id JOIN report r ON r.id = m.report_id \
-     WHERE c.source_file_id IN (SELECT value FROM json_each(?1)) AND r.deleted_at IS NULL";
-
-const BATCH_REPORTS: &str =
-    "SELECT id FROM report WHERE batch_id = ?1 AND deleted_at IS NULL ORDER BY id";
-
-const SAVED_PARTS: &str = "SELECT id, file_path AS path, max(size, 0) AS size, sha256 \
-     FROM report_part \
-     WHERE report_id IN (SELECT value FROM json_each(?1)) AND state = 'saved' \
-     AND file_path IS NOT NULL AND size IS NOT NULL AND sha256 IS NOT NULL ORDER BY id";
-
-const HIDE_REPORTS: &str = "UPDATE report SET deleted_at = ?2 \
-     WHERE id IN (SELECT value FROM json_each(?1))";
-
-const STOP_PARTS: &str = "UPDATE report_part SET state = 'failed', error = 'discarded' \
-     WHERE report_id IN (SELECT value FROM json_each(?1)) AND state IN ('requested', 'not_saved')";
-
-const TRASH: &str = "INSERT INTO batch (account_id, origin, batch_key, label, label_sort, open, \
-     opened_at, closed_at, sort_at, report_settings, app_version, deleted_at, delete_on_server) \
-     SELECT account_id, 'one_off', 'deleted', '', ?4, 0, ?2, ?2, ?3, '{}', app_version, ?2, ?5 \
-     FROM batch WHERE id = ?1 RETURNING id";
-
-const RECOUNT: &str = "UPDATE batch SET \
-     files = (SELECT count(*) FROM source_file WHERE batch_id = ?1), \
-     done = (SELECT count(*) FROM computation WHERE batch_id = ?1 AND state = 'done'), \
-     failed = (SELECT count(*) FROM computation WHERE batch_id = ?1 AND state = 'failed'), \
-     problems = (SELECT count(*) FROM source_file WHERE batch_id = ?1 \
-     AND state IN ('rejected', 'unreadable')) + (SELECT count(*) FROM computation \
-     WHERE batch_id = ?1 AND state IN ('failed', 'unavailable', 'lost')), \
-     active_count = (SELECT count(*) FROM computation WHERE batch_id = ?1 \
-     AND state IN ('queued', 'submitting', 'computing')), \
-     reports_total = (SELECT count(*) FROM report_part p JOIN report r ON r.id = p.report_id \
-     WHERE r.batch_id = ?1 AND r.deleted_at IS NULL), \
-     reports_saved = (SELECT count(*) FROM report_part p JOIN report r ON r.id = p.report_id \
-     WHERE r.batch_id = ?1 AND r.deleted_at IS NULL AND p.state = 'saved'), \
-     reports_problem = (SELECT count(*) FROM report_part p JOIN report r ON r.id = p.report_id \
-     WHERE r.batch_id = ?1 AND r.deleted_at IS NULL AND p.state IN ('not_saved', 'failed')), \
-     reports_stale = (SELECT count(*) FROM report_part p JOIN report r ON r.id = p.report_id \
-     WHERE r.batch_id = ?1 AND r.deleted_at IS NULL AND r.stale = 1 AND r.replaced_by IS NULL) \
-     WHERE id = ?1";
 
 fn deleted_event(
     request: DeleteRequest,
@@ -111,9 +40,11 @@ impl SqlTx<'_> {
     fn live_batch(&self, batch: BatchId) -> Result<(bool, String), TxError> {
         let found = self
             .tx
-            .query_row(LIVE_BATCH, [batch.0, self.account()], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })
+            .query_row(
+                sql!("delete/live_batch"),
+                [batch.0, self.account()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
             .optional()
             .tx()?;
         found.ok_or(TxError::NotFound)
@@ -122,9 +53,11 @@ impl SqlTx<'_> {
     fn image_label(&self, batch: BatchId, file: SourceFileId) -> Result<String, TxError> {
         let found = self
             .tx
-            .query_row(IMAGE_LABEL, [file.0, batch.0, self.account()], |row| {
-                row.get(0)
-            })
+            .query_row(
+                sql!("delete/image_label"),
+                [file.0, batch.0, self.account()],
+                |row| row.get(0),
+            )
             .optional()
             .tx()?;
         found.ok_or(TxError::NotFound)
@@ -143,7 +76,7 @@ impl SqlTx<'_> {
     }
 
     fn saved_parts(&self, reports: &str) -> Result<Vec<MovablePart>, TxError> {
-        self.records(SAVED_PARTS, [reports])
+        self.records(sql!("delete/saved_parts"), [reports])
     }
 
     fn hide_reports(
@@ -158,8 +91,8 @@ impl SqlTx<'_> {
         } else {
             Vec::new()
         };
-        self.run(HIDE_REPORTS, params![list, now.0])?;
-        self.run(STOP_PARTS, [&list])?;
+        self.run(sql!("delete/hide_reports"), params![list, now.0])?;
+        self.run(sql!("delete/stop_parts"), [&list])?;
         Ok(parts)
     }
 
@@ -179,18 +112,18 @@ impl SqlTx<'_> {
         let trash: i64 = self
             .tx
             .query_row(
-                TRASH,
+                sql!("delete/trash"),
                 params![batch.0, now.0, sort_at, sort_key(""), server],
                 |row| row.get(0),
             )
             .tx()?;
-        self.run(sql::MOVE_MEMBER, [file.0, trash])?;
+        self.run(sql!("delete/move_member"), [file.0, trash])?;
         self.run(
             "UPDATE computation SET batch_id = ?2 WHERE source_file_id = ?1",
             [file.0, trash],
         )?;
-        self.run(RECOUNT, [batch.0])?;
-        self.run(RECOUNT, [trash])?;
+        self.run(sql!("delete/recount"), [batch.0])?;
+        self.run(sql!("delete/recount"), [trash])?;
         write_search_doc(self.tx, batch.0).tx()
     }
 
@@ -208,12 +141,12 @@ impl SqlTx<'_> {
 
     fn affected_reports(&self, request: DeleteRequest, files: &str) -> Result<Vec<i64>, TxError> {
         let mut reports: Vec<i64> = if request.report_files {
-            self.column(MEMBER_REPORTS, [files])?
+            self.column(sql!("delete/member_reports"), [files])?
         } else {
             Vec::new()
         };
         if let DeleteTarget::Series(batch) = request.target {
-            reports.extend(self.column::<i64>(BATCH_REPORTS, [batch.0])?);
+            reports.extend(self.column::<i64>(sql!("delete/batch_reports"), [batch.0])?);
         }
         reports.sort_unstable();
         reports.dedup();
@@ -246,7 +179,7 @@ impl SqlTx<'_> {
                 if open {
                     BatchRepo::close(self, batch, ClosureReason::Manual, now)?;
                 }
-                Ok((self.column(FILES, [batch.0])?, label))
+                Ok((self.column(sql!("delete/files"), [batch.0])?, label))
             }
             DeleteTarget::Image(_, file) => Ok((vec![file.0], self.image_label(batch, file)?)),
         }
@@ -260,9 +193,9 @@ impl SqlTx<'_> {
         let (files, label) = self.members(request.target, now)?;
         self.stop_work(&files, now)?;
         let list = id_list(&files, |id| id);
-        let jobs: Vec<String> = self.column(JOBS, [&list])?;
-        let server_images: Vec<String> = self.column(IMAGES, [&list])?;
-        self.run(RELEASE_LEDGER, [&list])?;
+        let jobs: Vec<String> = self.column(sql!("delete/jobs"), [&list])?;
+        let server_images: Vec<String> = self.column(sql!("delete/images"), [&list])?;
+        self.run(sql!("delete/release_ledger"), [&list])?;
         let reports = self.affected_reports(request, &list)?;
         let parts = self.hide_reports(&reports, request.report_files, now)?;
         self.remove_target(request, now)?;

@@ -8,25 +8,11 @@ use super::counters;
 use crate::codec::{COMPUTATION_STATES, computation_state, decode};
 use crate::errors::SqlResult;
 
-const INSERT_COMPUTATION: &str = "INSERT INTO computation (account_id, batch_id, source_file_id, \
-     model_choice_key, model_version, state, reason, reused_from, done_at, next_attempt_at, \
-     app_version) SELECT ?1, s.batch_id, s.id, ?3, ?4, \
-     CASE WHEN ?8 IS NULL THEN 'queued' ELSE 'done' END, \
-     CASE WHEN ?8 IS NULL THEN NULL ELSE 'reused' END, ?8, \
-     CASE WHEN ?8 IS NULL THEN NULL ELSE ?5 END, ?5, ?6 FROM source_file s \
-     WHERE s.id = ?2 AND s.account_id = ?1 AND s.batch_id = ?7 RETURNING id";
-
-const UPDATE_STATE: &str = "UPDATE computation SET state = ?2, reason = ?3, \
-     next_attempt_at = CASE WHEN ?2 IN ('queued', 'submitting') THEN ?4 ELSE next_attempt_at END, \
-     next_poll_at = CASE WHEN ?2 = 'computing' THEN ?4 ELSE next_poll_at END, \
-     done_at = CASE WHEN ?2 = 'done' THEN ?4 ELSE done_at END \
-     WHERE id = ?1";
-
 impl ComputationRepo for SqlTx<'_> {
     fn add(&mut self, computation: &NewComputation) -> Result<ComputationId, TxError> {
         let id: i64 = self
             .tx
-            .prepare_cached(INSERT_COMPUTATION)
+            .prepare_cached(sql!("pipeline/insert_computation"))
             .and_then(|mut statement| {
                 statement.query_row(
                     params![
@@ -44,9 +30,7 @@ impl ComputationRepo for SqlTx<'_> {
             })
             .tx()?;
         self.run(
-            "UPDATE computation SET superseded_by = ?1 WHERE source_file_id = ?2 \
-             AND model_choice_key = ?3 AND state = 'superseded' AND superseded_by IS NULL \
-             AND id <> ?1",
+            sql!("pipeline/link_successor"),
             params![
                 id,
                 computation.source_file_id.0,
@@ -90,7 +74,7 @@ impl ComputationRepo for SqlTx<'_> {
         let after = before.apply(event)?;
         let (code, detail) = computation_state(after);
         self.tx
-            .prepare_cached(UPDATE_STATE)
+            .prepare_cached(sql!("pipeline/update_state"))
             .and_then(|mut statement| statement.execute(params![id.0, code, detail, now.0]))
             .tx()?;
         let change = (

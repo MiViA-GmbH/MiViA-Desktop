@@ -11,14 +11,6 @@ use crate::codec::{
     label_rule, parse_label_rule, parse_path, report_folder, report_folder_columns,
 };
 use crate::errors::SqlResult;
-use crate::sql;
-
-const INSERT_FOLDER: &str = "INSERT INTO watched_folder (account_id, path, path_key, position, \
-     quiet_period, label_rule, report_settings, report_folder_mode, report_folder_name, \
-     report_folder_path) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) RETURNING id";
-
-const INSERT_CHOICE: &str = "INSERT INTO folder_model_choice (folder_id, model_choice_key, \
-     model_id, customization_id, position) VALUES (?1, ?2, ?3, ?4, ?5)";
 
 type RawFolder = (
     (i64, String, bool, i64, String, Option<i64>),
@@ -61,7 +53,7 @@ fn folder_row(raw: RawFolder) -> Result<FolderRow, TxError> {
 
 impl SqlTx<'_> {
     fn insert_folder_choices(&self, folder: i64, add: &NewFolder) -> Result<(), TxError> {
-        let mut insert = self.tx.prepare_cached(INSERT_CHOICE).tx()?;
+        let mut insert = self.tx.prepare_cached(sql!("folders/insert_choice")).tx()?;
         for (position, choice) in add.model_choices.iter().enumerate() {
             insert
                 .execute(params![
@@ -88,9 +80,7 @@ impl SqlTx<'_> {
             .tx()?;
         self.tx
             .execute(
-                "UPDATE source_file SET path = ?2 || substr(path, ?3 + 1) \
-                 WHERE batch_id IN (SELECT id FROM batch WHERE folder_id = ?1) \
-                 AND substr(path, 1, ?3) = ?4",
+                sql!("folders/rebase_images"),
                 params![id.0, to, length, from],
             )
             .tx()?;
@@ -130,8 +120,7 @@ impl SqlTx<'_> {
         let json = serde_json::to_string(&dismissed).map_err(|_| TxError::Conflict)?;
         self.tx
             .execute(
-                "UPDATE watched_folder SET marker_conflict = NULL, marker_dismissed = ?3 \
-                 WHERE id = ?1 AND account_id = ?2",
+                sql!("folders/dismiss_marker"),
                 params![id.0, self.account(), json],
             )
             .tx()?;
@@ -142,7 +131,7 @@ impl SqlTx<'_> {
     fn get_folder(&self, id: FolderId) -> Result<FolderRow, TxError> {
         let raw = self
             .tx
-            .prepare_cached(&sql::folder_by_id())
+            .prepare_cached(sql!("folders/folder_by_id"))
             .and_then(|mut statement| {
                 statement.query_row(params![self.account(), id.0], raw_folder)
             })
@@ -156,7 +145,7 @@ impl FolderRepo for SqlTx<'_> {
         let (mode, name, custom) = report_folder_columns(&folder.report_folder);
         let id: i64 = self
             .tx
-            .prepare_cached(INSERT_FOLDER)
+            .prepare_cached(sql!("folders/insert_folder"))
             .and_then(|mut statement| {
                 statement.query_row(
                     params![
@@ -187,7 +176,7 @@ impl FolderRepo for SqlTx<'_> {
     fn list(&mut self) -> Result<Vec<FolderRow>, TxError> {
         let raws = self
             .tx
-            .prepare_cached(&sql::folder_rows())
+            .prepare_cached(sql!("folders/folder_rows"))
             .and_then(|mut statement| {
                 statement
                     .query_map([self.account()], raw_folder)?
@@ -224,9 +213,7 @@ impl FolderRepo for SqlTx<'_> {
                 self.rebase_folder(id, path)?;
                 self.tx
                     .execute(
-                        "UPDATE watched_folder SET path = ?3, path_key = ?4, missing_since = NULL, \
-                         waiting_network_since = NULL \
-                         WHERE id = ?1 AND account_id = ?2",
+                        sql!("folders/move_folder"),
                         params![id.0, self.account(), path.to_string(), path.key()],
                     )
                     .tx()?;

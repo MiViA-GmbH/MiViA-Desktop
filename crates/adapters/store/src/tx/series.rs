@@ -12,7 +12,6 @@ use super::counters;
 use super::intake::Seed;
 use crate::codec::parse_path;
 use crate::errors::SqlResult;
-use crate::sql;
 
 fn open_row(row: &Row<'_>) -> rusqlite::Result<OpenBatchRow> {
     Ok(OpenBatchRow {
@@ -29,7 +28,10 @@ fn open_row(row: &Row<'_>) -> rusqlite::Result<OpenBatchRow> {
 
 impl SqlTx<'_> {
     pub(super) fn open_batch_rows(&self) -> Result<Vec<OpenBatchRow>, TxError> {
-        let mut statement = self.tx.prepare_cached(sql::OPEN_BATCH_ROWS).tx()?;
+        let mut statement = self
+            .tx
+            .prepare_cached(sql!("intake/open_batch_rows"))
+            .tx()?;
         statement
             .query_map([self.account()], open_row)
             .and_then(Iterator::collect)
@@ -37,16 +39,17 @@ impl SqlTx<'_> {
     }
 
     pub(super) fn paths_in(&self, batch: BatchId) -> Result<Vec<WinPath>, TxError> {
-        let texts: Vec<String> =
-            self.column(sql::MEMBER_PATHS, params![batch.0, self.account()])?;
+        let texts: Vec<String> = self.column(
+            sql!("intake/member_paths"),
+            params![batch.0, self.account()],
+        )?;
         texts.iter().map(|text| parse_path(text)).collect()
     }
 
     pub(super) fn set_label(&self, batch: BatchId, label: &str) -> Result<(), TxError> {
         self.tx
             .execute(
-                "UPDATE batch SET label = ?3, label_sort = ?4 \
-                 WHERE id = ?1 AND account_id = ?2 AND label_user_set = 0",
+                sql!("intake/set_series_label"),
                 params![batch.0, self.account(), label, sort_key(label)],
             )
             .tx()
@@ -69,15 +72,14 @@ impl SqlTx<'_> {
     }
 
     pub(super) fn carry_detected(&mut self, from: BatchId, now: Timestamp) -> Result<(), TxError> {
-        let detected: Vec<i64> = self.column(sql::DETECTED_IN_BATCH, [from.0])?;
+        let detected: Vec<i64> = self.column(sql!("intake/detected_in_batch"), [from.0])?;
         if detected.is_empty() {
             return Ok(());
         }
         let (folder, key, label, app_version): (i64, String, String, String) = self
             .tx
             .query_row(
-                "SELECT folder_id, batch_key, label, app_version FROM batch \
-                 WHERE id = ?1 AND account_id = ?2",
+                sql!("intake/series_to_carry"),
                 [from.0, self.account()],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
@@ -94,7 +96,9 @@ impl SqlTx<'_> {
             counters::source_file(None),
         );
         for id in detected {
-            self.tx.execute(sql::MOVE_MEMBER, [id, to.0]).tx()?;
+            self.tx
+                .execute(sql!("delete/move_member"), [id, to.0])
+                .tx()?;
             self.batch_changed(from.0, moved, now)?;
             self.batch_changed(to.0, (moved.1, moved.0), now)?;
         }

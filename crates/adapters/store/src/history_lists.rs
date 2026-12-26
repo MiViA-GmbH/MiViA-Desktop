@@ -12,7 +12,6 @@ use rusqlite::{Row, Transaction, params};
 
 use crate::screens;
 use crate::sql::PAGE_SIZE;
-use crate::sql::history as sql;
 
 fn split_cursor(after: Option<&str>) -> (i64, i64) {
     after
@@ -64,7 +63,9 @@ fn analysis(tx: &Transaction<'_>, head: &Head) -> rusqlite::Result<AnalysisView>
 }
 
 fn custom_row(tx: &Transaction<'_>, id: i64) -> rusqlite::Result<CustomReportRow> {
-    let head = tx.prepare_cached(sql::CUSTOM_ROW)?.query_row([id], head)?;
+    let head = tx
+        .prepare_cached(sql!("history/custom_row"))?
+        .query_row([id], head)?;
     Ok(CustomReportRow {
         analysis: analysis(tx, &head)?,
         id: head.id.to_string(),
@@ -86,7 +87,7 @@ fn custom_window(
     (key, id): (i64, i64),
     limit: i64,
 ) -> rusqlite::Result<Vec<Windowed>> {
-    tx.prepare_cached(sql::CUSTOM_WINDOW)?
+    tx.prepare_cached(sql!("history/custom_window"))?
         .query_map(params![scope.0.0, key, id, limit], |row| {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?))
         })?
@@ -154,7 +155,7 @@ pub(crate) fn batch_events(
 ) -> rusqlite::Result<HistoryEventsPage> {
     let before = after.and_then(|id| id.parse().ok()).unwrap_or(i64::MAX);
     let mut events = tx
-        .prepare_cached(sql::BATCH_EVENTS)?
+        .prepare_cached(sql!("history/batch_events"))?
         .query_map(params![scope.0.0, batch, before, PAGE_SIZE + 1], event)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let page = usize::try_from(PAGE_SIZE).unwrap_or(usize::MAX);

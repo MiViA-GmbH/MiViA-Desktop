@@ -12,7 +12,6 @@ use serde::de::DeserializeOwned;
 use super::SqlTx;
 use super::counters::Counts;
 use crate::errors::{SqlResult, record_error};
-use crate::sql::reports as sql;
 
 pub(super) struct PartHead {
     pub(super) report: i64,
@@ -68,7 +67,7 @@ struct RequestRecord {
 impl SqlTx<'_> {
     pub(super) fn part_head(&self, id: ReportPartId) -> Result<PartHead, TxError> {
         self.tx
-            .query_row(sql::PART_HEAD, [id.0, self.account()], |row| {
+            .query_row(sql!("reports/part_head"), [id.0, self.account()], |row| {
                 Ok(PartHead {
                     report: row.get(0)?,
                     format: row.get(1)?,
@@ -83,7 +82,7 @@ impl SqlTx<'_> {
     }
 
     pub(super) fn report_in_flight(&self) -> Result<bool, TxError> {
-        let found: Vec<i64> = self.column(sql::IN_FLIGHT, [])?;
+        let found: Vec<i64> = self.column(sql!("reports/in_flight"), [])?;
         Ok(!found.is_empty())
     }
 
@@ -93,7 +92,7 @@ impl SqlTx<'_> {
         range: (i64, i64),
     ) -> Result<Vec<PartMember>, TxError> {
         self.rows(
-            sql::PART_MEMBERS,
+            sql!("reports/part_members"),
             params![report, range.0, range.1],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
@@ -123,7 +122,7 @@ impl SqlTx<'_> {
             return Ok(None);
         }
         let due = params![self.account(), now.0];
-        let found = self.readable_parts::<RequestRecord>(sql::NEXT_REQUEST, due)?;
+        let found = self.readable_parts::<RequestRecord>(sql!("reports/next_request"), due)?;
         match found.into_iter().next() {
             None => Ok(None),
             Some(Err(part)) => Ok(Some(Err(part))),
@@ -144,7 +143,10 @@ impl SqlTx<'_> {
             Vec::new()
         };
         let replaces = self
-            .column(sql::REPLACES, params![report, record.format.into_str()])?
+            .column(
+                sql!("reports/replaces"),
+                params![report, record.format.into_str()],
+            )?
             .pop();
         Ok(RequestRow {
             id: record.id,
@@ -162,8 +164,9 @@ impl SqlTx<'_> {
     }
 
     fn omitted(&self, report: i64) -> Result<Vec<(String, OmittedReason)>, TxError> {
-        let rows: Vec<(String, String)> =
-            self.rows(sql::OMITTED, [report], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let rows: Vec<(String, String)> = self.rows(sql!("reports/omitted"), [report], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
         rows.into_iter()
             .map(|(label, code)| {
                 code.parse()
@@ -177,11 +180,11 @@ impl SqlTx<'_> {
         if self.is_blocked(Gate::ReportDownload)? {
             return Ok(Vec::new());
         }
-        self.readable_parts(sql::POLL_DUE, params![self.account(), now.0])
+        self.readable_parts(sql!("reports/poll_due"), params![self.account(), now.0])
     }
 
     pub(super) fn first_poll(&self) -> Result<Option<Timestamp>, TxError> {
-        let next: Vec<Option<i64>> = self.column(sql::NEXT_POLL, [self.account()])?;
+        let next: Vec<Option<i64>> = self.column(sql!("reports/next_poll"), [self.account()])?;
         Ok(next.into_iter().flatten().next().map(Timestamp))
     }
 
@@ -217,12 +220,7 @@ impl SqlTx<'_> {
             Rerequest::Cancelled => i64::from(head.rerequests) + 1,
             Rerequest::TryAgain => 0,
         };
-        self.run(
-            "UPDATE report_part SET next_attempt_at = 0, rerequests = ?2, \
-             server_report_id = CASE WHEN staging_path IS NULL THEN NULL \
-             ELSE server_report_id END WHERE id = ?1",
-            params![id.0, rerequests],
-        )?;
+        self.run(sql!("reports/ask_again"), params![id.0, rerequests])?;
         Ok(after)
     }
 
@@ -241,14 +239,11 @@ impl SqlTx<'_> {
         };
         self.renumber_after(&head)?;
         self.run(
-            "UPDATE report_part SET member_to = ?2, split = 1, server_report_id = NULL, \
-             next_attempt_at = 0 WHERE id = ?1",
+            sql!("reports/keep_first_half"),
             params![id.0, wide(first.end)],
         )?;
         self.run(
-            "INSERT INTO report_part (report_id, part_no, part_count, format, member_from, \
-             member_to, state, split, app_version) SELECT report_id, part_no + 1, part_count, \
-             format, ?2, ?3, 'requested', 1, app_version FROM report_part WHERE id = ?1",
+            sql!("reports/insert_second_half"),
             params![id.0, wide(second.start), wide(second.end)],
         )?;
         let batch: Option<i64> = self
@@ -269,18 +264,15 @@ impl SqlTx<'_> {
 
     fn renumber_after(&self, head: &PartHead) -> Result<(), TxError> {
         self.run(
-            "UPDATE report_part SET part_no = -(part_no + 1) \
-             WHERE report_id = ?1 AND format = ?2 AND part_no > ?3",
+            sql!("reports/free_next_numbers"),
             params![head.report, head.format, head.number],
         )?;
         self.run(
-            "UPDATE report_part SET part_no = -part_no \
-             WHERE report_id = ?1 AND format = ?2 AND part_no < 0",
+            sql!("reports/take_next_numbers"),
             params![head.report, head.format],
         )?;
         self.run(
-            "UPDATE report_part SET part_count = part_count + 1 \
-             WHERE report_id = ?1 AND format = ?2",
+            sql!("reports/count_one_more_part"),
             params![head.report, head.format],
         )
     }

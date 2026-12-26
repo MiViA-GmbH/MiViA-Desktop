@@ -1,3 +1,14 @@
+macro_rules! sql {
+    ($name:literal) => {
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/src/sql/",
+            $name,
+            ".sql"
+        ))
+    };
+}
+
 mod backup;
 mod codec;
 mod config;

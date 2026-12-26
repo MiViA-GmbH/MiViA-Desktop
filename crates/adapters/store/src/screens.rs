@@ -13,7 +13,6 @@ use rusqlite::{OptionalExtension as _, Row, Transaction, params};
 
 use crate::codec::{parse_hold_reason, report_folder};
 use crate::queries::summaries;
-use crate::sql::{self, screens};
 
 fn conversion(error: impl std::error::Error + Send + Sync + 'static) -> rusqlite::Error {
     rusqlite::Error::ToSqlConversionFailure(Box::new(error))
@@ -69,7 +68,7 @@ fn folder_view(
     let root = WinPath::parse(&row.path).map_err(|_| conversion(std::fmt::Error))?;
     let last = summaries(
         tx,
-        &screens::last_closed_of_folder(),
+        sql!("screens/last_closed_of_folder"),
         params![scope.0.0, row.id],
     )?;
     let open_series = open
@@ -102,13 +101,13 @@ fn folder_view(
 
 fn latest_part(tx: &Transaction<'_>, series: &BatchSummary) -> rusqlite::Result<Option<String>> {
     let id: Option<i64> = tx
-        .prepare_cached(screens::LATEST_SAVED_PART)?
+        .prepare_cached(sql!("screens/latest_saved_part"))?
         .query_row([series.id.parse::<i64>().unwrap_or(0)], |row| row.get(0))?;
     Ok(id.map(|id| id.to_string()))
 }
 
 fn folder_rows(tx: &Transaction<'_>, scope: AccountScope) -> rusqlite::Result<Vec<FolderRow>> {
-    tx.prepare_cached(screens::FOLDER_VIEWS)?
+    tx.prepare_cached(sql!("screens/folder_views"))?
         .query_map([scope.0.0], folder_row)?
         .collect()
 }
@@ -118,7 +117,7 @@ pub(crate) fn folders(
     scope: AccountScope,
 ) -> rusqlite::Result<Vec<FolderView>> {
     let rows = folder_rows(tx, scope)?;
-    let open = summaries(tx, &sql::history_head(), [scope.0.0])?;
+    let open = summaries(tx, sql!("history/history_head"), [scope.0.0])?;
     rows.into_iter()
         .map(|row| folder_view(tx, scope, row, &open))
         .collect()
@@ -126,7 +125,7 @@ pub(crate) fn folders(
 
 pub(crate) fn holds(tx: &Transaction<'_>, scope: AccountScope) -> rusqlite::Result<Vec<HoldView>> {
     let rows = tx
-        .prepare_cached(screens::HOLDS)?
+        .prepare_cached(sql!("screens/holds"))?
         .query_map([scope.0.0], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
         })?
@@ -147,7 +146,7 @@ fn series_item(tx: &Transaction<'_>, summary: &BatchSummary) -> rusqlite::Result
         id: summary.id.clone(),
         label: summary.label.clone(),
     };
-    let part = tx.prepare_cached(screens::PROBLEM_PART)?.query_row(
+    let part = tx.prepare_cached(sql!("screens/problem_part"))?.query_row(
         [summary.id.parse::<i64>().unwrap_or(0)],
         |row| {
             Ok((
@@ -175,7 +174,7 @@ fn series_item(tx: &Transaction<'_>, summary: &BatchSummary) -> rusqlite::Result
 }
 
 fn first_problem(tx: &Transaction<'_>, series: &str) -> rusqlite::Result<Option<ProblemImage>> {
-    tx.prepare_cached(screens::FIRST_PROBLEM_IMAGE)?
+    tx.prepare_cached(sql!("screens/first_problem_image"))?
         .query_row([series.parse::<i64>().unwrap_or(0)], |row| {
             Ok(ProblemImage {
                 item_id: row.get::<_, i64>(0)?.to_string(),
@@ -216,8 +215,10 @@ pub(crate) fn attention(
         .into_iter()
         .filter_map(folder_attention)
         .collect();
-    let series = summaries(tx, &sql::attention_series(), [scope.0.0])?;
-    let counted: u32 = tx.query_row(sql::ATTENTION_COUNT, [scope.0.0], |row| row.get(0))?;
+    let series = summaries(tx, sql!("screens/attention_series"), [scope.0.0])?;
+    let counted: u32 = tx.query_row(sql!("screens/attention_count"), [scope.0.0], |row| {
+        row.get(0)
+    })?;
     let total = counted + u32::try_from(missing.len()).unwrap_or(u32::MAX);
     let mut items = missing;
     for (summary, _) in &series {
@@ -236,7 +237,7 @@ pub(crate) fn attention(
 }
 
 pub(crate) fn analyses(tx: &Transaction<'_>, batch: i64) -> rusqlite::Result<Vec<AnalysisView>> {
-    tx.prepare_cached(screens::BATCH_ANALYSES)?
+    tx.prepare_cached(sql!("screens/batch_analyses"))?
         .query_map([batch], |row| {
             let names: String = row.get(2)?;
             Ok(AnalysisView {
@@ -281,10 +282,10 @@ pub(crate) fn reports(
     batch: i64,
 ) -> rusqlite::Result<Vec<ReportView>> {
     let heads = tx
-        .prepare_cached(screens::SERIES_REPORTS)?
+        .prepare_cached(sql!("screens/series_reports"))?
         .query_map(params![scope.0.0, batch], report_head)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut parts = tx.prepare_cached(screens::REPORT_PARTS)?;
+    let mut parts = tx.prepare_cached(sql!("screens/report_parts"))?;
     heads
         .into_iter()
         .map(|head| {

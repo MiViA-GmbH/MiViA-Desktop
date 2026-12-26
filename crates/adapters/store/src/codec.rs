@@ -206,13 +206,10 @@ where
     Ok(code.and_then(|code| code.parse().ok()))
 }
 
-pub(crate) fn root_of(folder: Option<&str>, file: &WinPath) -> Result<WinPath, TxError> {
-    match folder {
-        Some(text) => parse_path(text),
-        None => file
-            .parent()
-            .ok_or_else(|| corrupt("path", &file.to_string(), None)),
-    }
+pub(crate) fn root_of(folder: Option<WinPath>, file: &WinPath) -> Result<WinPath, TxError> {
+    folder
+        .or_else(|| file.parent())
+        .ok_or_else(|| corrupt("path", &file.to_string(), None))
 }
 
 pub(crate) const SOURCE_STATES: [SourceFileState; 15] = [

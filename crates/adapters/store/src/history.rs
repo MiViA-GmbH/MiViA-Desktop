@@ -9,7 +9,7 @@ use rusqlite::{OptionalExtension, Row, Transaction};
 
 use crate::history_rows::{by_id, head, report_id_matches, row};
 use crate::sql::PAGE_SIZE;
-use crate::sql::history::{self as sql, Plan, is_label, window};
+use crate::sql::history::{Plan, driver, is_label, window};
 
 struct Candidate {
     id: i64,
@@ -106,7 +106,7 @@ fn body(
     plan: &mut Plan<'_>,
     after: Option<&HistoryCursor>,
 ) -> rusqlite::Result<(Vec<i64>, Option<HistoryCursor>)> {
-    let label = is_label(sql::driver(plan));
+    let label = is_label(driver(plan));
     plan.after =
         after.and_then(|after| Some((key_value(&after.key, label)?, after.id.parse().ok()?)));
     let window = window(plan);
@@ -205,7 +205,7 @@ pub(crate) fn list(
 
 pub(crate) fn renamable(tx: &Transaction<'_>, batch: i64) -> rusqlite::Result<bool> {
     Ok(tx
-        .prepare_cached(sql::RENAMABLE)?
+        .prepare_cached(sql!("history/renamable"))?
         .query_row([batch], |row| row.get(0))
         .optional()?
         .unwrap_or(false))

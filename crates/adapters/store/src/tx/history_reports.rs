@@ -14,21 +14,6 @@ use super::reports::Member;
 use crate::codec::{COMPUTATION_STATES, computation_state, decode};
 use crate::errors::SqlResult;
 
-const INSERT_CUSTOM: &str = "INSERT INTO report (account_id, kind, model_choice_key, \
-     custom_name, formats, language, decimal_separator, include_images, timezone, state, \
-     created_at, app_version, folder) \
-     VALUES (?1, 'custom', ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'creating', ?9, ?10, ?11) RETURNING id";
-
-const COPY_REPORT: &str = "INSERT INTO report (account_id, kind, batch_id, model_choice_key, \
-     custom_name, order_by, formats, language, decimal_separator, include_images, timezone, \
-     state, replaces, update_no, folder, created_at, app_version) \
-     SELECT account_id, kind, batch_id, model_choice_key, custom_name, order_by, formats, \
-     language, decimal_separator, include_images, timezone, 'creating', id, update_no + 1, \
-     folder, ?2, app_version FROM report WHERE id = ?1 RETURNING id";
-
-const SUCCESSOR: &str = "SELECT c.superseded_by, c.state, c.reason, s.state = 'rejected' \
-     FROM computation c JOIN source_file s ON s.id = c.source_file_id WHERE c.id = ?1";
-
 const LOOP_GUARD: usize = 1000;
 
 type StaleHead = (Option<i64>, String, bool, Option<i64>);
@@ -103,7 +88,7 @@ impl SqlTx<'_> {
             report.folder.to_string()
         ];
         self.tx
-            .prepare_cached(INSERT_CUSTOM)
+            .prepare_cached(sql!("reports/insert_custom"))
             .and_then(|mut statement| statement.query_row(values, |row| row.get(0)))
             .tx()
     }
@@ -123,7 +108,7 @@ impl SqlTx<'_> {
         for _ in 0..LOOP_GUARD {
             let (next, state, reason, rejected): (Option<i64>, String, Option<String>, bool) = self
                 .tx
-                .query_row(SUCCESSOR, [current], |row| {
+                .query_row(sql!("reports/successor"), [current], |row| {
                     Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
                 })
                 .tx()?;
@@ -149,7 +134,7 @@ impl SqlTx<'_> {
         let head: Option<StaleHead> = self
             .tx
             .query_row(
-                "SELECT batch_id, formats, stale, replaced_by FROM report WHERE id = ?1 AND account_id = ?2 AND deleted_at IS NULL",
+                sql!("reports/report_to_update"),
                 [id.0, self.account()],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
@@ -162,11 +147,10 @@ impl SqlTx<'_> {
     }
 
     fn successors(&self, id: ReportId) -> Result<Vec<(i64, String, Membership)>, TxError> {
-        let old: Vec<(i64, String)> = self.rows(
-            "SELECT m.computation_id, m.label FROM report_member m JOIN computation c ON c.id = m.computation_id JOIN batch b ON b.id = c.batch_id WHERE m.report_id = ?1 AND b.deleted_at IS NULL ORDER BY m.seq",
-            [id.0],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )?;
+        let old: Vec<(i64, String)> =
+            self.rows(sql!("reports/members_to_update"), [id.0], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?;
         old.into_iter()
             .map(|(computation, label)| {
                 let (computation, member) = self.latest(computation)?;
@@ -184,7 +168,9 @@ impl SqlTx<'_> {
         let latest = self.successors(id)?;
         let new_id: i64 = self
             .tx
-            .query_row(COPY_REPORT, params![id.0, now.0], |row| row.get(0))
+            .query_row(sql!("reports/copy_report"), params![id.0, now.0], |row| {
+                row.get(0)
+            })
             .tx()?;
         let parts = self.add_parts(new_id, &ordered_members(&latest), &formats)?;
         let old_parts: Vec<i64> = self.column(

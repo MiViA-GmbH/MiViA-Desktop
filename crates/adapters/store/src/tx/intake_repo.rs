@@ -24,10 +24,7 @@ impl IntakeRepo for SqlTx<'_> {
 
     fn touch(&mut self, id: SourceFileId, next_attempt_at: Timestamp) -> Result<(), TxError> {
         self.tx
-            .prepare_cached(
-                "UPDATE source_file SET next_attempt_at = ?3, attempts = 0 \
-                 WHERE id = ?1 AND account_id = ?2 AND state = 'detected'",
-            )
+            .prepare_cached(sql!("intake/check_image_again"))
             .and_then(|mut statement| {
                 statement.execute(params![id.0, self.account(), next_attempt_at.0])
             })
@@ -64,7 +61,7 @@ impl IntakeRepo for SqlTx<'_> {
 
     fn next_probe_at(&mut self) -> Result<Option<Timestamp>, TxError> {
         self.tx
-            .prepare_cached(crate::sql::NEXT_PROBE)
+            .prepare_cached(sql!("intake/next_probe"))
             .and_then(|mut statement| {
                 statement
                     .query_row([self.account()], |row| row.get::<_, Option<i64>>(0))

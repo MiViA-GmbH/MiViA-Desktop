@@ -22,6 +22,7 @@ mod report_repo;
 mod report_save;
 mod reports;
 mod series;
+mod statements;
 mod telemetry;
 mod upkeep;
 
@@ -79,12 +80,8 @@ impl<'a> SqlTx<'a> {
 }
 
 pub(crate) fn id_list<T: Copy>(ids: &[T], raw: fn(T) -> i64) -> String {
-    let joined = ids
-        .iter()
-        .map(|id| raw(*id).to_string())
-        .collect::<Vec<_>>()
-        .join(",");
-    format!("[{joined}]")
+    let ids: Vec<i64> = ids.iter().map(|id| raw(*id)).collect();
+    serde_json::json!(ids).to_string()
 }
 
 impl WriteTx for SqlTx<'_> {
@@ -138,9 +135,7 @@ impl WriteTx for SqlTx<'_> {
 
     fn settings(&mut self, scope: SettingsScope) -> Result<Option<String>, TxError> {
         self.tx
-            .query_row(crate::sql::screens::SETTINGS, [scope.name()], |row| {
-                row.get(0)
-            })
+            .query_row(sql!("screens/settings"), [scope.name()], |row| row.get(0))
             .optional()
             .tx()
     }
@@ -153,8 +148,7 @@ impl WriteTx for SqlTx<'_> {
     ) -> Result<(), TxError> {
         self.tx
             .execute(
-                "INSERT INTO settings (scope, version, json) VALUES (?1, ?2, ?3) \
-                 ON CONFLICT (scope, ifnull(account_id, 0)) DO UPDATE SET version = ?2, json = ?3",
+                sql!("settings/store_settings"),
                 rusqlite::params![scope.name(), version, json],
             )
             .tx()?;

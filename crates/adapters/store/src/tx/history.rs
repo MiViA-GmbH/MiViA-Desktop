@@ -16,22 +16,6 @@ use super::SqlTx;
 use super::batches::write_search_doc;
 use crate::codec::{COMPUTATION_STATES, computation_state, decode};
 use crate::errors::SqlResult;
-use crate::sql::history as sql;
-
-const INSERT_EVENT: &str = "INSERT INTO history_event (at, tz, windows_user, account_id, \
-     batch_id, report_id, action, trigger, before_json, after_json) \
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)";
-
-const SAVED_PART: &str = "SELECT r.batch_id, r.id, json_object('part', p.part_no, \
-     'parts', p.part_count, 'format', p.format, 'sha256', lower(hex(p.sha256)), 'size', p.size, \
-     'appVersion', p.app_version, 'serverVersion', p.server_version, \
-     'serverReportId', p.server_report_id) FROM report_part p \
-     JOIN report r ON r.id = p.report_id WHERE p.id = ?1";
-
-const CANDIDATES: &str = "SELECT c.id, c.batch_id, c.model_choice_key, s.label, s.arrival_seq, \
-     c.state, c.reason, s.state = 'rejected', c.done_at FROM computation c \
-     INDEXED BY computation_by_batch JOIN source_file s ON s.id = c.source_file_id \
-     WHERE c.batch_id = ?1 AND c.account_id = ?2";
 
 type RawCandidate = (
     i64,
@@ -109,7 +93,7 @@ impl SqlTx<'_> {
             event.before,
             event.after
         ];
-        self.run(INSERT_EVENT, values)?;
+        self.run(sql!("history/insert_event"), values)?;
         if let Some(batch) = event.batch {
             self.record(Change::BatchItems {
                 batch_id: batch.0.to_string(),
@@ -126,7 +110,7 @@ impl SqlTx<'_> {
     ) -> Result<Option<i64>, TxError> {
         let (batch, report, details): (Option<i64>, i64, String) = self
             .tx
-            .query_row(SAVED_PART, [part.0], |row| {
+            .query_row(sql!("history/saved_part"), [part.0], |row| {
                 Ok((row.get(0)?, row.get(1)?, row.get(2)?))
             })
             .tx()?;
@@ -155,7 +139,7 @@ impl SqlTx<'_> {
         let before = before.ok_or(TxError::NotFound)?;
         let allowed: bool = self
             .tx
-            .query_row(sql::RENAMABLE, [id.0], |row| row.get(0))
+            .query_row(sql!("history/renamable"), [id.0], |row| row.get(0))
             .tx()?;
         if !allowed || label.is_empty() {
             return Err(TxError::Illegal(IllegalTransition("rename")));
@@ -177,7 +161,11 @@ impl SqlTx<'_> {
     fn report_candidates(&self, batches: &[BatchId]) -> Result<Vec<MemberCandidate>, TxError> {
         let mut out = Vec::new();
         for batch in batches {
-            let raws = self.rows(CANDIDATES, [batch.0, self.account()], raw_candidate)?;
+            let raws = self.rows(
+                sql!("history/candidates"),
+                [batch.0, self.account()],
+                raw_candidate,
+            )?;
             for raw in raws {
                 out.push(candidate(raw)?);
             }
