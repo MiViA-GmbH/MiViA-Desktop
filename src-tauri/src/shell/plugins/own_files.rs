@@ -64,10 +64,11 @@ fn read(root: &Path, path: &str, range: Option<&str>) -> io::Result<Response<Vec
 
 fn part_of(range: &str, size: u64) -> Option<(u64, u64)> {
     let (from, to) = range.strip_prefix("bytes=")?.split_once('-')?;
-    let from: u64 = from.parse().ok()?;
-    let last = match to {
-        "" => size.checked_sub(1)?,
-        to => to.parse::<u64>().ok()?.min(size.checked_sub(1)?),
+    let end = size.checked_sub(1)?;
+    let (from, last) = match (from, to) {
+        ("", count) => (size.saturating_sub(count.parse().ok()?), end),
+        (from, "") => (from.parse().ok()?, end),
+        (from, to) => (from.parse().ok()?, to.parse::<u64>().ok()?.min(end)),
     };
     let length = last.checked_sub(from)? + 1;
     Some((from, length))
@@ -114,7 +115,11 @@ mod tests {
         assert_eq!(part.headers()[header::CONTENT_RANGE], "bytes 2-4/10");
         assert_eq!(get(Some("bytes=8-")).body(), b"89");
         assert_eq!(get(Some("bytes=8-99")).body(), b"89");
-        for wrong in ["bytes=10-", "bytes=5-2", "lines=1-2"] {
+        let tail = get(Some("bytes=-3"));
+        assert_eq!(tail.body(), b"789");
+        assert_eq!(tail.headers()[header::CONTENT_RANGE], "bytes 7-9/10");
+        assert_eq!(get(Some("bytes=-99")).body(), b"0123456789");
+        for wrong in ["bytes=-0", "bytes=-", "bytes=10-", "bytes=5-2", "lines=1-2"] {
             assert_eq!(get(Some(wrong)).status(), StatusCode::RANGE_NOT_SATISFIABLE);
         }
     }

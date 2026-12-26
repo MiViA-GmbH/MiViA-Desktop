@@ -26,7 +26,7 @@ async fn check(
         within(CHECK_LIMIT, plugin.check_settings(request)).await
     })
     .await;
-    release(app, id).await;
+    release(app, id);
     let language = language(app).await;
     let answer = match checked {
         Ok(answer) => answer,

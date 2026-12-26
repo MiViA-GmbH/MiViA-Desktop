@@ -205,6 +205,7 @@ for (const lang of ['en', 'de']) {
 		await open(page, `/folders/new?scenario=plugins-source&lang=${lang}`);
 		await page.getByRole('radio', { name: /Example microscope/ }).click();
 		await expect(page.getByLabel('Address')).toBeVisible();
+		await expect(page.getByText('Files of the last calibration')).toBeVisible();
 		await structure(page);
 		await noHorizontalScroll(page);
 		await page.screenshot({ fullPage: true, path: `${SHOTS}/g10-source-new-${lang}.png` });
@@ -222,6 +223,7 @@ for (const lang of ['en', 'de']) {
 		await address.fill('wrong');
 		await page.getByRole('button', { name: /^(Save|Speichern)$/ }).click();
 		await expect(page.getByText('The microscope does not answer.')).toBeVisible();
+		await expect(page.getByText('The microscope needs an encrypted connection.')).toBeVisible();
 		await page.screenshot({ path: `${SHOTS}/g10-source-settings-${lang}.png` });
 	});
 }
@@ -340,7 +342,8 @@ test('the account panel offers the tabs without an account and still takes a pas
 test('a plugin adds an entry to the menu of a series', async ({ page }) => {
 	await open(page, '/history?scenario=plugins');
 	await page.getByRole('button', { name: 'More actions' }).first().click();
-	await expect(page.getByRole('menuitem', { name: 'Export results' })).toBeVisible();
+	await page.getByRole('menuitem', { name: 'Export results' }).click();
+	await expect(page.getByRole('status').filter({ hasText: '12 images exported' })).toBeVisible();
 	await open(page, '/settings/account?scenario=calm');
 	await expect(page.getByRole('link', { name: 'Updates' })).toBeVisible();
 	await expect(page.getByRole('link', { name: 'Plugins' })).toHaveCount(0);

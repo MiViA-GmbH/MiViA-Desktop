@@ -36,6 +36,13 @@ describe('support toasts', () => {
 		expect(failureMessage(new Error('boom'))).toBe('That did not work. Try again in a moment.');
 	});
 
+	it('shows what a plugin said about its problem', () => {
+		expect(failureMessage(appError('pluginFailed', { text: 'The license has expired.' }))).toBe(
+			'The license has expired.',
+		);
+		expect(failureMessage(appError('pluginFailed'))).toBe('The plugin reported an error.');
+	});
+
 	it('names the report file that was moved, deleted or changed', () => {
 		expect(failureMessage(appError('reportMissing', { name: 'Charge 88-214.pdf' }))).toBe(
 			'The report “Charge 88-214.pdf” was moved or deleted outside MiViA Desktop.',

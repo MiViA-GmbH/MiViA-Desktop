@@ -9,7 +9,13 @@ fn named(text: &str) -> Text {
 }
 
 fn read(json: &str) -> Vec<Content> {
-    let labels = BTreeMap::from([("FERRITE".to_owned(), "Ferrite".to_owned())]);
+    let labels = BTreeMap::from([
+        ("FERRITE".to_owned(), "Ferrite".to_owned()),
+        (
+            "message.low_quality".to_owned(),
+            "Low image quality".to_owned(),
+        ),
+    ]);
     let parts = parse(json, &labels).into_iter();
     parts.filter_map(|part| part.part).collect()
 }
@@ -68,7 +74,7 @@ fn charts_and_messages_are_read() {
             {"type":"bar-chart","keys":["FERRITE","b"],"data":[{"label":"s","color":"red","b":2}]},
             {"type":"xy-chart","label":"l","xLabel":"x","yLabel":"y","series":[
                 {"label":"a","mode":"line+points","pointSize":3,"x":[1,2],"y":[3,4]}]},
-            {"type":"message","data":{"title":"FERRITE","content":"c","status":"warning"}}
+            {"type":"message","data":{"title":"low_quality","content":"c","status":"warning"}}
         ]"#,
     );
     let [
@@ -86,8 +92,12 @@ fn charts_and_messages_are_read() {
     assert!(xy.lines[0].joined && xy.lines[0].points);
     assert_eq!(xy.lines[0].point_sizes, [3.0, 3.0]);
     assert_eq!(
-        (&remark.title, remark.level()),
-        (&Some(named("Ferrite")), Level::Warning)
+        (&remark.title, &remark.text, remark.level()),
+        (
+            &Some(named("Low image quality")),
+            &Some(named("c")),
+            Level::Warning
+        )
     );
 }
 

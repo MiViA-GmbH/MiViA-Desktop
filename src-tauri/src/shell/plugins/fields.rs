@@ -112,6 +112,14 @@ fn is_filled(field: &Field, values: &Values, secrets: &Sealed) -> bool {
     values.get(&field.name).is_some_and(|value| *value != "")
 }
 
+pub(super) fn add_defaults(fields: &[Field], values: &mut Values) {
+    for field in fields {
+        if let Some(default) = field.default.clone() {
+            values.entry(field.name.clone()).or_insert(default);
+        }
+    }
+}
+
 pub(super) fn fill(
     fields: &[Field],
     inputs: Vec<FieldInput>,
@@ -133,10 +141,8 @@ pub(super) fn fill(
         let value = accept(field, input.value, cx).ok_or_else(|| invalid(&field.name))?;
         values.insert(field.name.clone(), value);
     }
+    add_defaults(fields, values);
     for field in fields {
-        if let Some(default) = field.default.clone() {
-            values.entry(field.name.clone()).or_insert(default);
-        }
         if field.required && !is_filled(field, values, secrets) {
             return Err(invalid(&field.name));
         }
@@ -146,11 +152,10 @@ pub(super) fn fill(
 
 #[cfg(test)]
 mod tests {
-    use super::{Field, FieldKind, FieldValue, is_cleared};
+    use super::{Field, FieldKind, FieldValue, Values, add_defaults, is_cleared};
 
-    #[test]
-    fn an_empty_number_or_choice_is_cleared() {
-        let field = |kind| Field {
+    fn field(kind: FieldKind) -> Field {
+        Field {
             name: "port".to_owned(),
             kind,
             title: [("en".to_owned(), "Port".to_owned())].into(),
@@ -158,7 +163,32 @@ mod tests {
             required: false,
             default: None,
             choices: Vec::new(),
-        };
+        }
+    }
+
+    #[test]
+    fn a_default_fills_only_what_was_never_saved() {
+        let fields = [
+            Field {
+                default: Some("8080".into()),
+                ..field(FieldKind::Text)
+            },
+            Field {
+                name: "address".to_owned(),
+                ..field(FieldKind::Text)
+            },
+        ];
+        let mut values = Values::new();
+        add_defaults(&fields, &mut values);
+        assert_eq!(values, [("port".to_owned(), "8080".into())].into());
+        let saved: Values = [("port".to_owned(), "".into())].into();
+        let mut values = saved.clone();
+        add_defaults(&fields, &mut values);
+        assert_eq!(values, saved);
+    }
+
+    #[test]
+    fn an_empty_number_or_choice_is_cleared() {
         let empty = FieldValue::Text(String::new());
         assert!(is_cleared(&field(FieldKind::Number), &empty));
         assert!(is_cleared(&field(FieldKind::Choice), &empty));

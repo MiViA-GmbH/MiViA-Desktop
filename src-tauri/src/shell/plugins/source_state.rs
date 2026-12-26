@@ -8,6 +8,7 @@ use super::kept::KeptSource;
 
 const FIRST_RETRY: Duration = Duration::from_secs(10);
 const LAST_RETRY: Duration = Duration::from_hours(1);
+const STEADY: Duration = Duration::from_mins(10);
 const NOTICED_BY_THEN: Duration = Duration::from_mins(10);
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -54,11 +55,33 @@ pub(super) struct Wait {
 pub(super) struct Started {
     pub(super) pid: u32,
     pub(super) with: KeptSource,
+    pub(super) at: Instant,
 }
 
 impl Started {
     pub(super) fn is_current(&self, pid: Option<u32>, wanted: Option<&KeptSource>) -> bool {
         pid == Some(self.pid) && wanted == Some(&self.with)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Added {
+    pub(super) label: String,
+    pub(super) since: String,
+    pub(super) at: Instant,
+}
+
+#[derive(Debug)]
+pub(super) struct Closed {
+    pub(super) closed_at: String,
+    pub(super) labels: Vec<String>,
+}
+
+impl Added {
+    pub(super) fn is_in(&self, closed: &[Closed]) -> bool {
+        closed
+            .iter()
+            .any(|series| series.closed_at >= self.since && series.labels.contains(&self.label))
     }
 }
 
@@ -69,7 +92,7 @@ pub(super) struct Sources {
     pub(super) waiting: HashMap<Key, Wait>,
     saved: HashMap<String, u32>,
     pub(super) statuses: HashMap<Key, StatusEntry>,
-    added: HashMap<Key, Vec<(String, Instant)>>,
+    added: HashMap<Key, Vec<Added>>,
     pub(super) held: HashSet<String>,
     pub(super) closing: bool,
 }
@@ -85,21 +108,21 @@ const fn is_worth_a_retry(kind: ProblemKind) -> bool {
 }
 
 impl Sources {
-    pub(super) fn added(&mut self, key: Key, file_name: String, now: Instant) {
-        self.added.entry(key).or_default().push((file_name, now));
+    pub(super) fn added(&mut self, key: Key, image: Added) {
+        self.added.entry(key).or_default().push(image);
     }
 
-    pub(super) fn unnoticed(&mut self, key: &Key, now: Instant) -> Vec<String> {
+    pub(super) fn unnoticed(&mut self, key: &Key, now: Instant) -> Vec<Added> {
         let Some(added) = self.added.get_mut(key) else {
             return Vec::new();
         };
-        added.retain(|(_, at)| now.duration_since(*at) < NOTICED_BY_THEN);
-        added.iter().map(|(name, _)| name.clone()).collect()
+        added.retain(|image| now.duration_since(image.at) < NOTICED_BY_THEN);
+        added.clone()
     }
 
-    pub(super) fn noticed(&mut self, key: &Key, names: &[String]) {
+    pub(super) fn noticed(&mut self, key: &Key, images: &[Added]) {
         if let Some(added) = self.added.get_mut(key) {
-            added.retain(|(name, _)| !names.contains(name));
+            added.retain(|image| !images.contains(image));
         }
     }
 
@@ -125,6 +148,13 @@ impl Sources {
         self.waiting.insert(key.clone(), Wait { pause, until });
     }
 
+    pub(super) fn ended(&mut self, key: &Key, now: Instant) {
+        let started = self.running.remove(key);
+        if started.is_some_and(|started| now.duration_since(started.at) >= STEADY) {
+            self.waiting.remove(key);
+        }
+    }
+
     pub(super) fn try_again(&mut self, plugin: &str) {
         *self.saved.entry(plugin.to_owned()).or_default() += 1;
         self.waiting.retain(|key, _| key.plugin != plugin);
@@ -142,9 +172,46 @@ impl Sources {
 mod tests {
     use super::super::kept::Sealed;
     use super::{
-        FIRST_RETRY, Instant, KeptSource, Key, LAST_RETRY, NOTICED_BY_THEN, ProblemKind, Sources,
-        Started,
+        Added, Closed, FIRST_RETRY, Instant, KeptSource, Key, LAST_RETRY, NOTICED_BY_THEN,
+        ProblemKind, STEADY, Sources, Started,
     };
+
+    fn kept(address: &str) -> KeptSource {
+        KeptSource {
+            provider: "camera".to_owned(),
+            values: [("address".to_owned(), address.into())].into(),
+            secrets: Sealed::default(),
+        }
+    }
+
+    fn added(label: &str, at: Instant) -> Added {
+        Added {
+            label: label.to_owned(),
+            since: "2026-01-02".to_owned(),
+            at,
+        }
+    }
+
+    #[test]
+    fn only_a_source_that_ran_for_a_while_starts_again_soon() {
+        let mut sources = Sources::default();
+        let key = Key::new("a", "7");
+        let now = Instant::now();
+        let mut crash_after = |lasted| {
+            let started = Started {
+                pid: 5,
+                with: kept("a"),
+                at: now,
+            };
+            sources.running.insert(key.clone(), started);
+            sources.ended(&key, now + lasted);
+            sources.failed(&key, ProblemKind::Other, now);
+            sources.may_start(&key, now + FIRST_RETRY)
+        };
+        assert!(crash_after(FIRST_RETRY));
+        assert!(!crash_after(FIRST_RETRY));
+        assert!(crash_after(STEADY));
+    }
 
     #[test]
     fn a_failed_source_waits_longer_each_time() {
@@ -181,18 +248,14 @@ mod tests {
 
     #[test]
     fn a_source_with_other_settings_is_started_again() {
-        let with = |address: &str| KeptSource {
-            provider: "camera".to_owned(),
-            values: [("address".to_owned(), address.into())].into(),
-            secrets: Sealed::default(),
-        };
         let started = Started {
             pid: 5,
-            with: with("a"),
+            with: kept("a"),
+            at: Instant::now(),
         };
-        assert!(started.is_current(Some(5), Some(&with("a"))));
-        assert!(!started.is_current(Some(5), Some(&with("b"))));
-        assert!(!started.is_current(Some(6), Some(&with("a"))));
+        assert!(started.is_current(Some(5), Some(&kept("a"))));
+        assert!(!started.is_current(Some(5), Some(&kept("b"))));
+        assert!(!started.is_current(Some(6), Some(&kept("a"))));
         assert!(!started.is_current(Some(5), None));
     }
 
@@ -210,22 +273,28 @@ mod tests {
         let mut sources = Sources::default();
         let key = Key::new("a", "7");
         let now = Instant::now();
-        for name in ["1.png", "2.png"] {
-            sources.added(key.clone(), name.to_owned(), now);
+        let first = [added("1.png", now), added("2.png", now)];
+        for image in first.clone() {
+            sources.added(key.clone(), image);
         }
-        let first = sources.unnoticed(&key, now);
-        assert_eq!(first, ["1.png", "2.png"]);
-        sources.added(key.clone(), "3.png".to_owned(), now + NOTICED_BY_THEN / 2);
+        assert_eq!(sources.unnoticed(&key, now), first);
+        let again = added("1.png", now + NOTICED_BY_THEN / 2);
+        sources.added(key.clone(), again.clone());
         assert_eq!(sources.unnoticed(&key, now).len(), 3);
         sources.noticed(&key, &first);
-        assert_eq!(sources.unnoticed(&key, now), ["3.png"]);
-        assert_eq!(
-            sources.unnoticed(&key, now + NOTICED_BY_THEN * 2),
-            Vec::<String>::new()
-        );
-        assert_eq!(
-            sources.unnoticed(&Key::new("b", "7"), now),
-            Vec::<String>::new()
-        );
+        assert_eq!(sources.unnoticed(&key, now), [again]);
+        assert_eq!(sources.unnoticed(&key, now + NOTICED_BY_THEN * 2), []);
+        assert_eq!(sources.unnoticed(&Key::new("b", "7"), now), []);
+    }
+
+    #[test]
+    fn an_older_series_with_the_same_names_does_not_count() {
+        let image = added("1.png", Instant::now());
+        let closed = |closed_at: &str| Closed {
+            closed_at: closed_at.to_owned(),
+            labels: vec!["1.png".to_owned()],
+        };
+        assert!(!image.is_in(&[closed("2026-01-01")]));
+        assert!(image.is_in(&[closed("2026-01-01"), closed("2026-01-03")]));
     }
 }

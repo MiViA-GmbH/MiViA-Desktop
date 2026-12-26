@@ -102,6 +102,7 @@ The window calls its plugin with `window.__TAURI_INTERNALS__.invoke('plugin_call
 
 - `app.send_to_window` reaches the page as the event `plugin-message` with `detail.name` and `detail.payload`.
 - The page reads files of its plugin from `/own/files/`, `/own/inbox/` and `/own/outbox/`, also in parts with a `Range` header. Scripts from there are not run.
+- The text a menu command returns is shown to the user. Leave it empty when there is nothing to say.
 - To open the window with an image, let a menu command keep the choice, open the window with `app.open` (capability `app.open`) and send a message; the page asks for the choice when it loads. See `show` in the example.
 - WebGPU, workers and storage of the browser work.
 

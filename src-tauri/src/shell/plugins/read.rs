@@ -91,7 +91,9 @@ impl PluginApp {
         filename: &str,
     ) -> Result<Option<String>, Status> {
         let staged_name = format!("result-{}-{filename}", computation.0);
-        let target = files::staged(&self.inbox, &staged_name)?;
+        let Ok(target) = files::staged(&self.inbox, &staged_name) else {
+            return Ok(None);
+        };
         let subject = PreviewSubject::Result {
             computation,
             filename: filename.to_owned(),

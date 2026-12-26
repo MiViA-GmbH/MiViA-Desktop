@@ -60,9 +60,9 @@ pub(super) fn image_state(item: &BatchItem) -> WorkState {
     };
     if has(&["queued", "submitting", "computing"]) {
         WorkState::Active
-    } else if has(&["done"]) || item.state.starts_with("known") {
+    } else if has(&["done"]) || matches!(item.state.as_str(), "known_file" | "copy_in_batch") {
         WorkState::Done
-    } else if item.reason.is_some() || !item.computations.is_empty() {
+    } else if item.reason.is_some() || !item.computations.is_empty() || item.state == "vanished" {
         WorkState::Failed
     } else {
         WorkState::Active
@@ -100,4 +100,38 @@ pub(super) fn page(token: &str) -> Result<Option<HistoryCursor>, Status> {
 
 pub(super) fn capped(text: &str) -> String {
     text.chars().take(MAX_NOTICE).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use mivia_ports::ipc::views::ComputationItem;
+
+    use super::{BatchItem, WorkState, image_state};
+
+    #[test]
+    fn an_image_is_active_only_while_something_is_left_to_do() {
+        let state = |state: &str, computations: &[&str]| {
+            let computation = |state: &&str| ComputationItem {
+                id: "1".to_owned(),
+                model_choice_key: "m".to_owned(),
+                state: (*state).to_owned(),
+                reason: None,
+            };
+            image_state(&BatchItem {
+                id: "1".to_owned(),
+                label: "a.png".to_owned(),
+                state: state.to_owned(),
+                reason: None,
+                computations: computations.iter().map(computation).collect(),
+            })
+        };
+        assert_eq!(state("detected", &[]), WorkState::Active);
+        assert_eq!(state("known_content", &[]), WorkState::Active);
+        assert_eq!(state("uploaded", &["done", "queued"]), WorkState::Active);
+        assert_eq!(state("known_file", &[]), WorkState::Done);
+        assert_eq!(state("copy_in_batch", &[]), WorkState::Done);
+        assert_eq!(state("vanished", &["done"]), WorkState::Done);
+        assert_eq!(state("vanished", &[]), WorkState::Failed);
+        assert_eq!(state("known_content", &["failed"]), WorkState::Failed);
+    }
 }

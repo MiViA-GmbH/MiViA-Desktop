@@ -123,7 +123,7 @@ async fn page(app: &AppHandle, id: String, path: String) -> Option<Response<Vec<
     }
 }
 
-fn manifest(app: &AppHandle, id: &str) -> Option<Manifest> {
+pub(super) fn manifest(app: &AppHandle, id: &str) -> Option<Manifest> {
     let installed = app.state::<Cx>().plugins.installed();
     installed.into_iter().find(|manifest| manifest.id == id)
 }
@@ -158,12 +158,11 @@ fn build(app: &AppHandle, manifest: &Manifest, url: Url) -> tauri::Result<Webvie
 }
 
 pub(super) async fn open(app: &AppHandle, id: &str) -> Result<(), UseError> {
-    using(app, id, async |_| Ok(())).await?;
-    if let Err(error) = show(app, id) {
-        app.state::<Cx>().plugins.stop(id).await;
-        return Err(error);
+    let shown = using(app, id, async |_| Ok(show(app, id))).await?;
+    if shown.is_err() {
+        release(app, id);
     }
-    Ok(())
+    shown
 }
 
 pub(super) fn show(app: &AppHandle, id: &str) -> Result<(), UseError> {
@@ -204,11 +203,9 @@ pub(super) fn close(app: &AppHandle, id: &str) {
 }
 
 pub(crate) fn closed(app: &AppHandle, label: &str) {
-    let Some(id) = label.strip_prefix(LABEL_PREFIX).map(str::to_owned) else {
-        return;
-    };
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move { release(&app, &id).await });
+    if let Some(id) = label.strip_prefix(LABEL_PREFIX) {
+        release(app, id);
+    }
 }
 
 pub(crate) async fn call(

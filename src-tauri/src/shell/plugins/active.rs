@@ -11,6 +11,7 @@ use super::{UseError, blocking, language, window};
 use crate::shell::cx::Cx;
 
 const EVENT_LIMIT: Duration = Duration::from_mins(10);
+const IN_USE_PAUSE: Duration = Duration::from_secs(1);
 
 async fn launch(app: &AppHandle, id: &str) -> Result<Running, UseError> {
     let name = id.to_owned();
@@ -77,12 +78,19 @@ pub(super) async fn within<T>(
     answer.unwrap_or_else(|_| Err(late()))
 }
 
-pub(super) async fn release(app: &AppHandle, id: &str) {
-    let plugins = &app.state::<Cx>().plugins;
-    let is_open = app.get_webview_window(&window::label(id)).is_some();
-    if !is_open && !plugins.has_running_source(id) {
-        plugins.stop(id).await;
-    }
+pub(super) fn release(app: &AppHandle, id: &str) {
+    let app = app.clone();
+    let id = id.to_owned();
+    tauri::async_runtime::spawn(async move {
+        let plugins = &app.state::<Cx>().plugins;
+        let is_needed = || {
+            let is_open = app.get_webview_window(&window::label(&id)).is_some();
+            is_open || plugins.has_running_source(&id)
+        };
+        while !plugins.stop_unneeded(&id, is_needed).await {
+            tokio::time::sleep(IN_USE_PAUSE).await;
+        }
+    });
 }
 
 pub(super) async fn send_event(app: &AppHandle, id: &str, event: Event) -> Result<(), UseError> {
@@ -95,7 +103,7 @@ pub(super) async fn send_event(app: &AppHandle, id: &str, event: Event) -> Resul
         })
     });
     let sent = sent.await;
-    release(app, id).await;
+    release(app, id);
     sent
 }
 
@@ -104,11 +112,11 @@ pub(super) async fn run_command(
     id: &str,
     command: &str,
     target: Target,
-) -> Result<(), UseError> {
+) -> Result<Text, UseError> {
     let ran = using(app, id, async |plugin| {
-        plugin.run_command(command, target).await.map(drop)
+        plugin.run_command(command, target).await
     });
     let ran = ran.await;
-    release(app, id).await;
+    release(app, id);
     ran
 }

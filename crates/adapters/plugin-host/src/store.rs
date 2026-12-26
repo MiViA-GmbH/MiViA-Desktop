@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use mivia_os::{AuthenticodeError, SignerPin, verify_authenticode};
 use mivia_plugin_sdk::{Capability, sha256};
 use mivia_update_sig::{SIGNER_COMMON_NAME, SIGNER_INTERMEDIATE_KEY, SIGNER_ORGANIZATION};
+use parking_lot::Mutex;
 
 use crate::manifest::Manifest;
 use crate::package::{MANIFEST, PackageError, SIGNATURE, packed_manifest, signed_manifest, unpack};
@@ -24,9 +25,10 @@ pub struct Trust {
     pub authenticode: bool,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct PluginStore {
     root: PathBuf,
+    changing: Mutex<()>,
     trust: Trust,
     supported: &'static [Capability],
 }
@@ -48,6 +50,7 @@ impl PluginStore {
     pub const fn new(root: PathBuf, trust: Trust, supported: &'static [Capability]) -> Self {
         Self {
             root,
+            changing: Mutex::new(()),
             trust,
             supported,
         }
@@ -73,6 +76,7 @@ impl PluginStore {
     }
 
     pub fn install(&self, package: &Path) -> Result<Manifest, PackageError> {
+        let _changing = self.changing.lock();
         self.recover()?;
         let incoming = self.root.join(INCOMING);
         clear(&incoming)?;
@@ -148,6 +152,7 @@ impl PluginStore {
     }
 
     pub fn list(&self) -> io::Result<Vec<Installed>> {
+        let _changing = self.changing.lock();
         self.recover()?;
         let mut names = self.names()?;
         names.retain(|name| !name.starts_with('.'));
@@ -168,6 +173,7 @@ impl PluginStore {
     }
 
     pub fn remove(&self, id: &str) -> Result<(), PackageError> {
+        let _changing = self.changing.lock();
         let place = self.place(id)?;
         let removed = self.root.join(INCOMING);
         clear(&removed)?;
@@ -177,7 +183,6 @@ impl PluginStore {
     }
 
     fn place(&self, id: &str) -> Result<PathBuf, PackageError> {
-        self.recover()?;
         let installed = self.names()?.into_iter().find(|name| name == id);
         installed
             .filter(|name| !name.starts_with('.'))

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use mivia_plugin_host::PluginError;
+use mivia_plugin_host::{PluginError, Provided};
 use mivia_plugin_sdk::Capability;
 use mivia_plugin_sdk::v1::{Problem, ProblemKind, StartSourceRequest, StopSourceRequest};
 use mivia_ports::ipc::plugins::PluginStatus;
@@ -10,6 +10,7 @@ use mivia_ports::queries::Queries;
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 
+use super::fields::add_defaults;
 use super::kept::{self, KeptSource};
 use super::source_state::{Key, Started, StatusEntry};
 use super::{Plugins, UseError, declares, using, within};
@@ -65,7 +66,6 @@ impl Plugins {
         let mut sources = self.sources.lock();
         sources.starting.remove(key);
         sources.running.insert(key.clone(), started);
-        sources.waiting.remove(key);
         let status = sources.statuses.get(key);
         status.is_some_and(|status| status.problem.is_some())
     }
@@ -131,9 +131,16 @@ async fn wanted(app: &AppHandle) -> Option<Vec<(Key, KeptSource, String)>> {
         }
         let kept = kept::read(app, &manifest.id).await;
         let kept = kept.inspect_err(|error| tracing::warn!(%error, "plugin.settingsUnreadable"));
-        for (id, source) in kept.unwrap_or_default().sources {
+        for (id, mut source) in kept.unwrap_or_default().sources {
             let folder = folders.iter().find(|folder| folder.id == id);
             if let Some(folder) = folder.filter(|folder| is_active(folder)) {
+                let point = Capability::SourceProvide.as_str();
+                let mut offers = manifest.provides.iter();
+                let is_used =
+                    |offer: &&Provided| offer.point == point && offer.id == source.provider;
+                if let Some(offer) = offers.find(is_used) {
+                    add_defaults(&offer.options, &mut source.values);
+                }
                 let key = Key::new(&manifest.id, &id);
                 found.push((key, source, folder.name.clone()));
             }
@@ -157,7 +164,7 @@ async fn reconcile(app: &AppHandle) -> bool {
         if started.is_current(pid, source) {
             continue;
         }
-        plugins.sources.lock().running.remove(&key);
+        plugins.sources.lock().ended(&key, Instant::now());
         if pid == Some(started.pid) {
             stop(app, &key).await;
         } else if source.is_some() {
@@ -202,7 +209,8 @@ async fn start(app: &AppHandle, key: &Key, source: &KeptSource, name: &str) {
         Ok(pid) => {
             tracing::info!(plugin = %key.plugin, "plugin.sourceStarted");
             let with = source.clone();
-            if plugins.started(key, Started { pid, with }) {
+            let at = Instant::now();
+            if plugins.started(key, Started { pid, with, at }) {
                 plugins.show_status(app, key.clone(), StatusEntry::default());
             }
         }
@@ -219,7 +227,7 @@ async fn start(app: &AppHandle, key: &Key, source: &KeptSource, name: &str) {
             plugins.sources.lock().starting.remove(key);
             fail(app, key, problem);
             plugins.retry_if_saved(key, saved);
-            super::release(app, &key.plugin).await;
+            super::release(app, &key.plugin);
         }
     }
 }
@@ -243,5 +251,5 @@ async fn stop(app: &AppHandle, key: &Key) {
     }
     let plugins = &app.state::<Cx>().plugins;
     plugins.show_status(app, key.clone(), StatusEntry::default());
-    super::release(app, &key.plugin).await;
+    super::release(app, &key.plugin);
 }
