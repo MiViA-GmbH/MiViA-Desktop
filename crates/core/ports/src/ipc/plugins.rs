@@ -26,6 +26,15 @@ pub struct PluginView {
 pub struct PluginsView {
     pub available: bool,
     pub plugins: Vec<PluginView>,
+    pub rejected: Vec<RejectedPlugin>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct RejectedPlugin {
+    pub id: String,
+    pub code: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

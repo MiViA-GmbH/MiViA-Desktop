@@ -200,7 +200,9 @@ fn call_failure(error: UseError) -> CallFailure {
         UseError::Plugin(PluginError::Failed(text)) => ("failed", text),
         UseError::Plugin(PluginError::InvalidPayload(text)) => ("invalidPayload", text),
         UseError::Plugin(PluginError::UnknownMethod) => ("unknownMethod", String::new()),
-        other @ (UseError::Plugin(PluginError::Gone | PluginError::NotDeclared)
+        other @ (UseError::Plugin(
+            PluginError::Gone | PluginError::NotDeclared | PluginError::Incomplete(_),
+        )
         | UseError::Package(_)
         | UseError::Start(_)
         | UseError::Task) => ("gone", other.to_string()),

@@ -1,6 +1,7 @@
 use super::app::{PluginApp, on_disk};
 use super::convert::{capped, missing, refused, split_image};
 use super::files;
+use super::window as own_window;
 use crate::shell::events::Route;
 use crate::shell::{history, open, series_actions, setup, window};
 use mivia_domain::path::WinPath;
@@ -9,7 +10,7 @@ use mivia_plugin_host::Status;
 use mivia_plugin_sdk::v1::target::Target as On;
 use mivia_plugin_sdk::v1::{
     CreateReportRequest, CreateReportResponse, FinishSeriesRequest, FinishSeriesResponse,
-    NotifyRequest, NotifyResponse, OpenResponse, PauseFolderRequest, PauseFolderResponse,
+    NotifyRequest, NotifyResponse, OpenResponse, OwnPlace, PauseFolderRequest, PauseFolderResponse,
     ReportFormat, ResumeFolderRequest, ResumeFolderResponse, SaveImageRequest, SaveImageResponse,
     Target,
 };
@@ -124,6 +125,12 @@ pub(super) async fn open(plugin: &PluginApp, request: Target) -> Result<OpenResp
             opened.map_err(refused)?;
             return Ok(OpenResponse {});
         }
+        Some(On::Own(place)) if place == i32::from(OwnPlace::Window) => {
+            let opened = own_window::open(&plugin.app, &plugin.id).await;
+            opened.map_err(|error| Status::failed_precondition(error.to_string()))?;
+            return Ok(OpenResponse {});
+        }
+        Some(On::Own(_)) => return Err(Status::unimplemented("the app cannot open this yet")),
         None => return Err(Status::invalid_argument("nothing to open")),
     };
     window::open_at(&plugin.app, route);

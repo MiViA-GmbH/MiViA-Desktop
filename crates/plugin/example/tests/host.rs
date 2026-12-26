@@ -1,23 +1,28 @@
 #![cfg(windows)]
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use mivia_os::{ProcessJob, process_table};
 use mivia_plugin_host::{
-    AppApi, Manifest, PackageError, Place, PluginError, PluginStore, Request, Response, Running,
-    StartError, Status, Trust, async_trait, pack, start,
+    AppApi, Manifest, PackageError, PluginError, PluginStore, Request, Response, Running,
+    StartError, Status, Trust, async_trait, start,
 };
 use mivia_plugin_sdk::Capability;
+use mivia_plugin_sdk::v1::part::Part as Content;
 use mivia_plugin_sdk::v1::target::Target as On;
 use mivia_plugin_sdk::v1::{
     Event, EventKind, Folder, GetAppRequest, GetAppResponse, GetResultsRequest, GetResultsResponse,
     GetSeriesRequest, GetSeriesResponse, Image, ListFoldersRequest, ListFoldersResponse,
-    NotifyRequest, NotifyResponse, SaveImageRequest, SaveImageResponse, Target, Value, value,
+    NotifyRequest, NotifyResponse, SaveImageRequest, SaveImageResponse, Target, Value, Values,
+    value,
 };
-use mivia_testkit::update::{TEST_UPDATE_KEY_A, TEST_UPDATE_KEY_B, trusted_comment};
+use mivia_testkit::update::{TEST_UPDATE_KEY_A, TEST_UPDATE_KEY_B};
+use support::{packed, place, store};
 use tempfile::TempDir;
+
+mod support;
 
 const EXAMPLE: &str = env!("CARGO_BIN_EXE_mivia-plugin-example");
 const MANIFEST: &str = include_str!("../plugin.json");
@@ -93,7 +98,12 @@ impl AppApi for FakeApp {
             ..Default::default()
         };
         let result = mivia_plugin_sdk::v1::Result {
-            values: vec![value],
+            parts: vec![
+                Content::Values(Values {
+                    values: vec![value],
+                })
+                .into(),
+            ],
             ..Default::default()
         };
         Ok(Response::new(GetResultsResponse {
@@ -120,22 +130,6 @@ fn on_series(id: &str) -> Target {
     }
 }
 
-fn place(dir: &Path) -> Place {
-    Place {
-        data_dir: dir.join("data"),
-        staging_dir: dir.join("staging"),
-        language: "en".to_owned(),
-    }
-}
-
-fn store(dir: &Path) -> PluginStore {
-    let trust = Trust {
-        key: TEST_UPDATE_KEY_A.public().unwrap(),
-        authenticode: false,
-    };
-    PluginStore::new(dir.join("plugins"), trust)
-}
-
 fn manifest() -> Manifest {
     let mut manifest: Manifest = serde_json::from_str(MANIFEST).unwrap();
     manifest.capabilities = Capability::ALL
@@ -143,26 +137,6 @@ fn manifest() -> Manifest {
         .map(|capability| capability.as_str().to_owned())
         .collect();
     manifest
-}
-
-fn packed(dir: &Path, manifest: Manifest, exe: &str) -> PathBuf {
-    let source = dir.join("source");
-    std::fs::create_dir_all(&source).unwrap();
-    std::fs::copy(exe, source.join(&manifest.exe)).unwrap();
-    let ui = Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
-    std::fs::create_dir_all(source.join("ui")).unwrap();
-    for page in std::fs::read_dir(ui).unwrap() {
-        let page = page.unwrap();
-        std::fs::copy(page.path(), source.join("ui").join(page.file_name())).unwrap();
-    }
-    let package = dir.join(format!("{}.mivia-plugin", manifest.version));
-    pack(manifest, &source, &package, |bytes, version| {
-        TEST_UPDATE_KEY_A
-            .sign(bytes, &trusted_comment(Some(version)))
-            .ok_or_else(|| std::io::Error::other("signing failed"))
-    })
-    .unwrap();
-    package
 }
 
 async fn started(dir: &TempDir) -> Running {
@@ -432,7 +406,7 @@ fn a_foreign_key_or_a_broken_file_is_not_installed() {
         key: TEST_UPDATE_KEY_B.public().unwrap(),
         authenticode: false,
     };
-    let foreign = PluginStore::new(dir.path().join("plugins"), trust);
+    let foreign = PluginStore::new(dir.path().join("plugins"), trust, Capability::ALL);
     assert!(matches!(
         foreign.install(&package),
         Err(PackageError::Signature)
@@ -441,7 +415,7 @@ fn a_foreign_key_or_a_broken_file_is_not_installed() {
         key: TEST_UPDATE_KEY_A.public().unwrap(),
         authenticode: true,
     };
-    let strict = PluginStore::new(dir.path().join("plugins"), unsigned);
+    let strict = PluginStore::new(dir.path().join("plugins"), unsigned, Capability::ALL);
     assert!(matches!(
         strict.install(&package),
         Err(PackageError::Signature)

@@ -5,12 +5,11 @@ use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use mivia_os::{AuthenticodeError, SignerPin, verify_authenticode};
+use mivia_plugin_sdk::{Capability, sha256};
 use mivia_update_sig::{SIGNER_COMMON_NAME, SIGNER_INTERMEDIATE_KEY, SIGNER_ORGANIZATION};
 
 use crate::manifest::Manifest;
-use crate::package::{
-    MANIFEST, PackageError, SIGNATURE, hash, packed_manifest, signed_manifest, unpack,
-};
+use crate::package::{MANIFEST, PackageError, SIGNATURE, packed_manifest, signed_manifest, unpack};
 
 const SHARE_READ: u32 = 1;
 const INCOMING: &str = ".incoming";
@@ -29,6 +28,7 @@ pub struct Trust {
 pub struct PluginStore {
     root: PathBuf,
     trust: Trust,
+    supported: &'static [Capability],
 }
 
 #[derive(Debug)]
@@ -45,12 +45,18 @@ pub struct Installed {
 }
 
 impl PluginStore {
-    pub const fn new(root: PathBuf, trust: Trust) -> Self {
-        Self { root, trust }
+    pub const fn new(root: PathBuf, trust: Trust, supported: &'static [Capability]) -> Self {
+        Self {
+            root,
+            trust,
+            supported,
+        }
     }
 
     pub fn inspect(&self, package: &Path) -> Result<Manifest, PackageError> {
-        packed_manifest(&self.trust.key, package)
+        let manifest = packed_manifest(&self.trust.key, package)?;
+        manifest.supported_by(self.supported)?;
+        Ok(manifest)
     }
 
     pub fn read_file(&self, id: &str, path: &str) -> Result<Vec<u8>, PackageError> {
@@ -59,7 +65,7 @@ impl PluginStore {
         let wrong = || PackageError::File(path.to_owned());
         let expected = manifest.files.get(path).ok_or_else(wrong)?;
         let bytes = std::fs::read(place.join(path))?;
-        if hash(&mut bytes.as_slice())? == *expected {
+        if sha256(&mut bytes.as_slice())? == *expected {
             Ok(bytes)
         } else {
             Err(wrong())
@@ -182,7 +188,9 @@ impl PluginStore {
     fn manifest(&self, dir: &Path) -> Result<Manifest, PackageError> {
         let bytes = std::fs::read(dir.join(MANIFEST))?;
         let signature = std::fs::read_to_string(dir.join(SIGNATURE))?;
-        signed_manifest(&self.trust.key, &bytes, &signature)
+        let manifest = signed_manifest(&self.trust.key, &bytes, &signature)?;
+        manifest.supported_by(self.supported)?;
+        Ok(manifest)
     }
 
     fn verify(&self, dir: &Path) -> Result<Verified, PackageError> {
@@ -192,7 +200,7 @@ impl PluginStore {
             let changed = || PackageError::File(path.clone());
             let full = dir.join(path);
             let mut file = open_locked(&full).map_err(|_| changed())?;
-            if hash(&mut file)? != *expected {
+            if sha256(&mut file)? != *expected {
                 return Err(changed());
             }
             locks.push(file);

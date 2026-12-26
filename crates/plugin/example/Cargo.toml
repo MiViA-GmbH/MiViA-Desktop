@@ -1,24 +1,41 @@
 [package]
 name = "mivia-plugin-example"
-description = "Example plugin for MiViA Desktop: saves a test image to a watched folder"
+description = "Example plugins for MiViA Desktop"
 license = "Apache-2.0"
 edition.workspace = true
 version.workspace = true
 publish.workspace = true
 rust-version.workspace = true
 
+[[bin]]
+name = "mivia-plugin-example"
+path = "src/main.rs"
+
+[[bin]]
+name = "mivia-plugin-microscope"
+path = "src/microscope/main.rs"
+
+[[bin]]
+name = "mivia-plugin-compute"
+path = "src/compute/main.rs"
+
+[[bin]]
+name = "mivia-plugin-tools"
+path = "src/tools/main.rs"
+
 [lints]
 workspace = true
 
 [target.'cfg(windows)'.dependencies]
 mivia-plugin-sdk.workspace = true
+parking_lot = "=0.12.5"
 png = "=0.18.1"
 serde_json = "=1.0.157"
-tokio = { version = "=1.53.3", features = ["macros", "rt"] }
+tokio = { version = "=1.53.3", features = ["macros", "rt", "time"] }
 
 [target.'cfg(windows)'.dev-dependencies]
 mivia-os.workspace = true
 mivia-plugin-host.workspace = true
 mivia-testkit.workspace = true
 tempfile = "=3.27.0"
-tokio = { version = "=1.53.3", features = ["macros", "rt-multi-thread", "time"] }
+tokio = { version = "=1.53.3", features = ["macros", "rt-multi-thread", "sync", "time"] }

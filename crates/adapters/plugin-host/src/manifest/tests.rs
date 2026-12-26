@@ -2,15 +2,19 @@ use serde_json::{Value, json};
 
 use super::{Manifest, ManifestError};
 use mivia_plugin_sdk::v1::EventKind;
+use mivia_plugin_sdk::{OLDEST_SDK_VERSION, SDK_VERSION};
 
 fn with(field: &str, value: Value) -> Result<Manifest, ManifestError> {
     let mut manifest = json!({
         "id": "demo",
         "name": "Demo",
         "version": "1.0.0",
-        "protocol": 1,
+        "sdk": SDK_VERSION,
         "exe": "demo.exe",
-        "capabilities": ["series.read", "ui.window", "ui.command"],
+        "capabilities": [
+            "series.read", "ui.window", "ui.command",
+            "settings.own", "source.provide", "format.provide"
+        ],
         "files": { "demo.exe": "", "ui/index.html": "" }
     });
     manifest[field] = value;
@@ -27,8 +31,9 @@ fn a_plain_manifest_is_accepted() {
 
 #[test]
 fn a_manifest_for_a_newer_app_says_so() {
+    let next = format!("SDK {}", SDK_VERSION + 1);
     let newer = |text: &str| Err(ManifestError::NewerApp(text.to_owned()));
-    assert_eq!(with("protocol", json!(2)), newer("protocol 2"));
+    assert_eq!(with("sdk", json!(SDK_VERSION + 1)), newer(&next));
     assert_eq!(
         with("background", json!(["folder.added"])),
         newer("folder.added")
@@ -39,8 +44,10 @@ fn a_manifest_for_a_newer_app_says_so() {
     );
     let command = json!([{ "id": "x", "target": "result", "title": { "en": "X" } }]);
     assert_eq!(with("commands", command), newer("x"));
-    let later = br#"{ "protocol": 2, "changed": true }"#;
-    assert_eq!(Manifest::read(later), newer("protocol 2"));
+    let later = json!({ "sdk": SDK_VERSION + 1, "changed": true }).to_string();
+    assert_eq!(Manifest::read(later.as_bytes()), newer(&next));
+    let old = OLDEST_SDK_VERSION - 1;
+    assert_eq!(with("sdk", json!(old)), Err(ManifestError::OldPlugin(old)));
     assert_eq!(
         with("capabilities", json!(["step.compute"])),
         newer("step.compute")
@@ -54,7 +61,6 @@ fn wrong_fields_are_named() {
         ("id", json!("Demo")),
         ("name", json!(" ")),
         ("version", json!("one")),
-        ("protocol", json!(0)),
         ("exe", json!("ui/index.html")),
         ("exe", json!("other.exe")),
         ("window", json!("ui/other.html")),
@@ -66,6 +72,75 @@ fn wrong_fields_are_named() {
     for (field, value) in cases {
         assert_eq!(with(field, value), Err(ManifestError::Invalid(field)));
     }
+}
+
+fn source(change: &Value) -> Value {
+    let mut source = json!({ "point": "source.provide", "id": "camera", "title": { "en": "C" } });
+    for (key, value) in change.as_object().unwrap() {
+        source[key] = value.clone();
+    }
+    source
+}
+
+fn field(change: &Value) -> Value {
+    let mut field = json!({ "name": "port", "kind": "number", "title": { "en": "P" } });
+    for (key, value) in change.as_object().unwrap() {
+        field[key] = value.clone();
+    }
+    field
+}
+
+#[test]
+fn provided_points_and_fields_are_checked() {
+    let raw = json!({ "point": "format.provide", "id": "raw", "extensions": ["czi"] });
+    assert!(with("provides", json!([source(&json!({})), source(&raw)])).is_ok());
+    let wrong = [
+        json!({ "id": "../x" }),
+        json!({ "title": {} }),
+        json!({ "point": "series.read" }),
+        json!({ "point": "compute.provide" }),
+        json!({ "point": "format.provide" }),
+        json!({ "extensions": ["czi"] }),
+        json!({ "point": "format.provide", "extensions": [".CZI"] }),
+        json!({ "icon": "missing.svg" }),
+        json!({ "options": [field(&json!({ "kind": "password" }))] }),
+    ];
+    for change in wrong {
+        let found = with("provides", json!([source(&change)]));
+        assert_eq!(found, Err(ManifestError::Invalid("provides")), "{change}");
+    }
+    let twice = json!([source(&json!({})), source(&json!({}))]);
+    assert!(with("provides", twice).is_err());
+
+    let choice = json!({ "kind": "choice", "choices": [{ "value": "a", "title": { "en": "A" } }] });
+    let good = [json!({}), json!({ "default": 80 }), choice];
+    for change in good {
+        assert!(with("settings", json!([field(&change)])).is_ok());
+    }
+    let wrong = [
+        json!({ "name": "" }),
+        json!({ "default": "80" }),
+        json!({ "kind": "choice" }),
+        json!({ "kind": "password", "default": "x" }),
+    ];
+    for change in wrong {
+        let found = with("settings", json!([field(&change)]));
+        assert_eq!(found, Err(ManifestError::Invalid("settings")), "{change}");
+    }
+}
+
+#[test]
+fn unknown_points_and_fields_need_a_newer_app() {
+    let later = with(
+        "provides",
+        json!([source(&json!({ "point": "image.stack" }))]),
+    );
+    assert_eq!(
+        later,
+        Err(ManifestError::NewerApp("image.stack".to_owned()))
+    );
+    let later = with("settings", json!([field(&json!({ "kind": "colour" }))]));
+    assert_eq!(later, Err(ManifestError::NewerApp("port".to_owned())));
 }
 
 #[test]

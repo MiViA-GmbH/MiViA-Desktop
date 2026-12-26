@@ -16,17 +16,22 @@ use crate::shell::setup;
 const SITE: &str = "plugins";
 const FILTER: &str = "*.mivia-plugin";
 
+pub(super) const fn package_code(error: &PackageError) -> &'static str {
+    match error {
+        PackageError::Signature => "pluginSignature",
+        PackageError::Manifest(ManifestError::NewerApp(_)) => "pluginNewerApp",
+        PackageError::Manifest(ManifestError::OldPlugin(_)) => "pluginTooOld",
+        PackageError::OlderVersion(_) => "pluginOlder",
+        PackageError::NotInstalled => "pluginNotInstalled",
+        PackageError::File(_) | PackageError::OtherPlugin(_) => "pluginChanged",
+        PackageError::Manifest(_) | PackageError::NoPackage => "pluginInvalid",
+        PackageError::Io(_) => "pluginFiles",
+    }
+}
+
 fn code(error: &UseError) -> &'static str {
     match error {
-        UseError::Package(error) => match error {
-            PackageError::Signature => "pluginSignature",
-            PackageError::Manifest(ManifestError::NewerApp(_)) => "pluginNewerApp",
-            PackageError::OlderVersion(_) => "pluginOlder",
-            PackageError::NotInstalled => "pluginNotInstalled",
-            PackageError::File(_) | PackageError::OtherPlugin(_) => "pluginChanged",
-            PackageError::Manifest(_) | PackageError::NoPackage => "pluginInvalid",
-            PackageError::Io(_) => "pluginFiles",
-        },
+        UseError::Package(error) => package_code(error),
         UseError::Start(_) | UseError::Task => "pluginStart",
         UseError::Plugin(_) => "pluginFailed",
     }
@@ -84,6 +89,7 @@ pub(crate) async fn list(cx: &Cx) -> PluginsView {
             .iter()
             .map(|manifest| view(manifest, language))
             .collect(),
+        rejected: cx.plugins.rejected.lock().clone(),
     }
 }
 

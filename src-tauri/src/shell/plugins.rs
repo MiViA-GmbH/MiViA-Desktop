@@ -20,6 +20,7 @@ use mivia_plugin_host::{
 use mivia_plugin_sdk::Capability;
 use mivia_plugin_sdk::v1::{Event, Target};
 use mivia_ports::ipc::change::Change;
+use mivia_ports::ipc::plugins::RejectedPlugin;
 use parking_lot::Mutex;
 use tauri::{AppHandle, Manager};
 use tokio::sync::{Notify, RwLock, RwLockReadGuard};
@@ -33,6 +34,23 @@ pub(crate) use manage::{command, install, list, open, pick, remove};
 pub(crate) use window::{CallFailure, SCHEME, call, closed, serve};
 
 const STOP_ALL: Duration = Duration::from_secs(4);
+const SUPPORTED: &[Capability] = &[
+    Capability::AppRead,
+    Capability::AccountRead,
+    Capability::FoldersRead,
+    Capability::ModelsRead,
+    Capability::SeriesRead,
+    Capability::ResultsRead,
+    Capability::ReportsRead,
+    Capability::ImagesSave,
+    Capability::SeriesControl,
+    Capability::ReportsCreate,
+    Capability::FoldersControl,
+    Capability::AppNotify,
+    Capability::AppOpen,
+    Capability::UiWindow,
+    Capability::UiCommand,
+];
 
 type Slot = Arc<RwLock<Option<Running>>>;
 
@@ -41,6 +59,7 @@ pub(crate) struct Plugins {
     data: PathBuf,
     available: bool,
     installed: Mutex<Vec<Manifest>>,
+    rejected: Mutex<Vec<RejectedPlugin>>,
     slots: Mutex<HashMap<String, Slot>>,
     offer: Mutex<Option<(String, PathBuf)>>,
     changes: Mutex<Vec<Change>>,
@@ -82,10 +101,11 @@ impl Plugins {
             authenticode: !cfg!(any(debug_assertions, feature = "e2e")),
         };
         let plugins = Self {
-            store: PluginStore::new(data_dir.join("plugins"), trust),
+            store: PluginStore::new(data_dir.join("plugins"), trust, SUPPORTED),
             data: data_dir.join("plugin-data"),
             available,
             installed: Mutex::new(Vec::new()),
+            rejected: Mutex::new(Vec::new()),
             slots: Mutex::new(HashMap::new()),
             offer: Mutex::new(None),
             changes: Mutex::new(Vec::new()),
@@ -103,14 +123,22 @@ impl Plugins {
             tracing::warn!(%error, "plugin.listFailed");
             Vec::new()
         });
-        let read = |plugin: mivia_plugin_host::Installed| match plugin.state {
-            Ok(manifest) => Some(manifest),
-            Err(error) => {
-                tracing::warn!(plugin = %plugin.id, %error, "plugin.rejected");
-                None
+        let mut installed = Vec::new();
+        let mut rejected = Vec::new();
+        for plugin in found {
+            match plugin.state {
+                Ok(manifest) => installed.push(manifest),
+                Err(error) => {
+                    tracing::warn!(plugin = %plugin.id, %error, "plugin.rejected");
+                    rejected.push(RejectedPlugin {
+                        id: plugin.id,
+                        code: manage::package_code(&error).to_owned(),
+                    });
+                }
             }
-        };
-        *self.installed.lock() = found.into_iter().filter_map(read).collect();
+        }
+        *self.installed.lock() = installed;
+        *self.rejected.lock() = rejected;
         self.wake.notify_one();
     }
 
@@ -243,7 +271,7 @@ pub(super) async fn run_command(
     target: Target,
 ) -> Result<(), UseError> {
     let ran = using(app, id, async |plugin| {
-        plugin.run_command(command, target).await
+        plugin.run_command(command, target).await.map(drop)
     });
     let ran = ran.await;
     release(app, id).await;

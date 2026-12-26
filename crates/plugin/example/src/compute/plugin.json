@@ -1,0 +1,27 @@
+{
+	"id": "compute",
+	"name": "Example computing",
+	"version": "1.0.0",
+	"sdk": 1,
+	"exe": "mivia-plugin-compute.exe",
+	"capabilities": ["settings.own", "series.read", "results.read", "compute.provide", "report.provide"],
+	"settings": [
+		{
+			"name": "address",
+			"kind": "text",
+			"title": { "en": "Address", "de": "Adresse" },
+			"default": "localhost"
+		},
+		{
+			"name": "license",
+			"kind": "password",
+			"title": { "en": "License key", "de": "Lizenzschlüssel" },
+			"required": true
+		}
+	],
+	"provides": [
+		{ "point": "compute.provide", "id": "local", "title": { "en": "This PC", "de": "Dieser PC" } },
+		{ "point": "report.provide", "id": "text", "title": { "en": "Text report", "de": "Textbericht" } }
+	],
+	"files": { "mivia-plugin-compute.exe": "" }
+}

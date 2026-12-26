@@ -154,6 +154,7 @@
 			"pluginOlder": "A newer version of this plugin is installed.",
 			"pluginSignature": "This file is not a plugin by MiViA.",
 			"pluginStart": "The plugin could not be started.",
+			"pluginTooOld": "This plugin is too old for this MiViA Desktop. Install a newer one.",
 			"renameLocked": "A report was already created with this name.",
 			"reportChanged": "This file was changed after MiViA Desktop saved it.",
 			"reportChangedName": "The report “{{name}}” was changed after MiViA Desktop saved it.",

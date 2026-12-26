@@ -154,6 +154,7 @@
 			"pluginOlder": "Eine neuere Version dieses Plugins ist installiert.",
 			"pluginSignature": "Diese Datei ist kein Plugin von MiViA.",
 			"pluginStart": "Das Plugin konnte nicht gestartet werden.",
+			"pluginTooOld": "Dieses Plugin ist zu alt für dieses MiViA Desktop. Installieren Sie ein neueres.",
 			"renameLocked": "Mit diesem Namen wurde bereits ein Bericht erstellt.",
 			"reportChanged": "Diese Datei wurde geändert, nachdem MiViA Desktop sie gespeichert hat.",
 			"reportChangedName": "Der Bericht „{{name}}“ wurde geändert, nachdem MiViA Desktop ihn gespeichert hat.",

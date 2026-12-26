@@ -9,11 +9,13 @@ const PLUGIN = {
 	seriesCommands: [{ id: 'export', title: 'Export results' }],
 };
 
-const NONE: PluginsView = { available: true, plugins: [] };
-const ONE: PluginsView = { available: true, plugins: [PLUGIN] };
+const NONE: PluginsView = { available: true, plugins: [], rejected: [] };
+const ONE: PluginsView = { available: true, plugins: [PLUGIN], rejected: [] };
+const OLD: PluginsView = { ...NONE, rejected: [{ id: 'camera', code: 'pluginTooOld' }] };
+const START: Record<string, PluginsView> = { plugins: ONE, 'plugins-empty': NONE, 'plugins-old': OLD };
 
 export function pluginResponses(scenario: string): Record<string, () => unknown> {
-	let view = scenario === 'plugins' ? ONE : { ...NONE, available: scenario === 'plugins-empty' };
+	let view = START[scenario] ?? { ...NONE, available: false };
 	const change = (next: PluginsView) => () => {
 		view = next;
 		return view;

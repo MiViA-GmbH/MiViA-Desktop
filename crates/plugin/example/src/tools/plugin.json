@@ -1,0 +1,29 @@
+{
+	"id": "tools",
+	"name": "Example tools",
+	"version": "1.0.0",
+	"sdk": 1,
+	"exe": "mivia-plugin-tools.exe",
+	"capabilities": [
+		"format.provide",
+		"image.check",
+		"image.describe",
+		"results.extend",
+		"export.provide",
+		"details.provide"
+	],
+	"provides": [
+		{
+			"point": "format.provide",
+			"id": "raw",
+			"title": { "en": "Raw images", "de": "Rohbilder" },
+			"extensions": ["raw"]
+		},
+		{ "point": "image.check", "id": "size", "title": { "en": "Image size", "de": "Bildgröße" } },
+		{ "point": "image.describe", "id": "scale", "title": { "en": "Scale", "de": "Maßstab" } },
+		{ "point": "results.extend", "id": "grade", "title": { "en": "Grade", "de": "Klasse" } },
+		{ "point": "export.provide", "id": "orders", "title": { "en": "Orders", "de": "Aufträge" } },
+		{ "point": "details.provide", "id": "order", "title": { "en": "Order", "de": "Auftrag" } }
+	],
+	"files": { "mivia-plugin-tools.exe": "" }
+}

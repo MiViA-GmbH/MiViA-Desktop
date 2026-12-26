@@ -2,10 +2,33 @@ syntax = "proto3";
 
 package mivia.plugin.v1;
 
+import "mivia/plugin/v1/data.proto";
+import "mivia/plugin/v1/provide.proto";
+import "mivia/plugin/v1/result.proto";
+
 service Plugin {
   rpc Call(CallRequest) returns (CallResponse);
   rpc HandleEvent(Event) returns (HandleEventResponse);
   rpc RunCommand(RunCommandRequest) returns (RunCommandResponse);
+  rpc CheckSettings(CheckSettingsRequest) returns (CheckSettingsResponse);
+
+  rpc StartSource(StartSourceRequest) returns (StartSourceResponse);
+  rpc StopSource(StopSourceRequest) returns (StopSourceResponse);
+  rpc ConvertImage(ConvertImageRequest) returns (ConvertImageResponse);
+  rpc CheckImage(CheckImageRequest) returns (CheckImageResponse);
+  rpc DescribeImage(DescribeImageRequest) returns (DescribeImageResponse);
+
+  rpc GetComputeState(GetComputeStateRequest) returns (GetComputeStateResponse);
+  rpc ListComputeModels(ListComputeModelsRequest) returns (ListComputeModelsResponse);
+  rpc StartJob(StartJobRequest) returns (StartJobResponse);
+  rpc GetJobs(GetJobsRequest) returns (GetJobsResponse);
+  rpc GetJobResult(GetJobResultRequest) returns (GetJobResultResponse);
+  rpc EndJob(EndJobRequest) returns (EndJobResponse);
+
+  rpc ExtendResult(ExtendResultRequest) returns (ExtendResultResponse);
+  rpc BuildReport(BuildReportRequest) returns (BuildReportResponse);
+  rpc ExportSeries(ExportSeriesRequest) returns (ExportSeriesResponse);
+  rpc GetDetails(GetDetailsRequest) returns (GetDetailsResponse);
 }
 
 service App {
@@ -25,6 +48,13 @@ service App {
   rpc ResumeFolder(ResumeFolderRequest) returns (ResumeFolderResponse);
   rpc Notify(NotifyRequest) returns (NotifyResponse);
   rpc Open(Target) returns (OpenResponse);
+
+  rpc GetSettings(GetSettingsRequest) returns (GetSettingsResponse);
+  rpc GetSecret(GetSecretRequest) returns (GetSecretResponse);
+  rpc SaveSettings(SaveSettingsRequest) returns (SaveSettingsResponse);
+  rpc SetStatus(SetStatusRequest) returns (SetStatusResponse);
+  rpc AddSourceImage(AddSourceImageRequest) returns (AddSourceImageResponse);
+  rpc FinishSourceSeries(FinishSourceSeriesRequest) returns (FinishSourceSeriesResponse);
 }
 
 message CallRequest {
@@ -34,26 +64,6 @@ message CallRequest {
 
 message CallResponse {
   string payload_json = 1;
-}
-
-message Target {
-  oneof target {
-    string folder_id = 1;
-    string series_id = 2;
-    string image_id = 3;
-    string report_id = 4;
-  }
-}
-
-enum EventKind {
-  EVENT_KIND_UNSPECIFIED = 0;
-  EVENT_KIND_CONNECTION_CHANGED = 1;
-  EVENT_KIND_SETTINGS_CHANGED = 2;
-  EVENT_KIND_MODELS_CHANGED = 3;
-  EVENT_KIND_FOLDER_CHANGED = 4;
-  EVENT_KIND_SERIES_CHANGED = 5;
-  EVENT_KIND_SERIES_FINISHED = 6;
-  EVENT_KIND_ATTENTION_NEEDED = 7;
 }
 
 message Event {
@@ -69,7 +79,9 @@ message RunCommandRequest {
   Target target = 2;
 }
 
-message RunCommandResponse {}
+message RunCommandResponse {
+  string text = 1;
+}
 
 message GetAppRequest {}
 
@@ -79,26 +91,10 @@ message GetAppResponse {
   repeated WaitReason waiting = 3;
 }
 
-enum WaitReason {
-  WAIT_REASON_UNSPECIFIED = 0;
-  WAIT_REASON_OFFLINE = 1;
-  WAIT_REASON_SERVICE_UNAVAILABLE = 2;
-  WAIT_REASON_NETWORK_BLOCKED = 3;
-  WAIT_REASON_SIGN_IN = 4;
-  WAIT_REASON_LICENSE = 5;
-  WAIT_REASON_APP_TOO_OLD = 6;
-}
-
 message GetAccountRequest {}
 
 message GetAccountResponse {
   optional Account account = 1;
-}
-
-message Account {
-  string name = 1;
-  string server_url = 2;
-  optional uint32 remaining_images = 3;
 }
 
 message ListFoldersRequest {}
@@ -107,34 +103,10 @@ message ListFoldersResponse {
   repeated Folder folders = 1;
 }
 
-message Folder {
-  string id = 1;
-  string name = 2;
-  bool paused = 3;
-  bool missing = 4;
-  optional string open_series_id = 5;
-}
-
 message ListModelsRequest {}
 
 message ListModelsResponse {
   repeated Model models = 1;
-}
-
-message Model {
-  string id = 1;
-  string name = 2;
-  repeated Customization customizations = 3;
-}
-
-message Customization {
-  string id = 1;
-  string name = 2;
-}
-
-message ModelChoice {
-  string model_id = 1;
-  optional string customization_id = 2;
 }
 
 message ListSeriesRequest {
@@ -148,18 +120,6 @@ message ListSeriesResponse {
   string next_page_token = 2;
 }
 
-message Series {
-  string id = 1;
-  string name = 2;
-  optional string folder_id = 3;
-  bool open = 4;
-  string opened_at = 5;
-  optional string closed_at = 6;
-  uint32 images = 7;
-  uint32 images_failed = 8;
-  uint32 images_active = 9;
-}
-
 message GetSeriesRequest {
   string series_id = 1;
 }
@@ -170,63 +130,12 @@ message GetSeriesResponse {
   repeated Report reports = 3;
 }
 
-enum WorkState {
-  WORK_STATE_UNSPECIFIED = 0;
-  WORK_STATE_ACTIVE = 1;
-  WORK_STATE_DONE = 2;
-  WORK_STATE_FAILED = 3;
-}
-
-message Image {
-  string id = 1;
-  string file_name = 2;
-  WorkState state = 3;
-}
-
-message Report {
-  string id = 1;
-  string file_name = 2;
-  WorkState state = 3;
-}
-
 message GetResultsRequest {
   string image_id = 1;
 }
 
 message GetResultsResponse {
   repeated Result results = 1;
-}
-
-message Result {
-  ModelChoice model = 1;
-  repeated Value values = 2;
-  repeated Table tables = 3;
-  repeated Picture pictures = 4;
-}
-
-message Value {
-  string key = 1;
-  string label = 2;
-  string unit = 3;
-  oneof value {
-    double number = 4;
-    string text = 5;
-  }
-}
-
-message Table {
-  string label = 1;
-  repeated string columns = 2;
-  repeated Row rows = 3;
-}
-
-message Row {
-  repeated string cells = 1;
-}
-
-message Picture {
-  string label = 1;
-  string staged_name = 2;
 }
 
 message CopyReportRequest {
@@ -259,12 +168,6 @@ message CreateReportRequest {
   repeated ReportFormat formats = 3;
 }
 
-enum ReportFormat {
-  REPORT_FORMAT_UNSPECIFIED = 0;
-  REPORT_FORMAT_PDF = 1;
-  REPORT_FORMAT_CSV = 2;
-}
-
 message CreateReportResponse {}
 
 message PauseFolderRequest {
@@ -282,8 +185,57 @@ message ResumeFolderResponse {}
 message NotifyRequest {
   string title = 1;
   string text = 2;
+  optional Target target = 3;
 }
 
 message NotifyResponse {}
 
 message OpenResponse {}
+
+message GetSettingsRequest {}
+
+message GetSettingsResponse {
+  repeated Setting settings = 1;
+  uint32 version = 2;
+}
+
+message GetSecretRequest {
+  string name = 1;
+}
+
+message GetSecretResponse {
+  optional Secret secret = 1;
+}
+
+message SaveSettingsRequest {
+  repeated Setting settings = 1;
+  repeated Secret secrets = 2;
+  repeated string removed = 3;
+  optional uint32 version = 4;
+}
+
+message SaveSettingsResponse {}
+
+message SetStatusRequest {
+  string source_id = 1;
+  string text = 2;
+  optional Problem problem = 3;
+}
+
+message SetStatusResponse {}
+
+message AddSourceImageRequest {
+  string source_id = 1;
+  string staged_name = 2;
+  string file_name = 3;
+}
+
+message AddSourceImageResponse {
+  string file_name = 1;
+}
+
+message FinishSourceSeriesRequest {
+  string source_id = 1;
+}
+
+message FinishSourceSeriesResponse {}

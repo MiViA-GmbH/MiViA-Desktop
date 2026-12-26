@@ -201,6 +201,17 @@ for (const lang of ['en', 'de']) {
 }
 
 for (const lang of ['en', 'de']) {
+	test(`a plugin that is too old says so (${lang})`, async ({ page }) => {
+		await open(page, `/settings/plugins?scenario=plugins-old&lang=${lang}`);
+		await expect(page.getByText(/(is too old for|ist zu alt für)/)).toBeVisible();
+		await structure(page);
+		await page.screenshot({ path: `${SHOTS}/g9-plugin-old-${lang}.png` });
+		await expect(page.getByRole('button', { name: /^(Remove camera|camera entfernen)$/ })).toBeVisible();
+		await expect(page.getByRole('button', { name: /^(Open|Öffnen)/ })).toHaveCount(0);
+	});
+}
+
+for (const lang of ['en', 'de']) {
 	test(`update settings with a ready update (${lang})`, async ({ page }) => {
 		await open(page, `/settings/updates?scenario=update-ready&lang=${lang}`);
 		await expect(page.getByText(/2\.1\.0 is ready|2\.1\.0 ist bereit/)).toBeVisible();

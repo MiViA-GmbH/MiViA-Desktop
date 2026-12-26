@@ -1,0 +1,30 @@
+# Plugins provide parts and the app draws them
+
+A plugin says what it offers and the app draws it. The signed manifest lists the offers in `provides`, each with a point such as `source.provide`, an id, a title and the fields a user fills in. The app shows the offer where the user already looks for it, for example an image source on the page for adding a folder, and passes the choice back to the plugin. No plugin content enters the main window.
+
+All points are part of the first contract, also those the app does not use yet: image source, file format, image check, image data, computing, extra results, report, export and details. A plugin whose point the app does not support is not installed and the user is told that a newer app is needed. This way a plugin built later needs a newer app, but not a new contract.
+
+A computing plugin takes the place of the MiViA server for the whole app. It owns the connection, sign-in, license and the queue on its device. The app keeps the order of images, the durable queue and the history. It names each job, so a job sent twice after a crash is computed once, and it ends a job only after the result is stored.
+
+A result is an ordered list of parts with all kinds the app can show. It holds no links: pictures are files in the staging folder, listed with size and SHA-256, and the host refuses a result with a missing or changed file.
+
+A plugin keeps its settings through the app. Values and secrets are separate calls, secrets are left out of debug output, and a plugin reaches only its own.
+
+The SDK version is a whole number that grows with every change of the contract. A plugin names the lowest one it needs. The app knows its own and the oldest one it still supports, and refuses a plugin outside of them before installing and before each start, in addition to the capability check.
+
+## Considered Options
+
+- Semantic versions with ranges: the author of a plugin would have to guess the upper limit, while only the app knows what it no longer supports. The contract changes rarely and all plugins are ours, so ranges add rules without a gain.
+- The SDK version a plugin was built with: nothing to write, but a rebuilt plugin would stop working in older apps without a reason.
+- Hooks added with the first plugin that needs them: less to define now, but each one could change the shape of the contract and break older plugins.
+- Plugin pages inside the main window: more freedom for a plugin, but they would share a window with all app commands (ADR 0055) and look different from the app.
+- Computing chosen per folder: one app would then work with two accounts, licenses and histories at once.
+- Result pictures inside the message: simple, but the message limit is 64 MB.
+- Settings in a file of the plugin: every plugin would have to protect passwords by itself and the app could not show a form.
+
+## Consequences
+
+- Points without a real plugin are tried only with the example plugins, so they may still change until release 2.1.
+- Two plugins never talk to each other. A microscope and local computing meet in the app, and either can be replaced alone.
+- `promised.txt` lists every call and field of the contract; a test fails when one is changed or removed.
+- Fields for a single use, such as images per series, are options of the offer. Passwords are allowed only in the settings of the plugin.

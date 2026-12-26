@@ -2,7 +2,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use mivia_plugin_sdk::v1::target::Target as On;
 use mivia_plugin_sdk::v1::{
-    Event, EventKind, GetAppRequest, ListFoldersRequest, NotifyRequest, SaveImageRequest, Target,
+    Event, EventKind, GetAppRequest, ListFoldersRequest, NotifyRequest, RunCommandResponse,
+    SaveImageRequest, Target,
 };
 use mivia_plugin_sdk::{CallError, Plugin, Session};
 use serde_json::{Value, json};
@@ -68,7 +69,11 @@ impl Plugin for Example {
         export::series(&self.session, &series_id(event.target)?).await
     }
 
-    async fn command(&self, command: &str, target: Target) -> Result<(), CallError> {
+    async fn command(
+        &self,
+        command: &str,
+        target: Target,
+    ) -> Result<RunCommandResponse, CallError> {
         if command != "export" {
             return Err(CallError::UnknownMethod);
         }
@@ -76,9 +81,10 @@ impl Plugin for Example {
         let notice = NotifyRequest {
             title: "Example plugin".to_owned(),
             text: "The results are exported.".to_owned(),
+            ..Default::default()
         };
         self.session.app.notify(notice).await.map_err(failed)?;
-        Ok(())
+        Ok(RunCommandResponse::default())
     }
 }
 

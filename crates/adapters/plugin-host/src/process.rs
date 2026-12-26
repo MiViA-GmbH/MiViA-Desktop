@@ -9,7 +9,7 @@ use mivia_os::{ProcessJob, create_async_pipe, current_user_sid, pipe_client};
 use mivia_plugin_sdk::v1::app_server::{App, AppServer};
 use mivia_plugin_sdk::v1::plugin_client::PluginClient;
 use mivia_plugin_sdk::v1::{CallRequest, Event, RunCommandRequest, Target};
-use mivia_plugin_sdk::{Capability, PROTOCOL, Start, link};
+use mivia_plugin_sdk::{Capability, SDK_VERSION, Start, link};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::windows::named_pipe::NamedPipeServer;
 use tokio::process::{Child, ChildStderr, Command};
@@ -39,6 +39,7 @@ pub enum PluginError {
     NotDeclared,
     UnknownMethod,
     InvalidPayload(String),
+    Incomplete(String),
     Failed(String),
 }
 
@@ -57,7 +58,8 @@ pub enum StartError {
 }
 
 pub struct Running {
-    client: PluginClient<Channel>,
+    pub(crate) client: PluginClient<Channel>,
+    pub(crate) staging_dir: PathBuf,
     capabilities: Vec<Capability>,
     child: Child,
     job: ProcessJob,
@@ -98,6 +100,7 @@ pub async fn start<A: App>(
     };
     Ok(Running {
         client,
+        staging_dir: place.staging_dir.clone(),
         capabilities,
         child,
         job,
@@ -114,7 +117,7 @@ fn prepare(place: &Place) -> Result<(Pipes, Vec<u8>), StartError> {
         app: create_async_pipe(&app_pipe, &sid)?,
     };
     let start = Start {
-        protocol: PROTOCOL,
+        sdk: SDK_VERSION,
         plugin_pipe,
         app_pipe,
         data_dir: place.data_dir.clone(),
@@ -213,17 +216,18 @@ impl Running {
         answer.map(drop).map_err(|status| failure(&status))
     }
 
-    pub async fn run_command(&self, command: &str, target: Target) -> Result<(), PluginError> {
+    pub async fn run_command(&self, command: &str, target: Target) -> Result<String, PluginError> {
         self.require(Some(Capability::UiCommand))?;
         let request = RunCommandRequest {
             command: command.to_owned(),
             target: Some(target),
         };
         let answer = self.client.clone().run_command(request).await;
-        answer.map(drop).map_err(|status| failure(&status))
+        let answer = answer.map_err(|status| failure(&status))?;
+        Ok(answer.into_inner().text)
     }
 
-    fn require(&self, needed: Option<Capability>) -> Result<(), PluginError> {
+    pub(crate) fn require(&self, needed: Option<Capability>) -> Result<(), PluginError> {
         match needed {
             Some(needed) if self.capabilities.contains(&needed) => Ok(()),
             _ => Err(PluginError::NotDeclared),
@@ -257,7 +261,7 @@ impl Running {
     }
 }
 
-fn failure(status: &Status) -> PluginError {
+pub(crate) fn failure(status: &Status) -> PluginError {
     let code = status.code();
     let message = status.message().to_owned();
     if link::is_lost(status) {

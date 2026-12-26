@@ -1,5 +1,5 @@
 use mivia_plugin_sdk::v1::value::Value;
-use mivia_plugin_sdk::v1::{GetResultsRequest, GetSeriesRequest};
+use mivia_plugin_sdk::v1::{GetResultsRequest, GetSeriesRequest, Result as Computed};
 use mivia_plugin_sdk::{CallError, Session};
 
 use crate::plugin::failed;
@@ -13,12 +13,12 @@ pub(crate) async fn series(session: &Session, series_id: &str) -> Result<(), Cal
     for image in series.images {
         let request = GetResultsRequest { image_id: image.id };
         let results = session.app.get_results(request).await.map_err(failed)?;
-        for value in results.results.into_iter().flat_map(|result| result.values) {
+        for value in results.results.iter().flat_map(Computed::values) {
             let cells = [
                 &image.file_name,
                 &value.label,
                 &value.unit,
-                &text(value.value),
+                &text(value.value.as_ref()),
             ];
             table.push_str(&cells.map(|cell| quoted(cell)).join(";"));
             table.push('\n');
@@ -29,10 +29,10 @@ pub(crate) async fn series(session: &Session, series_id: &str) -> Result<(), Cal
     std::fs::write(file, table).map_err(failed)
 }
 
-fn text(value: Option<Value>) -> String {
+fn text(value: Option<&Value>) -> String {
     match value {
         Some(Value::Number(number)) => number.to_string(),
-        Some(Value::Text(text)) => text,
+        Some(Value::Text(text)) => text.clone(),
         None => String::new(),
     }
 }

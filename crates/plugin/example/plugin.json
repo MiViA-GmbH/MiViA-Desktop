@@ -2,7 +2,7 @@
 	"id": "example",
 	"name": "Example plugin",
 	"version": "1.0.0",
-	"protocol": 1,
+	"sdk": 1,
 	"exe": "mivia-plugin-example.exe",
 	"window": "ui/index.html",
 	"capabilities": [

@@ -28,6 +28,7 @@ const MESSAGES = {
 	pluginInvalid: 'desktop.errors.pluginInvalid',
 	pluginChanged: 'desktop.errors.pluginChanged',
 	pluginStart: 'desktop.errors.pluginStart',
+	pluginTooOld: 'desktop.errors.pluginTooOld',
 	pluginFailed: 'desktop.errors.pluginFailed',
 } as const;
 
@@ -52,6 +53,10 @@ function isKnown(code: string | null | undefined): code is keyof typeof MESSAGES
 	return code !== null && code !== undefined && code in MESSAGES;
 }
 
+export function messageKey(code: string | null | undefined): ParseKeys {
+	return isKnown(code) ? MESSAGES[code] : 'desktop.errors.actionFailed';
+}
+
 export function failureMessage(error: unknown): string {
 	const code = isAppError(error) ? error.code : null;
 	const fields = isAppError(error) ? error.fields : null;
@@ -60,7 +65,7 @@ export function failureMessage(error: unknown): string {
 	if (name && (code === 'reportChanged' || code === 'reportMissing')) {
 		return i18n.t(NAMED[code], { name });
 	}
-	return i18n.t(isKnown(code) ? MESSAGES[code] : 'desktop.errors.actionFailed', { missing });
+	return i18n.t(messageKey(code), { missing });
 }
 
 export function outcomeMessage(outcome: SendOutcome): string {

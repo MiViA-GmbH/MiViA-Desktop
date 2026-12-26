@@ -4,7 +4,7 @@ use super::convert::{
     waiting,
 };
 use super::files;
-use super::results::{self, Parsed};
+use super::results;
 use crate::shell::cx::{Ready, parse_id};
 use crate::shell::{one_off, preview, setup};
 use mivia_application::errors::{not_found, pipeline_error};
@@ -12,12 +12,13 @@ use mivia_application::pipeline::{Original, PreviewSubject, SavedCheck};
 use mivia_domain::ids::{BatchId, ComputationId, ModelChoice as Choice, ReportPartId};
 use mivia_domain::path::WinPath;
 use mivia_plugin_host::Status;
+use mivia_plugin_sdk::v1::part::Part as Content;
 use mivia_plugin_sdk::v1::{
     Account, CopyReportRequest, CopyReportResponse, Customization, Folder, GetAccountRequest,
     GetAccountResponse, GetAppRequest, GetAppResponse, GetResultsRequest, GetResultsResponse,
     GetSeriesRequest, GetSeriesResponse, Image, ListFoldersRequest, ListFoldersResponse,
     ListModelsRequest, ListModelsResponse, ListSeriesRequest, ListSeriesResponse, Model,
-    ModelChoice, Picture, Report, Result as Computed,
+    ModelChoice, Report, Result as Computed,
 };
 use mivia_ports::ipc::history::HistoryFilter;
 use mivia_ports::ipc::screens::Language;
@@ -51,15 +52,16 @@ impl PluginApp {
             return Err(Status::unavailable("the server is not reachable"));
         }
         let json = found.results_json.unwrap_or_default();
-        let Parsed {
-            values,
-            tables,
-            pictures,
-        } = results::parse(&json, &found.labels);
         let id = ComputationId(parse_id(&computation.id, SITE).map_err(refused)?);
-        let mut staged = Vec::new();
-        for picture in pictures {
-            staged.extend(self.picture(ready, id, picture).await?);
+        let mut parts = Vec::new();
+        for mut part in results::parse(&json, &found.labels) {
+            if let Some(Content::Picture(picture)) = &mut part.part {
+                let Some(name) = self.picture(ready, id, &picture.staged_name).await? else {
+                    continue;
+                };
+                picture.staged_name = name;
+            }
+            parts.push(part);
         }
         let choice = Choice::from_key(&computation.model_choice_key);
         Ok(Computed {
@@ -67,9 +69,8 @@ impl PluginApp {
                 model_id: choice.model_id,
                 customization_id: choice.customization_id,
             }),
-            values,
-            tables,
-            pictures: staged,
+            parts,
+            ..Default::default()
         })
     }
 
@@ -77,20 +78,20 @@ impl PluginApp {
         &self,
         ready: &Ready,
         computation: ComputationId,
-        (label, filename): (String, String),
-    ) -> Result<Option<Picture>, Status> {
+        filename: &str,
+    ) -> Result<Option<String>, Status> {
         let staged_name = format!("result-{}-{filename}", computation.0);
         let target = files::staged(&self.staging, &staged_name)?;
         let subject = PreviewSubject::Result {
             computation,
-            filename,
+            filename: filename.to_owned(),
         };
         let pipeline = ready.pipeline().map_err(refused)?;
         let original = pipeline.original(subject).await;
         match original.map_err(|error| refused(pipeline_error(&error, SITE)))? {
             Original::Downloaded(path) => {
                 move_file(path, target).await?;
-                Ok(Some(Picture { label, staged_name }))
+                Ok(Some(staged_name))
             }
             Original::Source(_) | Original::Unavailable(_) => Ok(None),
         }

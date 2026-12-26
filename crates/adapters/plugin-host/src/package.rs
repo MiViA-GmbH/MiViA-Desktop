@@ -1,10 +1,9 @@
-use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::Path;
 
+use mivia_plugin_sdk::sha256;
 use mivia_update_sig::verify_with;
-use sha2::{Digest, Sha256};
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
@@ -99,23 +98,6 @@ fn read_small(archive: &mut ZipArchive<File>, name: &str) -> Result<Vec<u8>, Pac
     Ok(bytes)
 }
 
-pub(crate) fn hash(file: &mut impl Read) -> io::Result<String> {
-    let mut hasher = Sha256::new();
-    let mut buffer = vec![0_u8; 64 * 1024];
-    loop {
-        let read = file.read(&mut buffer)?;
-        if read == 0 {
-            break;
-        }
-        hasher.update(buffer.get(..read).unwrap_or_default());
-    }
-    let digest = hasher.finalize();
-    Ok(digest.iter().fold(String::new(), |mut text, byte| {
-        write!(text, "{byte:02x}").ok();
-        text
-    }))
-}
-
 pub fn pack(
     mut manifest: Manifest,
     source: &Path,
@@ -123,7 +105,7 @@ pub fn pack(
     sign: impl FnOnce(&[u8], &str) -> io::Result<String>,
 ) -> Result<(), PackageError> {
     for (path, digest) in &mut manifest.files {
-        *digest = hash(&mut File::open(source.join(path))?)?;
+        *digest = sha256(&mut File::open(source.join(path))?)?;
     }
     let bytes = serde_json::to_vec_pretty(&manifest).map_err(io::Error::from)?;
     Manifest::read(&bytes)?;

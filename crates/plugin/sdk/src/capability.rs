@@ -35,6 +35,17 @@ capabilities! {
     AppOpen = "app.open",
     UiWindow = "ui.window",
     UiCommand = "ui.command",
+    SettingsOwn = "settings.own",
+    StatusShow = "status.show",
+    SourceProvide = "source.provide",
+    FormatProvide = "format.provide",
+    ImageCheck = "image.check",
+    ImageDescribe = "image.describe",
+    ComputeProvide = "compute.provide",
+    ResultsExtend = "results.extend",
+    ReportProvide = "report.provide",
+    ExportProvide = "export.provide",
+    DetailsProvide = "details.provide",
 }
 
 const APP_CALLS: &[(&str, Capability)] = &[
@@ -53,6 +64,12 @@ const APP_CALLS: &[(&str, Capability)] = &[
     ("ResumeFolder", Capability::FoldersControl),
     ("Notify", Capability::AppNotify),
     ("Open", Capability::AppOpen),
+    ("GetSettings", Capability::SettingsOwn),
+    ("GetSecret", Capability::SettingsOwn),
+    ("SaveSettings", Capability::SettingsOwn),
+    ("SetStatus", Capability::StatusShow),
+    ("AddSourceImage", Capability::SourceProvide),
+    ("FinishSourceSeries", Capability::SourceProvide),
 ];
 
 impl Capability {
@@ -61,6 +78,21 @@ impl Capability {
             .iter()
             .copied()
             .find(|capability| capability.as_str() == text)
+    }
+
+    pub const fn is_provided(self) -> bool {
+        matches!(
+            self,
+            Self::SourceProvide
+                | Self::FormatProvide
+                | Self::ImageCheck
+                | Self::ImageDescribe
+                | Self::ComputeProvide
+                | Self::ResultsExtend
+                | Self::ReportProvide
+                | Self::ExportProvide
+                | Self::DetailsProvide
+        )
     }
 
     pub fn for_app_call(path: &str) -> Option<Self> {
@@ -80,6 +112,7 @@ impl Capability {
             EventKind::SeriesChanged | EventKind::SeriesFinished | EventKind::AttentionNeeded => {
                 Some(Self::SeriesRead)
             }
+            EventKind::OwnSettingsChanged => Some(Self::SettingsOwn),
         }
     }
 }

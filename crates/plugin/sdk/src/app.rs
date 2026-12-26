@@ -59,6 +59,12 @@ calls! {
     resume_folder(ResumeFolderRequest) -> ResumeFolderResponse,
     notify(NotifyRequest) -> NotifyResponse,
     open(Target) -> OpenResponse,
+    get_settings(GetSettingsRequest) -> GetSettingsResponse,
+    get_secret(GetSecretRequest) -> GetSecretResponse,
+    save_settings(SaveSettingsRequest) -> SaveSettingsResponse,
+    set_status(SetStatusRequest) -> SetStatusResponse,
+    add_source_image(AddSourceImageRequest) -> AddSourceImageResponse,
+    finish_source_series(FinishSourceSeriesRequest) -> FinishSourceSeriesResponse,
 }
 
 impl App {

@@ -1,6 +1,6 @@
 # Plugins declare capabilities and get shared data only from the app
 
-The SDK should let a plugin connect wherever it makes sense, so it offers four general ways instead of hooks for single plugins: read app data, react to events, trigger actions and take over a step. The first three expose what the app window already uses (queries, change feed, use cases) through a separate stable contract. A step is a port with a second implementation and is added one at a time.
+The SDK should let a plugin connect wherever it makes sense, so it offers four general ways instead of hooks for single plugins: read app data, react to events, trigger actions and take over a step. The first three expose what the app window already uses (queries, change feed, use cases) through a separate stable contract. A step is a port with a second implementation and is added one at a time; ADR 0057 replaces steps with offers.
 
 A plugin lists the capabilities it needs in its signed manifest, for example `images.save` or `series.read`. The app shows them before installing and checks them on every call. Data that plugins share with the app (folders, series, images, results, reports) has its own small model in the plugin contract. The app is its only owner and hands out copies; a plugin never opens the database.
 

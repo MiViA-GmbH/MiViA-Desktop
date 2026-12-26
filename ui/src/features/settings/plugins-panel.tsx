@@ -4,8 +4,9 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { PLUGINS, pluginsQuery } from '../../entities/plugin/queries';
+import { messageKey } from '../../entities/support/toasts';
 import { commands } from '../../shared/ipc';
-import type { PluginOffer, PluginsView, PluginView } from '../../shared/ipc/bindings';
+import type { PluginOffer, PluginsView, PluginView, RejectedPlugin } from '../../shared/ipc/bindings';
 
 const CAPABILITIES = {
 	'app.read': 'desktop.plugins.can.appRead',
@@ -88,7 +89,9 @@ function InstallDialog({ offer, onClose }: { offer: PluginOffer; onClose: () => 
 	);
 }
 
-function RemoveDialog({ plugin, onClose }: { plugin: PluginView; onClose: () => void }) {
+type Named = Pick<PluginView, 'id' | 'name'>;
+
+function RemoveDialog({ plugin, onClose }: { plugin: Named; onClose: () => void }) {
 	const { t } = useTranslation();
 	const update = usePlugins();
 	const remove = useMutation({
@@ -119,6 +122,32 @@ function RemoveDialog({ plugin, onClose }: { plugin: PluginView; onClose: () => 
 	);
 }
 
+function RemoveButton({ name, onClick }: { name: string; onClick: () => void }) {
+	const { t } = useTranslation();
+	return (
+		<Button aria-label={t('desktop.plugins.removeNamed', { name })} onClick={onClick} size="xs" variant="subtle">
+			{t('desktop.plugins.remove')}
+		</Button>
+	);
+}
+
+function RejectedRow({ plugin, onRemove }: { plugin: RejectedPlugin; onRemove: () => void }) {
+	const { t } = useTranslation();
+	return (
+		<Group justify="space-between" wrap="nowrap">
+			<Stack gap={0} miw={0}>
+				<Text fw={500} size="sm" truncate>
+					{plugin.id}
+				</Text>
+				<Text c="red.8" size="xs">
+					{t(messageKey(plugin.code))}
+				</Text>
+			</Stack>
+			<RemoveButton name={plugin.id} onClick={onRemove} />
+		</Group>
+	);
+}
+
 function PluginRow({ plugin, onRemove }: { plugin: PluginView; onRemove: () => void }) {
 	const { t } = useTranslation();
 	const open = useMutation({ mutationFn: () => commands.openPlugin(plugin.id) });
@@ -144,14 +173,7 @@ function PluginRow({ plugin, onRemove }: { plugin: PluginView; onRemove: () => v
 						{t('desktop.plugins.open')}
 					</Button>
 				)}
-				<Button
-					aria-label={t('desktop.plugins.removeNamed', { name: plugin.name })}
-					onClick={onRemove}
-					size="xs"
-					variant="subtle"
-				>
-					{t('desktop.plugins.remove')}
-				</Button>
+				<RemoveButton name={plugin.name} onClick={onRemove} />
 			</Group>
 		</Group>
 	);
@@ -161,16 +183,19 @@ export function PluginsPanel() {
 	const { t } = useTranslation();
 	const view = useQuery(pluginsQuery).data;
 	const [offer, setOffer] = useState<PluginOffer | null>(null);
-	const [removing, setRemoving] = useState<PluginView | null>(null);
+	const [removing, setRemoving] = useState<Named | null>(null);
 	const pick = useMutation({ mutationFn: () => commands.pickPlugin(), onSuccess: setOffer });
 	if (!view) {
 		return null;
 	}
 	return (
 		<Stack gap="md">
-			{view.plugins.length === 0 && <Text size="sm">{t('desktop.plugins.none')}</Text>}
+			{view.plugins.length + view.rejected.length === 0 && <Text size="sm">{t('desktop.plugins.none')}</Text>}
 			{view.plugins.map((plugin) => (
 				<PluginRow key={plugin.id} onRemove={() => setRemoving(plugin)} plugin={plugin} />
+			))}
+			{view.rejected.map((plugin) => (
+				<RejectedRow key={plugin.id} onRemove={() => setRemoving({ id: plugin.id, name: plugin.id })} plugin={plugin} />
 			))}
 			<Group>
 				<Button loading={pick.isPending} onClick={() => pick.mutate()} size="xs" variant="default">

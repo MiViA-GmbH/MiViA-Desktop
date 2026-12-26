@@ -352,6 +352,10 @@ The signed file a plugin is installed from.
 One kind of access a plugin declares in its package and the app checks on every call, such as saving images or reading series.
 _Avoid_: permission, scope (of an access key)
 
+**Offer**:
+A part a plugin adds and the app shows for the user to choose, such as an image source, a report or computing.
+_Avoid_: hook, step, extension point
+
 **Plugin window**:
 The window in which a plugin shows its own UI; it can reach only that plugin.
 

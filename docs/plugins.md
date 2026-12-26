@@ -13,9 +13,9 @@ The SDK is meant to be flexible: a plugin can connect in every place where it ma
 | **Read** | Data of the app, asked for at any time | The queries the app window uses |
 | **Events** | A wake-up when something changes, also with the plugin window closed | The change feed (ADR 0006) |
 | **Actions** | Doing what a user can do | The use cases behind the buttons |
-| **Steps** | Taking over or adding a step in the way of an image | A port with a second implementation |
+| **Offers** | Adding a part the user can choose, drawn by the app | A place in the app that lists what plugins offer |
 
-The first three reuse what the app already has, so they are broad from the start. A step changes how images are processed, so steps are added one by one, each with its own tests.
+The first three reuse what the app already has, so they are broad from the start. For an offer the plugin says what it can do and the app shows it in its own style.
 
 ### Read
 
@@ -46,14 +46,27 @@ An event needs the capability that covers its data, for example a finished serie
 | `app.notify` | Show a Windows notification |
 | `app.open` | Open a series, a report or a settings page in the app window |
 
-### Steps
+### Offers
 
-| Capability | Step | Example |
-|---|---|---|
-| `step.convert` | Turn files the app cannot read into PNG or TIFF | CZI, LIF, VSI |
-| `step.describe` | Add data to an image before upload; the server has to accept it first | Scale, sample, order number |
-| `step.compute` | Analyze images without the MiViA server | Work offline |
-| `step.report` | Build a report on this PC from stored results | PDF offline |
+A plugin lists its offers in `provides` of `plugin.json`: point, id, title and the options a user sets. One plugin can offer several parts.
+
+| Capability | Offer | Where the user meets it | Example |
+|---|---|---|---|
+| `source.provide` | Images from a device, saved to a folder the app makes for it | Adding a folder | Microscope |
+| `format.provide` | Turning files the app cannot read into PNG or TIFF | Works by itself, by file extension | CZI, LIF, VSI |
+| `image.check` | Accepting an image, warning about it or holding it back | Folder settings | Blurred images |
+| `image.describe` | Scale and other data of an image | Folder settings | Scale, sample, order number |
+| `compute.provide` | Computing in place of the MiViA server | Setup and account | Work offline |
+| `results.extend` | More values made from a result | Folder settings | Grade by a standard |
+| `report.provide` | A report file from chosen series | Creating a report | PDF offline |
+| `export.provide` | Passing on a finished series | Folder settings | LIMS |
+| `details.provide` | Extra lines for a series or an image | Series and image page | Order in the LIMS |
+
+Two plugins never talk to each other. A microscope plugin fills a folder and a computing plugin gets the images from the app, so either can be replaced alone.
+
+### Settings and status
+
+`settings.own` lets a plugin keep its settings and secrets in the app. It declares the fields, the app draws the form and the plugin checks the values. It can also save values that are not in the form, such as a token. `status.show` tells the user how the plugin or one of its sources is doing.
 
 ### User interface
 
@@ -61,7 +74,11 @@ An event needs the capability that covers its data, for example a finished serie
 
 ## Capabilities
 
-A plugin declares its capabilities in its signed package. The app shows the list before installing and refuses every call that is not covered. An app that does not know a declared capability does not install the plugin and says that a newer app is needed. An update that asks for more is confirmed again.
+A plugin declares its capabilities in its signed package. The app shows the list before installing and refuses every call that is not covered. An app that does not support a declared capability does not install the plugin and says that a newer app is needed. An update that asks for more is confirmed again.
+
+## Versions
+
+The SDK has a version number. A plugin names the lowest one it needs, and an app knows its own and the oldest one it supports. The app compares them before installing and before each start. A plugin built for a newer SDK asks for a newer app. A plugin that is too old after an app update stays in the list with a note and does not start.
 
 ## Shared data
 
@@ -70,6 +87,7 @@ The app owns all data. A plugin never opens the database; it asks for what it ne
 - The contract has its own model of folders, series, images, results and reports, separate from the database and from the server API. Both can change without breaking plugins.
 - Values and names travel in messages. Images and reports travel as files that the app copies into the staging folder of the plugin.
 - Result values come from the server each time a plugin asks, so `results.read` needs a connection. Storing them on this PC is planned for reports without a server.
+- A result is an ordered list of values, tables, pictures, charts, raw measurements and remarks. A computing plugin returns it complete: data in the message, pictures as files with size and SHA-256, no links.
 
 ### Events are wake-ups
 
@@ -81,10 +99,13 @@ An event says what changed, not the new data; the plugin reads what it needs. Th
 |---|---|
 | SDK, signed package, read, events, actions, plugin window, series menu entries, Plugins in Settings | done |
 | Menu entries for images, folders and reports | the package format has them, the app does not show them yet |
-| Results stored on this PC | planned |
+| Contract, checks and example plugins for offers, settings and status | done |
+| Settings, status and image sources in the app | next |
+| Export, details and more menu entries in the app | after that |
+| The other offers in the app | with the first plugin that needs them; until then they may change |
+| Results stored on this PC | with computing offline |
 | Signing key and a command to pack and sign | missing; without the key the app hides Plugins |
-| Steps | later, one by one |
 
 ## Writing a plugin
 
-Start with the [SDK](../crates/plugin/sdk/README.md) and the [example plugin](../crates/plugin/example). The decisions behind this are in [ADR 0054](adr/0054-plugins-are-signed-processes-over-grpc.md), [ADR 0055](adr/0055-plugin-ui-in-its-own-window.md) and [ADR 0056](adr/0056-plugins-declare-capabilities-and-get-data-from-the-app.md).
+Start with the [SDK](../crates/plugin/sdk/README.md) and the [example plugin](../crates/plugin/example). The decisions behind this are in [ADR 0054](adr/0054-plugins-are-signed-processes-over-grpc.md), [ADR 0055](adr/0055-plugin-ui-in-its-own-window.md), [ADR 0056](adr/0056-plugins-declare-capabilities-and-get-data-from-the-app.md) and [ADR 0057](adr/0057-plugins-provide-parts-and-the-app-draws-them.md).

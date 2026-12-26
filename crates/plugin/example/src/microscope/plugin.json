@@ -1,0 +1,34 @@
+{
+	"id": "microscope",
+	"name": "Example microscope",
+	"version": "1.0.0",
+	"sdk": 1,
+	"exe": "mivia-plugin-microscope.exe",
+	"capabilities": ["settings.own", "status.show", "source.provide"],
+	"settings": [
+		{
+			"name": "address",
+			"kind": "text",
+			"title": { "en": "Address", "de": "Adresse" },
+			"hint": { "en": "IP address or name in the network", "de": "IP-Adresse oder Name im Netzwerk" },
+			"required": true
+		},
+		{ "name": "password", "kind": "password", "title": { "en": "Password", "de": "Passwort" }, "required": true }
+	],
+	"provides": [
+		{
+			"point": "source.provide",
+			"id": "camera",
+			"title": { "en": "Example microscope", "de": "Beispielmikroskop" },
+			"options": [
+				{
+					"name": "images",
+					"kind": "number",
+					"title": { "en": "Images per series", "de": "Bilder pro Serie" },
+					"default": 1
+				}
+			]
+		}
+	],
+	"files": { "mivia-plugin-microscope.exe": "" }
+}

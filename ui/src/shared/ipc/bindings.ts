@@ -638,6 +638,7 @@ export type PluginView = {
 export type PluginsView = {
 	available: boolean,
 	plugins: PluginView[],
+	rejected: RejectedPlugin[],
 };
 
 export type PolicyRow = {
@@ -701,6 +702,11 @@ export type ProblemReportPreview = {
 export type ProxySetting = { mode: "system" } | { mode: "off" } | { mode: "manual"; address: string };
 
 export type QuitRequested = null;
+
+export type RejectedPlugin = {
+	id: string,
+	code: string,
+};
 
 export type ReportFolderView = {
 	mode: ReportMode,
