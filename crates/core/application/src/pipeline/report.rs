@@ -1,3 +1,4 @@
+use mivia_domain::hold::{Access, Gate};
 use mivia_domain::ids::{HOUR_MS, Timestamp};
 use mivia_domain::report::{PartEvent, poll_delay_ms, supports_v2};
 use mivia_ports::server::{ReportExtras, ReportRequest, ServerError};
@@ -24,14 +25,19 @@ impl Pipeline {
         if built || requested || polled {
             return Ok(Tick::Busy);
         }
-        let next = self
-            .write(|tx, scope| tx.reports(scope).next_poll())
-            .await?;
+        let next = self.next_report_poll().await?;
         Ok(match (next, self.next_due(REPORTS)) {
             (Some(at), Tick::DueAt(due)) => Tick::DueAt(at.min(due)),
             (Some(at), Tick::Idle) => Tick::DueAt(at),
             (None, due) | (Some(_), due @ Tick::Busy) => due,
         })
+    }
+
+    async fn next_report_poll(&self) -> Result<Option<Timestamp>, PipelineError> {
+        if self.access(Gate::ReportDownload).await? == Access::Blocked {
+            return Ok(None);
+        }
+        self.write(|tx, scope| tx.reports(scope).next_poll()).await
     }
 
     async fn build_reports(&self) -> Result<bool, PipelineError> {

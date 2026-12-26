@@ -1,6 +1,7 @@
 use mivia_application::errors::report_file_error;
-use mivia_application::pipeline::SavedCheck;
+use mivia_application::pipeline::{SavedCheck, Tick};
 use mivia_application::report_settings::ReportSettings;
+use mivia_domain::hold::HoldReason;
 use mivia_domain::ids::{HOUR_MS, MINUTE_MS, SECOND_MS, Timestamp};
 use mivia_domain::output::Format;
 use mivia_ports::fs::FileSystem;
@@ -373,5 +374,23 @@ async fn opening_a_saved_report_checks_its_hash() {
             .iter()
             .any(|name| Some(name.as_str()) == gone.file_name())
     );
+    line.finish().await;
+}
+
+#[tokio::test]
+async fn the_report_worker_sleeps_while_the_connection_is_down() {
+    let line = Line::new().await;
+    let network = [Op::ReportStatus, Op::Version];
+    line.server
+        .set_down(&network, Some(&ServerError::Unreachable));
+    closed_series(&line, 1).await;
+    line.run_for(5 * MINUTE_MS, SECOND_MS).await;
+    assert_eq!(line.holds().await, [HoldReason::Offline]);
+    let [.., report, _] = line.tick().await;
+    assert_eq!(report, Tick::Idle);
+
+    line.server.set_down(&network, None);
+    line.run_for(6 * MINUTE_MS, SECOND_MS).await;
+    assert_eq!(counts(&line).await, (2, 2, 0));
     line.finish().await;
 }
