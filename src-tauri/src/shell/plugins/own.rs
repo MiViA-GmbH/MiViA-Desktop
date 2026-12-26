@@ -16,8 +16,9 @@ use mivia_ports::time::iso_utc;
 
 use super::app::{PluginApp, on_disk};
 use super::convert::{SITE, missing, refused, unread};
+use super::fields::add_defaults;
 use super::source_state::{Added, Closed, Key, StatusEntry};
-use super::{UseError, files, kept};
+use super::{UseError, files, kept, window};
 use crate::shell::cx::{now, parse_id};
 use crate::shell::series_actions;
 
@@ -30,9 +31,12 @@ fn failed(error: &UseError) -> Status {
 }
 
 pub(super) async fn get_settings(plugin: &PluginApp) -> Result<GetSettingsResponse, Status> {
-    let kept = kept::read(&plugin.app, &plugin.id)
+    let mut kept = kept::read(&plugin.app, &plugin.id)
         .await
         .map_err(|error| failed(&error))?;
+    if let Some(manifest) = window::manifest(&plugin.app, &plugin.id) {
+        add_defaults(&manifest.settings, &mut kept.values);
+    }
     Ok(GetSettingsResponse {
         settings: kept::settings(&kept.values),
     })

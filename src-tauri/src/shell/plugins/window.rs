@@ -123,7 +123,7 @@ async fn page(app: &AppHandle, id: String, path: String) -> Option<Response<Vec<
     }
 }
 
-fn manifest(app: &AppHandle, id: &str) -> Option<Manifest> {
+pub(super) fn manifest(app: &AppHandle, id: &str) -> Option<Manifest> {
     let installed = app.state::<Cx>().plugins.installed();
     installed.into_iter().find(|manifest| manifest.id == id)
 }
