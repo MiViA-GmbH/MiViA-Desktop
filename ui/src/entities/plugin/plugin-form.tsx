@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { FieldInput, FieldView, FormOutcome } from '../../shared/ipc/bindings';
-import { draftOf, inputsOf, isComplete } from './form';
+import { afterSave, type Draft, draftOf, inputsOf, isComplete } from './form';
 import { PluginFields } from './plugin-fields';
 import { PLUGINS } from './queries';
 
@@ -18,8 +18,11 @@ export function PluginForm({ fields, save, onSaved }: PluginFormProps) {
 	const client = useQueryClient();
 	const [draft, setDraft] = useState(() => draftOf(fields));
 	const saving = useMutation({
-		mutationFn: () => save(inputsOf(fields, draft)),
-		onSuccess: async ({ problems }) => {
+		mutationFn: (sent: Draft) => save(inputsOf(fields, sent)),
+		onSuccess: async ({ problems }, sent) => {
+			if (problems.length === 0) {
+				setDraft((current) => afterSave(current, sent));
+			}
 			await client.invalidateQueries({ queryKey: PLUGINS });
 			if (problems.length === 0) {
 				onSaved?.();
@@ -45,7 +48,7 @@ export function PluginForm({ fields, save, onSaved }: PluginFormProps) {
 						{saving.data?.text ?? t('desktop.plugins.saved')}
 					</Text>
 				)}
-				<Button disabled={!isComplete(fields, draft)} loading={saving.isPending} onClick={() => saving.mutate()}>
+				<Button disabled={!isComplete(fields, draft)} loading={saving.isPending} onClick={() => saving.mutate(draft)}>
 					{t('desktop.plugins.save')}
 				</Button>
 			</Group>

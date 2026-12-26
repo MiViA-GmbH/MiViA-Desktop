@@ -52,3 +52,13 @@ function input(field: FieldView, value: DraftValue | undefined): FieldInput[] {
 export function inputsOf(fields: FieldView[], draft: Draft): FieldInput[] {
 	return fields.flatMap((field) => input(field, draft[field.name]));
 }
+
+export function afterSave(draft: Draft, sent: Draft): Draft {
+	const settle = ([name, value]: [string, DraftValue]): [string, DraftValue] => {
+		if (typeof value === 'object' && value === sent[name]) {
+			return [name, value.display];
+		}
+		return [name, value];
+	};
+	return Object.fromEntries(Object.entries(draft).map(settle));
+}

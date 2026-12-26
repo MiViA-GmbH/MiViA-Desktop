@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { FieldKindView, FieldView } from '../../shared/ipc/bindings';
-import { draftOf, inputsOf, isComplete } from './form';
+import { afterSave, draftOf, inputsOf, isComplete } from './form';
 
 function field(name: string, kind: FieldKindView, changes: Partial<FieldView> = {}): FieldView {
 	return { name, kind, title: name, hint: null, required: false, choices: [], value: null, isSaved: false, ...changes };
@@ -38,6 +38,12 @@ describe('plugin form', () => {
 		expect(inputsOf(fields, draftOf(fields))).toEqual([]);
 		const picked = { target: { pickId: 'p1', display: 'D:\\New' } };
 		expect(inputsOf(fields, picked)).toEqual([{ name: 'target', value: { kind: 'text', value: 'p1' } }]);
+	});
+
+	it('keeps no folder pick after a save, but one made meanwhile', () => {
+		const sent = { a: { pickId: 'p1', display: 'D:\\A' }, b: { pickId: 'p2', display: 'D:\\B' }, port: '80' };
+		const later = { pickId: 'p3', display: 'D:\\C' };
+		expect(afterSave({ ...sent, b: later }, sent)).toEqual({ a: 'D:\\A', b: later, port: '80' });
 	});
 
 	it('clears an optional number or choice', () => {
