@@ -216,11 +216,19 @@ impl Plugins {
     }
 
     async fn stop(&self, id: &str) {
-        let running = self.slot(id).write().await.take();
-        if let Some(running) = running {
-            running.stop().await;
-            tracing::info!(plugin = id, "plugin.stopped");
+        let slot = self.slot(id);
+        end(id, &mut *slot.write().await).await;
+    }
+
+    async fn stop_unneeded(&self, id: &str, is_needed: impl Fn() -> bool) -> bool {
+        let slot = self.slot(id);
+        let Ok(mut running) = slot.try_write() else {
+            return false;
+        };
+        if !is_needed() {
+            end(id, &mut running).await;
         }
+        true
     }
 
     async fn force_stop(&self, id: &str) {
@@ -246,6 +254,13 @@ impl Plugins {
     }
 }
 
+async fn end(id: &str, running: &mut Option<Running>) {
+    if let Some(running) = running.take() {
+        running.stop().await;
+        tracing::info!(plugin = id, "plugin.stopped");
+    }
+}
+
 async fn language(app: &AppHandle) -> &'static str {
     let ready = app.state::<Cx>().ready().await;
     match setup::language(&ready).await {
@@ -266,4 +281,21 @@ pub(super) async fn blocking<T: Send + 'static>(
 
 pub(super) fn declares(manifest: &Manifest, capability: Capability) -> bool {
     manifest.capabilities().contains(&capability)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Plugins;
+
+    #[tokio::test]
+    async fn a_plugin_in_use_is_not_stopped_and_stays_free_for_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let plugins = Plugins::new(dir.path());
+        let slot = plugins.slot("a");
+        let used = slot.read().await;
+        assert!(!plugins.stop_unneeded("a", || false).await);
+        assert!(slot.try_read().is_ok());
+        drop(used);
+        assert!(plugins.stop_unneeded("a", || false).await);
+    }
 }

@@ -219,7 +219,7 @@ async fn start(app: &AppHandle, key: &Key, source: &KeptSource, name: &str) {
             plugins.sources.lock().starting.remove(key);
             fail(app, key, problem);
             plugins.retry_if_saved(key, saved);
-            super::release(app, &key.plugin).await;
+            super::release(app, &key.plugin);
         }
     }
 }
@@ -243,5 +243,5 @@ async fn stop(app: &AppHandle, key: &Key) {
     }
     let plugins = &app.state::<Cx>().plugins;
     plugins.show_status(app, key.clone(), StatusEntry::default());
-    super::release(app, &key.plugin).await;
+    super::release(app, &key.plugin);
 }
