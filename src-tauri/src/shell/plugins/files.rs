@@ -109,7 +109,9 @@ mod tests {
         saved.sort();
         let mut expected = texts;
         expected.sort();
-        assert!(saved == expected);
+        let sizes = |texts: &[String]| texts.iter().map(String::len).collect::<Vec<_>>();
+        assert_eq!(sizes(&saved), sizes(&expected));
+        assert!(saved.iter().eq(&expected));
     }
 
     #[test]

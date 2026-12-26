@@ -219,11 +219,13 @@ mod tests {
         assert_eq!(sources.unnoticed(&key, now).len(), 3);
         sources.noticed(&key, &first);
         assert_eq!(sources.unnoticed(&key, now), ["3.png"]);
-        assert!(
-            sources
-                .unnoticed(&key, now + NOTICED_BY_THEN * 2)
-                .is_empty()
+        assert_eq!(
+            sources.unnoticed(&key, now + NOTICED_BY_THEN * 2),
+            Vec::<String>::new()
         );
-        assert!(sources.unnoticed(&Key::new("b", "7"), now).is_empty());
+        assert_eq!(
+            sources.unnoticed(&Key::new("b", "7"), now),
+            Vec::<String>::new()
+        );
     }
 }

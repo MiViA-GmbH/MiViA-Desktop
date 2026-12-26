@@ -103,18 +103,18 @@ async fn send_live(id: String, slot: Slot, events: Arc<[Event]>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Change, EventKind, LIVE_KINDS, events};
+    use super::{Change, Event, EventKind, LIVE_KINDS, events};
 
     #[test]
     fn many_changes_at_once_reach_a_plugin_as_one_event_of_each_kind() {
         let found = events(&Change::All);
-        let kinds: Vec<EventKind> = found.iter().map(|event| event.kind()).collect();
+        let kinds: Vec<EventKind> = found.iter().map(Event::kind).collect();
         assert_eq!(kinds, LIVE_KINDS);
         assert!(found.iter().all(|event| event.target.is_none()));
 
         let folder = events(&Change::Folder { id: "7".to_owned() });
         assert_eq!(folder.len(), 1);
         assert!(folder[0].target.is_some());
-        assert!(events(&Change::History).is_empty());
+        assert_eq!(events(&Change::History), []);
     }
 }

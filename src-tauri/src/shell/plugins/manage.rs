@@ -267,6 +267,6 @@ mod tests {
         let status = views[0].status.as_ref().unwrap();
         assert!(status.problem);
         assert_eq!(status.code.as_deref(), Some("pluginTooOld"));
-        assert!(stopped(&plugin, Kept::default()).is_empty());
+        assert_eq!(stopped(&plugin, Kept::default()), []);
     }
 }

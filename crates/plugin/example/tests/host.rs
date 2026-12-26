@@ -321,7 +321,7 @@ async fn a_killed_plugin_is_reported_as_gone() {
 
 async fn stubborn(dir: &TempDir) -> Running {
     let mut manifest = manifest();
-    manifest.exe = "mivia-plugin-stubborn.exe".to_owned();
+    "mivia-plugin-stubborn.exe".clone_into(&mut manifest.exe);
     manifest.files = [(manifest.exe.clone(), String::new())].into();
     manifest.window = None;
     let store = store(dir.path());
