@@ -3,12 +3,13 @@ use std::io;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use mivia_plugin_host::Manifest;
+use mivia_plugin_host::{Manifest, PackageError};
 use mivia_plugin_sdk::v1::target::Target as On;
 use mivia_plugin_sdk::v1::{Event, EventKind, Target};
 use mivia_ports::ipc::history::HistoryFilter;
 use mivia_ports::ipc::views::BatchSummary;
 use mivia_ports::queries::Queries;
+use mivia_ports::store::AccountScope;
 use mivia_ports::time::iso_utc;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
@@ -16,7 +17,7 @@ use tauri::{AppHandle, Manager};
 use super::events::{PAUSE, START_DELAY};
 use super::kept::DELIVERED;
 use super::{UseError, blocking, send_event};
-use crate::shell::cx::{Cx, now};
+use crate::shell::cx::{Cx, Ready, now};
 
 const RETRY: Duration = Duration::from_mins(5);
 
@@ -24,6 +25,24 @@ const RETRY: Duration = Duration::from_mins(5);
 struct Delivered {
     since: String,
     confirmed: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Accounts {
+    since: String,
+    #[serde(default)]
+    accounts: BTreeMap<i64, Delivered>,
+}
+
+impl Accounts {
+    fn of(&mut self, account: AccountScope) -> &mut Delivered {
+        let since = &self.since;
+        let new = || Delivered {
+            since: since.clone(),
+            confirmed: BTreeMap::new(),
+        };
+        self.accounts.entry(account.0.0).or_insert_with(new)
+    }
 }
 
 impl Delivered {
@@ -117,19 +136,21 @@ fn state_file(plugins: &super::Plugins, id: &str) -> PathBuf {
     plugins.data_dir(id).join(DELIVERED)
 }
 
-async fn load(app: &AppHandle, id: &str) -> Result<Delivered, UseError> {
+async fn load(app: &AppHandle, id: &str) -> Result<Accounts, UseError> {
     let id = id.to_owned();
     let stored = blocking(app, move |plugins| std::fs::read(state_file(plugins, &id))).await?;
-    let known = stored
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok());
-    Ok(known.unwrap_or_else(|| Delivered {
+    let stored = match stored {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        stored => Some(stored.map_err(PackageError::Io)?),
+    };
+    let known = stored.and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    Ok(known.unwrap_or_else(|| Accounts {
         since: iso_utc(now()),
-        confirmed: BTreeMap::new(),
+        accounts: BTreeMap::new(),
     }))
 }
 
-async fn save(app: &AppHandle, id: &str, delivered: &Delivered) -> Result<(), UseError> {
+async fn save(app: &AppHandle, id: &str, delivered: &Accounts) -> Result<(), UseError> {
     let id = id.to_owned();
     let bytes = serde_json::to_vec(delivered).map_err(|_| UseError::Task)?;
     let saved = blocking(app, move |plugins| -> io::Result<()> {
@@ -143,11 +164,10 @@ async fn save(app: &AppHandle, id: &str, delivered: &Delivered) -> Result<(), Us
         std::fs::write(&next, bytes)?;
         std::fs::rename(next, file)
     });
-    Ok(saved.await?.map_err(mivia_plugin_host::PackageError::Io)?)
+    Ok(saved.await?.map_err(PackageError::Io)?)
 }
 
-async fn seen(app: &AppHandle, since: &str) -> Vec<Finished> {
-    let ready = app.state::<Cx>().ready().await;
+async fn seen(ready: &Ready, since: &str) -> Option<Vec<Finished>> {
     let mut seen = Vec::new();
     let mut after = None;
     loop {
@@ -159,7 +179,7 @@ async fn seen(app: &AppHandle, since: &str) -> Vec<Finished> {
             Ok(page) => page,
             Err(error) => {
                 tracing::warn!(?error, "plugin.historyUnreadable");
-                return Vec::new();
+                return None;
             }
         };
         let rows = page.rows.into_iter().map(|row| row.summary);
@@ -167,15 +187,29 @@ async fn seen(app: &AppHandle, since: &str) -> Vec<Finished> {
         after = page.next;
         if after.is_none() {
             seen.sort_by(|a, b| a.closed_at.cmp(&b.closed_at));
-            return seen;
+            return Some(seen);
         }
+    }
+}
+
+fn finished(series: &str) -> Event {
+    Event {
+        kind: EventKind::SeriesFinished.into(),
+        target: Some(Target {
+            target: Some(On::SeriesId(series.to_owned())),
+        }),
     }
 }
 
 async fn deliver(app: &AppHandle, manifest: &Manifest) -> Result<bool, UseError> {
     let id = &manifest.id;
-    let mut delivered = load(app, id).await?;
-    let seen = seen(app, &delivered.since).await;
+    let mut accounts = load(app, id).await?;
+    let ready = app.state::<Cx>().ready().await;
+    let delivered = accounts.of(ready.scope);
+    let Some(seen) = seen(&ready, &delivered.since).await else {
+        save(app, id, &accounts).await?;
+        return Ok(false);
+    };
     let mut complete = true;
     let due: Vec<Finished> = seen
         .iter()
@@ -183,16 +217,15 @@ async fn deliver(app: &AppHandle, manifest: &Manifest) -> Result<bool, UseError>
         .cloned()
         .collect();
     for series in due {
-        let event = Event {
-            kind: EventKind::SeriesFinished.into(),
-            target: Some(Target {
-                target: Some(On::SeriesId(series.id.clone())),
-            }),
-        };
-        match send_event(app, id, event).await {
+        let sent = send_event(app, id, finished(&series.id)).await;
+        if app.state::<Cx>().ready().await.scope != ready.scope {
+            return Ok(false);
+        }
+        match sent {
             Ok(()) => {
+                let delivered = accounts.of(ready.scope);
                 delivered.confirmed.insert(series.id, series.closed_at);
-                save(app, id, &delivered).await?;
+                save(app, id, &accounts).await?;
             }
             Err(error) => {
                 tracing::warn!(plugin = %id, series = %series.id, %error, "plugin.eventFailed");
@@ -200,81 +233,10 @@ async fn deliver(app: &AppHandle, manifest: &Manifest) -> Result<bool, UseError>
             }
         }
     }
-    delivered.compact(&seen);
-    save(app, id, &delivered).await?;
+    accounts.of(ready.scope).compact(&seen);
+    save(app, id, &accounts).await?;
     Ok(complete)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{Delivered, Deliveries, Finished};
-
-    #[test]
-    fn a_plugin_gets_one_delivery_at_a_time_and_no_wake_is_lost() {
-        let mut deliveries = Deliveries::default();
-        assert!(deliveries.begin("a"));
-        assert!(deliveries.begin("b"));
-        assert!(!deliveries.begin("a"));
-        assert!(deliveries.end("a"));
-        assert!(!deliveries.end("b"));
-        assert!(deliveries.begin("a"));
-        assert!(!deliveries.end("a"));
-    }
-
-    fn series(id: &str, closed_at: &str, ready: bool) -> Finished {
-        Finished {
-            id: id.to_owned(),
-            closed_at: closed_at.to_owned(),
-            ready,
-        }
-    }
-
-    #[test]
-    fn an_unfinished_or_unconfirmed_series_keeps_its_place() {
-        let mut delivered = Delivered {
-            since: "2026-01-01".to_owned(),
-            ..Delivered::default()
-        };
-        let seen = [
-            series("1", "2026-01-02", true),
-            series("2", "2026-01-03", false),
-            series("3", "2026-01-04", true),
-        ];
-        for id in [0, 2] {
-            let done: &Finished = &seen[id];
-            delivered
-                .confirmed
-                .insert(done.id.clone(), done.closed_at.clone());
-        }
-        delivered.compact(&seen);
-        assert_eq!(delivered.since, "2026-01-03");
-        assert_eq!(delivered.confirmed.keys().collect::<Vec<_>>(), ["3"]);
-        assert!(delivered.is_due(&seen[1]));
-        assert!(!delivered.is_due(&seen[0]));
-        assert!(!delivered.is_due(&seen[2]));
-    }
-
-    #[test]
-    fn when_all_is_delivered_only_the_latest_moment_is_kept() {
-        let mut delivered = Delivered {
-            since: "2026-01-01".to_owned(),
-            ..Delivered::default()
-        };
-        let seen = [
-            series("1", "2026-01-02", true),
-            series("2", "2026-01-03", true),
-        ];
-        for done in &seen {
-            delivered
-                .confirmed
-                .insert(done.id.clone(), done.closed_at.clone());
-        }
-        delivered.compact(&seen);
-        assert_eq!(delivered.since, "2026-01-03");
-        assert_eq!(delivered.confirmed.len(), 1);
-        assert!(!delivered.is_due(&seen[1]));
-        assert!(delivered.is_due(&series("9", "2026-01-03", true)));
-        delivered.compact(&[]);
-        assert_eq!(delivered.since, "2026-01-03");
-    }
-}
+mod tests;
