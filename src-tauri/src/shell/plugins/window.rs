@@ -13,9 +13,8 @@ use tauri::{
 
 use super::{UseError, blocking, own_files, release, using};
 use crate::shell::cx::Cx;
+use crate::shell::e2e;
 use crate::shell::window::NO_PEER_CONNECTIONS;
-#[cfg(feature = "e2e")]
-use crate::shell::window::WRY_DEFAULT_ARGS;
 
 pub(crate) const SCHEME: &str = "mivia-plugin";
 const LABEL_PREFIX: &str = "plugin-";
@@ -134,15 +133,11 @@ fn build(app: &AppHandle, manifest: &Manifest, url: Url) -> tauri::Result<Webvie
         .plugins
         .data_dir(&manifest.id)
         .join("webview");
-    let builder =
+    let mut builder =
         WebviewWindowBuilder::new(app, label(&manifest.id), WebviewUrl::CustomProtocol(url));
-    #[cfg(feature = "e2e")]
-    let builder = match crate::shell::e2e::plugin_cdp_port() {
-        Some(port) => builder.additional_browser_args(&format!(
-            "{WRY_DEFAULT_ARGS} --remote-debugging-port={port}"
-        )),
-        None => builder,
-    };
+    if let Some(args) = e2e::plugin_browser_args() {
+        builder = builder.additional_browser_args(&args);
+    }
     builder
         .title(&manifest.name)
         .inner_size(900.0, 640.0)

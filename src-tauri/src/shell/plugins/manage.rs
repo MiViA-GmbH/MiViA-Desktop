@@ -151,7 +151,6 @@ pub(crate) async fn list(app: &AppHandle) -> PluginsView {
 }
 
 pub(crate) async fn pick(app: &AppHandle) -> Result<Option<PluginOffer>, AppError> {
-    #[cfg(feature = "e2e")]
     if let Some(path) = crate::shell::e2e::plugin_package() {
         return offer(app, Path::new(&path)).await.map(Some);
     }

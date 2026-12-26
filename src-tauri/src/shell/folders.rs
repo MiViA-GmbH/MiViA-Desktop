@@ -198,7 +198,6 @@ pub(crate) fn choices(models: &[ModelChoiceView]) -> Vec<ModelChoice> {
 }
 
 pub(crate) async fn pick(app: &AppHandle, title: &str) -> Option<WinPath> {
-    #[cfg(feature = "e2e")]
     if let Some(path) = super::e2e::picked_folder() {
         return WinPath::parse(&path).ok();
     }

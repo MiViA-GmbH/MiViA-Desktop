@@ -3,7 +3,7 @@ mod app;
 pub(crate) mod backups;
 pub(crate) mod cx;
 
-#[cfg(feature = "e2e")]
+#[cfg_attr(not(feature = "e2e"), path = "shell/e2e_off.rs")]
 mod e2e;
 mod events;
 pub(crate) mod export;

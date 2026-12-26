@@ -28,7 +28,9 @@ use super::feed::{self, Feed};
 use super::launch::Launch;
 use super::shutdown::Shutdown;
 use super::telemetry::{self, Telemetry};
-use super::{account, integration, locale, mark, one_off, pipeline, setup, tray, update, window};
+use super::{
+    account, e2e, integration, locale, mark, one_off, pipeline, setup, tray, update, window,
+};
 use crate::instance;
 
 const BACKGROUND_DELAY: Duration = Duration::from_secs(2);
@@ -45,8 +47,7 @@ pub(super) async fn init(app: AppHandle, shutdown: Arc<Shutdown>, launch: Launch
     };
     shutdown.attach_store(Arc::clone(&store));
     mark("db_ready");
-    #[cfg(feature = "e2e")]
-    super::e2e::prepare(&app, &store, &launch).await;
+    e2e::prepare(&app, &store, &launch).await;
     let Some(services) = services(store, &launch) else {
         return;
     };
@@ -64,8 +65,7 @@ pub(super) async fn init(app: AppHandle, shutdown: Arc<Shutdown>, launch: Launch
         window::open_from_task(&app);
         search_legacy(&app, &services);
     }
-    #[cfg(feature = "e2e")]
-    if completed && super::e2e::cdp_port().is_some() {
+    if completed && e2e::cdp_port().is_some() {
         window::open_from_task(&app);
     }
     spawn(background(services, app, completed));
@@ -141,8 +141,7 @@ fn search_legacy(app: &AppHandle, services: &Services) {
 }
 
 fn origin(policies: &Policies) -> ServerOrigin {
-    #[cfg(feature = "e2e")]
-    if let Some(origin) = super::e2e::origin() {
+    if let Some(origin) = e2e::origin() {
         return ServerOrigin(origin);
     }
     #[cfg(debug_assertions)]

@@ -43,7 +43,6 @@ async fn open_browser(url: &str) -> Result<(), SignInError> {
     if !safe_to_open(url, ALLOW_LOOPBACK) {
         return Err(SignInError::Unavailable);
     }
-    #[cfg(feature = "e2e")]
     if let Some(path) = super::e2e::sign_in_url_file() {
         return std::fs::write(path, url).map_err(|_| SignInError::Unavailable);
     }
