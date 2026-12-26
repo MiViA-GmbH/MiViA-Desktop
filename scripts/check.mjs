@@ -13,6 +13,8 @@ const localShellcheck = tool('shellcheck');
 
 const ui = (script) => ['pnpm', ['--filter', '@mivia-desktop/ui', script]];
 
+const SQL_FILES = 'crates/adapters/store/src/**/*.sql';
+
 const steps = {
 	fmt: ['cargo', ['fmt', '--all', '--check']],
 	lint: ['cargo', ['lint']],
@@ -22,6 +24,7 @@ const steps = {
 	'command-size': ['cargo', ['xtask', 'command-size']],
 	'telemetry-fields': ['cargo', ['xtask', 'telemetry-fields', '--check']],
 	biome: ['pnpm', ['exec', 'biome', 'ci', '.']],
+	sql: ['pnpm', ['exec', 'prettier', '--check', SQL_FILES]],
 	tsc: ui('typecheck'),
 	fallow: ui('fallow'),
 	i18n: ui('i18n:check'),
@@ -43,6 +46,7 @@ const steps = {
 	audit: ['pnpm', ['audit', '--prod']],
 	'fmt-write': ['cargo', ['fmt', '--all']],
 	'biome-write': ['pnpm', ['exec', 'biome', 'check', '--write', '.']],
+	'sql-write': ['pnpm', ['exec', 'prettier', '--write', SQL_FILES]],
 	'clippy-fix': ['cargo', ['clippy', '--fix', '--allow-dirty', '--workspace', '--lib', '--bins']],
 };
 
@@ -55,6 +59,7 @@ const check = [
 	'command-size',
 	'telemetry-fields',
 	'biome',
+	'sql',
 	'tsc',
 	'fallow',
 	'i18n',
@@ -80,7 +85,7 @@ const groups = {
 		'test',
 		'audit',
 	],
-	fix: ['fmt-write', 'biome-write', 'clippy-fix'],
+	fix: ['fmt-write', 'biome-write', 'sql-write', 'clippy-fix'],
 };
 
 const run = (name) => {

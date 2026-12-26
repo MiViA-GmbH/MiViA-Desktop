@@ -6,6 +6,10 @@ pre-commit:
       glob: "*.{ts,tsx,js,mjs,json,css,html,grit}"
       run: pnpm exec biome check --write --no-errors-on-unmatched {staged_files}
       stage_fixed: true
+    - name: sql
+      glob: "crates/adapters/store/src/**/*.sql"
+      run: pnpm exec prettier --write {staged_files}
+      stage_fixed: true
     - name: rustfmt
       glob: "*.rs"
       run: cargo fmt --all --check
