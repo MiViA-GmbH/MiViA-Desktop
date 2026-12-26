@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use mivia_plugin_host::{Manifest, PackageError, PluginError};
 use serde::Serialize;
 use serde_json::Value;
@@ -72,6 +74,12 @@ pub(super) fn head(status: StatusCode, mime: &str) -> Builder {
         .header(header::CACHE_CONTROL, "no-store")
 }
 
+fn decoded(path: &str) -> Option<String> {
+    let path = path.trim_start_matches('/');
+    let text = percent_encoding::percent_decode_str(path).decode_utf8();
+    text.ok().map(Cow::into_owned)
+}
+
 pub(crate) fn serve(
     context: &UriSchemeContext<'_, Wry>,
     request: &Request<Vec<u8>>,
@@ -82,14 +90,14 @@ pub(crate) fn serve(
         .webview_label()
         .strip_prefix(LABEL_PREFIX)
         .map(str::to_owned);
-    let path = request.uri().path().trim_start_matches('/').to_owned();
+    let path = decoded(request.uri().path());
     let range = request.headers().get(header::RANGE);
     let range = range
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned);
     tauri::async_runtime::spawn(async move {
-        let found = match id {
-            Some(id) => match path.strip_prefix(own_files::PREFIX) {
+        let found = match id.zip(path) {
+            Some((id, path)) => match path.strip_prefix(own_files::PREFIX) {
                 Some(file) => own_files::serve(&app, id, file.to_owned(), range).await,
                 None => page(&app, id, path).await,
             },
@@ -242,7 +250,20 @@ fn call_failure(error: UseError) -> CallFailure {
 
 #[cfg(test)]
 mod tests {
-    use super::{Url, own_page, split};
+    use super::{Url, decoded, own_page, split};
+
+    #[test]
+    fn a_path_is_decoded_once() {
+        let read = |path: &str| decoded(path).unwrap();
+        assert_eq!(read("/own/files/Probe%201.png"), "own/files/Probe 1.png");
+        assert_eq!(
+            read("/own/files/Gr%C3%B6%C3%9Fe.png"),
+            "own/files/Größe.png"
+        );
+        assert_eq!(read("/own/files/%252e%252e/a"), "own/files/%2e%2e/a");
+        assert_eq!(read("/own/files/%2e%2e%2fa"), "own/files/../a");
+        assert_eq!(decoded("/own/files/%ff.png"), None);
+    }
 
     #[test]
     fn a_plugin_page_stays_on_its_own_address() {

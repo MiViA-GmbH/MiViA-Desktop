@@ -2730,6 +2730,7 @@ dependencies = [
  "mivia-testkit",
  "mivia-update-sig",
  "parking_lot",
+ "percent-encoding",
  "png 0.18.1",
  "secrecy",
  "serde",

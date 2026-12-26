@@ -81,6 +81,7 @@ mod tests {
     fn only_own_files_are_reachable() {
         let root = std::path::Path::new("root");
         assert!(locate(root, "files/tiles/1/2.png").is_some());
+        assert!(locate(root, "files/Größe 1.png").is_some());
         for path in [
             "webview/x",
             "delivered.json",
