@@ -109,7 +109,7 @@ pub(crate) const RULES: &[Rule] = &[
     Rule {
         krate: "mivia-diagnostics",
         may_use: CORE,
-        dev_may_use: &["mivia-testkit"],
+        dev_may_use: &["mivia-store", "mivia-testkit"],
         must_not_reach: &["tauri", "rusqlite", "reqwest"],
         no_direct: &[],
     },

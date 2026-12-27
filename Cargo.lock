@@ -2760,6 +2760,7 @@ dependencies = [
  "logroller",
  "mivia-domain",
  "mivia-ports",
+ "mivia-store",
  "mivia-testkit",
  "parking_lot",
  "proptest",
