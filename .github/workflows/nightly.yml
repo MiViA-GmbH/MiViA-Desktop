@@ -391,7 +391,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read  # check out the repository
-      issues: write  # open or update nightly-red and perf-red issues
+      issues: write  # open or update nightly-red issues
       actions: read  # download nightly results
     steps:
       - name: Harden runner

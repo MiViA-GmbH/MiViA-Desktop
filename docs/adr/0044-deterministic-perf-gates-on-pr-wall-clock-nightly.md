@@ -1,6 +1,8 @@
 # Deterministic performance gates block pull requests; wall-clock budgets are enforced nightly
 
-Pull requests are blocked only by performance metrics that do not depend on runner speed: bundle sizes, instruction counts, SQLite plan shape and VM steps, thread and process counts, and a generous idle memory floor. No timing check runs on a pull request. The real wall-clock and memory budgets are enforced by a nightly run on the release build with a two-night breach rule, and a release cannot ship while a `perf-red` issue is open.
+Pull requests are blocked only by performance metrics that do not depend on runner speed: bundle sizes, instruction counts, SQLite plan shape and VM steps. No timing, memory or thread check runs on a pull request. Those budgets are enforced by a nightly run on the release build. One value over a budget with mode `block` fails the nightly job, and a release cannot ship while the performance jobs of the last nightly are not green, unless a reason to override is given.
+
+An earlier rule asked for two breaches in a row. It never worked: no job passed the previous result on, so a breach could not fail anything.
 
 ## Considered Options
 

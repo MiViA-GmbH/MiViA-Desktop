@@ -20,7 +20,6 @@ jobs:
     permissions:
       contents: read  # check out the repository
       actions: read  # read nightly perf results
-      issues: read  # read perf-red issues
     steps:
       - name: Harden runner
         uses: step-security/harden-runner@46b06cea07f9e64621fdf066ba77ac6915163d43 # v2.22.3

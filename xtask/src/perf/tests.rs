@@ -1,15 +1,15 @@
 use std::collections::BTreeMap;
 
-use super::model::{Budget, Budgets, Metric, Run, Status, judge, statistic};
+use super::model::{Budget, Budgets, Metric, Mode, Run, Status, judge, statistic};
 use crate::quality_diff::custom::days_from_date;
 
-fn row(direction: &str, mode: &str, basis: &str, budget: f64) -> Budget {
+fn row(direction: &str, mode: Mode, basis: &str, budget: f64) -> Budget {
     Budget {
         statistic: "value".to_owned(),
         direction: direction.to_owned(),
         limit: budget,
         unit: "ms".to_owned(),
-        mode: mode.to_owned(),
+        mode,
         basis: basis.to_owned(),
     }
 }
@@ -29,7 +29,7 @@ fn run(value: f64) -> Run {
     }
 }
 
-fn status(row: Budget, waived: &[(&str, &str)], value: f64, before: Option<f64>) -> Status {
+fn status(row: Budget, waived: &[(&str, &str)], value: f64) -> Status {
     let budgets = Budgets::from_parts(
         BTreeMap::from([("a".to_owned(), row)]),
         waived
@@ -37,11 +37,9 @@ fn status(row: Budget, waived: &[(&str, &str)], value: f64, before: Option<f64>)
             .map(|(id, day)| ((*id).to_owned(), (*day).to_owned()))
             .collect(),
     );
-    let previous = before.map(run);
     judge(
         &budgets,
         &run(value),
-        previous.as_ref(),
         days_from_date("2026-10-10").unwrap_or_default(),
     )
     .remove(0)
@@ -76,44 +74,36 @@ fn statistics_follow_the_nearest_rank_rule() {
 
 #[test]
 fn a_block_row_breaches_in_both_directions() {
-    let max = || row("max", "block", "measured", 10.0);
-    assert_eq!(status(max(), &[], 11.0, None), Status::Red);
-    assert_eq!(status(max(), &[], 10.0, None), Status::Green);
+    let max = || row("max", Mode::Block, "measured", 10.0);
+    assert_eq!(status(max(), &[], 11.0), Status::Red);
+    assert_eq!(status(max(), &[], 10.0), Status::Green);
     assert_eq!(
-        status(row("min", "block", "measured", 10.0), &[], 9.0, None),
+        status(row("min", Mode::Block, "measured", 10.0), &[], 9.0),
         Status::Red
     );
 }
 
 #[test]
-fn a_two_night_row_needs_the_second_breach() {
-    let timing = || row("max", "two-night", "measured", 10.0);
-    assert_eq!(status(timing(), &[], 11.0, None), Status::FirstNight);
-    assert_eq!(status(timing(), &[], 11.0, Some(9.0)), Status::FirstNight);
-    assert_eq!(status(timing(), &[], 11.0, Some(12.0)), Status::Red);
-}
-
-#[test]
 fn tbc_and_report_only_rows_never_fail() {
     assert_eq!(
-        status(row("max", "block", "tbc", 10.0), &[], 99.0, None),
+        status(row("max", Mode::Block, "tbc", 10.0), &[], 99.0),
         Status::Report
     );
     assert_eq!(
-        status(row("max", "report-only", "measured", 10.0), &[], 99.0, None),
+        status(row("max", Mode::ReportOnly, "measured", 10.0), &[], 99.0),
         Status::Report
     );
 }
 
 #[test]
 fn a_waiver_holds_until_its_expiry_day() {
-    let blocking = || row("max", "block", "measured", 10.0);
+    let blocking = || row("max", Mode::Block, "measured", 10.0);
     assert_eq!(
-        status(blocking(), &[("a", "2026-10-10")], 99.0, None),
+        status(blocking(), &[("a", "2026-10-10")], 99.0),
         Status::Waived
     );
     assert_eq!(
-        status(blocking(), &[("a", "2026-10-09")], 99.0, None),
+        status(blocking(), &[("a", "2026-10-09")], 99.0),
         Status::Red
     );
 }
