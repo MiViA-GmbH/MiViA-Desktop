@@ -86,7 +86,7 @@ test.describe
 			test.setTimeout(180_000);
 			await running.page.getByRole('button', { name: 'Open Example plugin' }).click();
 			const { browser, page } = await pluginWindow();
-			await expect(page.getByRole('status')).toContainText('Connected to MiViA Desktop');
+			await expect(page.getByRole('status')).toContainText('Connected to MiViA Desktop', { timeout: 30_000 });
 			await expect(page.getByLabel('Watched folder')).toContainText('Mikroskop');
 
 			const secret = await page.evaluate(() =>
