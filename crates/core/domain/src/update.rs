@@ -1,5 +1,6 @@
-use std::cmp::Ordering;
+pub use semver::Version;
 
+use semver::BuildMetadata;
 use serde::Serialize;
 use serde_plain::derive_display_from_serialize;
 
@@ -29,7 +30,7 @@ derive_display_from_serialize!(Channel);
 
 impl Channel {
     pub fn of_version(version: &str) -> Self {
-        if parse(version).is_some_and(|version| version.is_prerelease()) {
+        if parse(version).is_some_and(|version| !version.pre.is_empty()) {
             Self::Beta
         } else {
             Self::Stable
@@ -55,80 +56,11 @@ pub enum Refusal {
     Downgrade,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Identifier {
-    Number(u64),
-    Text(String),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Version {
-    core: [u64; 3],
-    pre: Vec<Identifier>,
-}
-
-impl Version {
-    pub fn is_prerelease(&self) -> bool {
-        !self.pre.is_empty()
-    }
-
-    pub const fn core(&self) -> [u64; 3] {
-        self.core
-    }
-}
-
-impl Ord for Version {
-    fn cmp(&self, other: &Self) -> Ordering {
-        self.core
-            .cmp(&other.core)
-            .then_with(|| match (self.pre.is_empty(), other.pre.is_empty()) {
-                (true, true) => Ordering::Equal,
-                (true, false) => Ordering::Greater,
-                (false, true) => Ordering::Less,
-                (false, false) => self.pre.cmp(&other.pre),
-            })
-    }
-}
-
-impl PartialOrd for Version {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-fn number(part: &str) -> Option<u64> {
-    let plain = !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
-    plain.then(|| part.parse().ok()).flatten()
-}
-
-fn identifier(part: &str) -> Option<Identifier> {
-    let valid = !part.is_empty()
-        && part
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
-    if !valid {
-        return None;
-    }
-    Some(number(part).map_or_else(|| Identifier::Text(part.to_owned()), Identifier::Number))
-}
-
 pub fn parse(text: &str) -> Option<Version> {
     let text = text.trim();
-    let text = text.strip_prefix('v').unwrap_or(text);
-    let text = text.split_once('+').map_or(text, |(version, _)| version);
-    let (core, pre) = text
-        .split_once('-')
-        .map_or((text, None), |(core, pre)| (core, Some(pre)));
-    let mut parts = core.split('.').map(number);
-    let core = [parts.next()??, parts.next()??, parts.next()??];
-    if parts.next().is_some() {
-        return None;
-    }
-    let pre = match pre {
-        Some(pre) => pre.split('.').map(identifier).collect::<Option<Vec<_>>>()?,
-        None => Vec::new(),
-    };
-    Some(Version { core, pre })
+    let mut version = Version::parse(text.strip_prefix('v').unwrap_or(text)).ok()?;
+    version.build = BuildMetadata::EMPTY;
+    Some(version)
 }
 
 fn listed(version: &Version, list: &[String]) -> bool {
@@ -148,7 +80,7 @@ pub fn vet(offer: &Offer, current: &str, rules: &Rules<'_>) -> Result<Version, R
     if parse(current).is_some_and(|current| offered <= current) {
         return Err(Refusal::Downgrade);
     }
-    if rules.channel == Channel::Stable && offered.is_prerelease() {
+    if rules.channel == Channel::Stable && !offered.pre.is_empty() {
         return Err(Refusal::Prerelease);
     }
     let tail = offer

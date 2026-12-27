@@ -9,10 +9,9 @@ use mivia_application::network::{
 use mivia_application::policy::Policies;
 use mivia_application::settings::{global_settings, update_global};
 use mivia_os::{SystemClock, SystemSignal};
-use mivia_ports::clock::Clock;
 use mivia_ports::ipc::error::{AppError, AppErrorKind};
 use mivia_ports::ipc::network::{NetworkView, ProxySetting};
-use mivia_ports::time::{iso_with_offset, offset_minutes, utc_stamp};
+use mivia_ports::time::iso_with_offset;
 
 use tauri::{AppHandle, Manager};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
@@ -141,10 +140,7 @@ pub(crate) async fn details(ready: &Ready) -> String {
     let services = &ready.services;
     let network = &services.network;
     let at = now();
-    let local_time = iso_with_offset(
-        at,
-        offset_minutes(SystemClock.local_stamp(at), utc_stamp(at)),
-    );
+    let local_time = iso_with_offset(at, SystemClock.offset_minutes(at));
     let route = network.current();
     let active = network.active();
     let issuer = issuer(services);

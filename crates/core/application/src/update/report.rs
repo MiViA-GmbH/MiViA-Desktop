@@ -10,11 +10,11 @@ use mivia_ports::update::{Activity, UpdateError};
 use super::settings::PendingInstall;
 use super::{Trigger, Updates};
 pub fn telemetry_version(text: &str) -> Option<Version> {
-    let [major, minor, patch] = parse(text)?.core();
+    let version = parse(text)?;
     Some(Version {
-        major: u32::try_from(major).ok()?,
-        minor: u32::try_from(minor).ok()?,
-        patch: u32::try_from(patch).ok()?,
+        major: u32::try_from(version.major).ok()?,
+        minor: u32::try_from(version.minor).ok()?,
+        patch: u32::try_from(version.patch).ok()?,
     })
 }
 

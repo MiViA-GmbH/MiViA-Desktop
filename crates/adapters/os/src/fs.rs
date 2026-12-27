@@ -1,7 +1,6 @@
 use std::fs::{File, OpenOptions};
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::os::windows::fs::{FileExt, OpenOptionsExt};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use async_trait::async_trait;
 use mivia_domain::ids::{Fingerprint, Timestamp};
@@ -15,19 +14,18 @@ use mivia_ports::fs::{
     WalkEntry,
 };
 use sha2::{Digest, Sha256};
+use tempfile::Builder;
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_SEQUENTIAL_SCAN, FILE_SHARE_DELETE, FILE_SHARE_READ,
     FILE_SHARE_WRITE,
 };
 
-use crate::reports::{self, bounded, native};
+use crate::reports::{self, TEMP_PREFIX, bounded, native};
 use crate::{export, ffi, upload};
 
 const SHARE_ALL: u32 = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
 const READ_CHUNK: usize = 1024 * 1024;
 const ROOT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
-
-static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Default)]
 pub struct OsFileSystem;
@@ -167,16 +165,15 @@ fn write_atomic(path: &WinPath, bytes: &[u8]) -> Result<(), FsError> {
     }
     let target = native(path);
     let parent = target.parent().ok_or(FsError::InvalidName)?;
-    let temp = parent.join(format!(
-        "~mivia-{}-{}.tmp",
-        std::process::id(),
-        TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::write(&temp, bytes).map_err(|error| fs_error(&error))?;
-    std::fs::rename(&temp, &target).map_err(|error| {
-        drop(std::fs::remove_file(&temp));
-        fs_error(&error)
-    })
+    let mut temp = Builder::new()
+        .prefix(TEMP_PREFIX)
+        .suffix(".tmp")
+        .tempfile_in(parent)
+        .map_err(|error| fs_error(&error))?;
+    temp.write_all(bytes).map_err(|error| fs_error(&error))?;
+    temp.persist(&target)
+        .map(drop)
+        .map_err(|error| fs_error(&error.error))
 }
 
 pub(crate) async fn blocking<T: Send + 'static>(

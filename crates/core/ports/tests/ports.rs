@@ -199,3 +199,9 @@ fn iso_times_parse_back_and_carry_local_offsets() {
     assert_eq!(iso_with_offset(at, 120), "2026-10-10T10:00:00+02:00");
     assert_eq!(iso_with_offset(at, -330), "2026-10-10T02:30:00-05:30");
 }
+
+#[test]
+fn times_no_calendar_can_hold_stay_at_its_edge() {
+    assert_eq!(iso_utc(Timestamp(i64::MAX)).get(..10), Some("9999-12-30"));
+    assert_eq!(parse_iso_utc("2026-02-31T08:00:00Z"), None);
+}

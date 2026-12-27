@@ -170,7 +170,6 @@ fn versions_follow_semver_precedence() {
         assert!(parse(low).unwrap() < parse(high).unwrap(), "{low} < {high}");
     }
     assert_eq!(parse("v2.1.0+build.5"), parse("2.1.0"));
-    assert_eq!(parse("2.1.0").unwrap().core(), [2, 1, 0]);
     for bad in [
         "",
         "2",

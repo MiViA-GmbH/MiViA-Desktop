@@ -2,12 +2,10 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{BufWriter, Write};
 
-use mivia_domain::ids::{Fingerprint, Timestamp};
+use mivia_domain::ids::Fingerprint;
 use mivia_domain::path::WinPath;
-use mivia_ports::clock::Clock;
 use mivia_ports::export::{Cell, ExportSink, ExportTable, ExportedFile, header_line, row_line};
 use mivia_ports::fs::{FsError, SaveTarget};
-use mivia_ports::time::{offset_minutes, utc_stamp};
 use sha2::{Digest, Sha256};
 use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS;
 
@@ -37,10 +35,6 @@ pub(crate) struct FileExport {
     separator: char,
 }
 
-fn local_offset(at: Timestamp) -> i64 {
-    offset_minutes(SystemClock.local_stamp(at), utc_stamp(at))
-}
-
 impl FileExport {
     pub(crate) fn create(dir: &WinPath, stem: &str, separator: char) -> Result<Self, FsError> {
         std::fs::create_dir_all(native(dir)).map_err(|error| fs_error(&error))?;
@@ -65,7 +59,7 @@ impl FileExport {
 
 impl ExportSink for FileExport {
     fn row(&mut self, table: ExportTable, cells: Vec<Cell>) -> Result<(), FsError> {
-        let line = row_line(&cells, self.separator, &local_offset);
+        let line = row_line(&cells, self.separator, &|at| SystemClock.offset_minutes(at));
         let entry = self.tables.get_mut(&table).ok_or(FsError::Io)?;
         entry.rows += 1;
         entry.write(&line)
