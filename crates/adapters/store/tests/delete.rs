@@ -1,4 +1,4 @@
-use mivia_domain::computation::{ComputationEvent, JobOutcome};
+use mivia_domain::computation::{ComputationEvent, FailReason, JobOutcome};
 use mivia_domain::ids::{BatchId, SourceFileId, Timestamp};
 use mivia_domain::source_file::SourceFileEvent;
 use mivia_domain::transition::IllegalTransition;
@@ -6,7 +6,7 @@ use mivia_ports::ipc::history::HistoryFilter;
 use mivia_ports::queries::Queries;
 use mivia_ports::store::history::{DeleteRequest, DeleteTarget, Deletion};
 use mivia_ports::store::pipeline::{JobRecord, LeftoverKind};
-use mivia_ports::store::{NewComputation, StoreError, StoreExt, TxError};
+use mivia_ports::store::{AttentionCleared, NewComputation, StoreError, StoreExt, TxError};
 use mivia_store::{SqliteStore, StoreConfig};
 
 use crate::common::{account, fixture, new_file, seed};
@@ -316,4 +316,35 @@ async fn a_reused_result_keeps_its_job_until_its_last_user_is_deleted() {
         .write(move |tx| tx.history(SCOPE).rename(first, "Again", LATER))
         .await;
     assert_eq!(renamed, Err(StoreError::Tx(TxError::NotFound)));
+}
+
+#[tokio::test]
+async fn a_deleted_image_with_a_problem_does_not_ask_for_attention() {
+    let fx = fixture(StoreConfig::for_tests()).await;
+    let batch = seed(&fx.store, |tx| {
+        account(tx, "a");
+        let origin = folder(tx, SCOPE, r"D:\Lab");
+        let batch = series(tx, origin, "Run", "grain");
+        let failed = add(tx, SCOPE, batch, "a.tif");
+        finish(
+            tx,
+            SCOPE,
+            failed,
+            JobOutcome::Failed(FailReason::ServerFailed),
+        );
+        tx.batches(SCOPE)
+            .clear_attention(batch, AttentionCleared::Dismissed, LATER)
+            .unwrap();
+        batch
+    })
+    .await;
+    delete(
+        &fx.store,
+        DeleteTarget::Image(batch, SourceFileId(1)),
+        false,
+    )
+    .await
+    .unwrap();
+    let attention = fx.store.list_needs_attention(SCOPE).await.unwrap();
+    assert_eq!(attention.total, 0);
 }

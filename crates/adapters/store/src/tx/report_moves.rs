@@ -8,7 +8,6 @@ use rusqlite::params;
 use serde::Deserialize;
 
 use super::SqlTx;
-use super::counters::{Counts, Shift};
 use super::history::json;
 
 #[derive(Deserialize)]
@@ -37,6 +36,7 @@ impl SqlTx<'_> {
         let Some(batch) = batch else {
             return Ok(());
         };
+        self.recount_changed_series()?;
         let how = if keep_stale { "dismissed" } else { "opened" };
         let changed = self.changed_rows(
             sql!("reports/settle"),
@@ -105,7 +105,8 @@ impl SqlTx<'_> {
         event.after = Some(json(&[("path", path.to_string())]));
         self.log_event(&event)?;
         let series = moved.series.map(|series| series.0);
-        self.reports_changed(series, Shift::added(Counts::default()), at)
+        self.reports_changed(series);
+        Ok(())
     }
 }
 

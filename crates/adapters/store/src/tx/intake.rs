@@ -135,8 +135,10 @@ impl SqlTx<'_> {
             },
         )?;
         self.touch_batch(batch_id.0, detection.activity)?;
-        let files: Option<u32> =
-            self.value("SELECT files FROM batch WHERE id = ?1", [batch_id.0])?;
+        let files: Option<u32> = self.value(
+            "SELECT count(*) FROM source_file WHERE batch_id = ?1",
+            [batch_id.0],
+        )?;
         Ok(Detected {
             id,
             batch: batch_id,

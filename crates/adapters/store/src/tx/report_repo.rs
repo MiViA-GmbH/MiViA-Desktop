@@ -36,8 +36,8 @@ impl ReportRepo for SqlTx<'_> {
         self.waiting_reports()
     }
 
-    fn build(&mut self, id: ReportId, spec: &ReportSpec, now: Timestamp) -> Result<u32, TxError> {
-        self.build_report(id, spec, now)
+    fn build(&mut self, id: ReportId, spec: &ReportSpec) -> Result<u32, TxError> {
+        self.build_report(id, spec)
     }
 
     fn in_flight(&mut self) -> Result<bool, TxError> {

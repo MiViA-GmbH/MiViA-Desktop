@@ -9,7 +9,6 @@ use rusqlite::params;
 use serde::Deserialize;
 
 use super::SqlTx;
-use super::counters::{Counts, Shift};
 use super::history::json;
 use super::reports::Member;
 use crate::codec::{COMPUTATION_STATES, computation_state, decode};
@@ -186,24 +185,12 @@ impl SqlTx<'_> {
         } = self.report_to_update(id)?;
         let latest = self.successors(id)?;
         let new_id: i64 = self.required(sql!("reports/copy_report"), params![id.0, now.0])?;
-        let parts = self.add_parts(new_id, &ordered_members(&latest), &formats)?;
-        let old_parts: i64 = self.required(
-            "SELECT count(*) FROM report_part WHERE report_id = ?1",
-            [id.0],
-        )?;
+        self.add_parts(new_id, &ordered_members(&latest), &formats)?;
         self.run(
             "UPDATE report SET replaced_by = ?2 WHERE id = ?1",
             [id.0, new_id],
         )?;
-        let before = Counts {
-            reports_stale: old_parts,
-            ..Counts::default()
-        };
-        let after = Counts {
-            reports_total: parts,
-            ..Counts::default()
-        };
-        self.reports_changed(series, Shift { before, after }, now)?;
+        self.reports_changed(series);
         self.settle(series, now, false)?;
         self.log_event(&updated_event(series, id, new_id, now))?;
         self.record(Change::History);

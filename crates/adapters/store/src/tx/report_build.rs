@@ -10,7 +10,6 @@ use rusqlite::params;
 use serde::Deserialize;
 
 use super::SqlTx;
-use super::counters::{Counts, Shift};
 use super::reports::Member;
 use crate::codec::{COMPUTATION_STATES, computation_state, decode};
 
@@ -118,12 +117,7 @@ impl SqlTx<'_> {
         )
     }
 
-    pub(super) fn build_report(
-        &mut self,
-        id: ReportId,
-        spec: &ReportSpec,
-        now: Timestamp,
-    ) -> Result<u32, TxError> {
+    pub(super) fn build_report(&mut self, id: ReportId, spec: &ReportSpec) -> Result<u32, TxError> {
         let report: ReportToBuild =
             self.first_record(sql!("reports/waiting_report"), [id.0, self.account()])?;
         let candidates = self.candidates(report.series, &report.choice_key)?;
@@ -137,11 +131,7 @@ impl SqlTx<'_> {
             self.insert_parts(id.0, count, &formats)?
         };
         self.settle_report(id, spec, parts)?;
-        let added = Counts {
-            reports_total: parts,
-            ..Counts::default()
-        };
-        self.reports_changed(Some(report.series), Shift::added(added), now)?;
+        self.reports_changed(Some(report.series));
         Ok(u32::try_from(parts).unwrap_or(u32::MAX))
     }
 }

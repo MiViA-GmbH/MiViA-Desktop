@@ -142,7 +142,7 @@ async fn closing_waits_for_terminal_computations_then_builds_in_natural_order() 
         let report = ready[0].id;
         let parts = tx
             .reports(scope)
-            .build(report, &spec(vec![Format::Csv, Format::Pdf]), NOW)
+            .build(report, &spec(vec![Format::Csv, Format::Pdf]))
             .unwrap();
         let first = tx
             .reports(scope)
@@ -196,7 +196,7 @@ async fn a_report_without_done_images_has_nothing_to_report() {
         let report = tx.reports(scope).waiting().unwrap()[0].id;
         let parts = tx
             .reports(scope)
-            .build(report, &spec(vec![Format::Pdf]), NOW)
+            .build(report, &spec(vec![Format::Pdf]))
             .unwrap();
         (
             parts,
@@ -221,7 +221,7 @@ fn built_report(tx: &mut dyn WriteTx, scope: AccountScope, files: usize) -> Vec<
     closed(tx, scope, batch);
     let report = tx.reports(scope).waiting().unwrap()[0].id;
     tx.reports(scope)
-        .build(report, &spec(vec![Format::Pdf]), NOW)
+        .build(report, &spec(vec![Format::Pdf]))
         .unwrap();
     tx.reports(scope).parts(report).unwrap()
 }
@@ -372,7 +372,7 @@ async fn running_an_image_again_marks_its_saved_report_stale() {
         closed(tx, scope, batch);
         let report = tx.reports(scope).waiting().unwrap()[0].id;
         tx.reports(scope)
-            .build(report, &spec(vec![Format::Pdf]), NOW)
+            .build(report, &spec(vec![Format::Pdf]))
             .unwrap();
         let part = tx.reports(scope).parts(report).unwrap()[0];
         let target = WinPath::parse(r"D:\Lab\r.pdf").unwrap();
@@ -403,5 +403,27 @@ async fn running_an_image_again_marks_its_saved_report_stale() {
         (part.state.as_str(), part.file_name.as_deref()),
         ("saved", Some("r.pdf"))
     );
+    fx.store.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn splitting_a_part_of_a_stale_report_counts_both_halves_as_stale() {
+    let fx = fixture(StoreConfig::for_tests()).await;
+    let (scope, batch) = seed(&fx.store, |tx| {
+        let scope = account(tx, "a");
+        let parts = built_report(tx, scope, 150);
+        let target = WinPath::parse(r"D:\Lab\r.pdf").unwrap();
+        tx.reports(scope).saved(parts[0], &target, NOW).unwrap();
+        tx.computations(scope)
+            .apply(ComputationId(1), ComputationEvent::RunAgain, NOW)
+            .unwrap();
+        tx.reports(scope).requested(parts[1], "srv", NOW).unwrap();
+        tx.reports(scope).split(parts[1], NOW).unwrap();
+        (scope, BatchId(1))
+    })
+    .await;
+    let view = fx.store.get_batch(scope, batch).await.unwrap().unwrap();
+    let counts = view.summary.counts;
+    assert_eq!((counts.reports_total, counts.reports_stale), (3, 3));
     fx.store.close().await.unwrap();
 }

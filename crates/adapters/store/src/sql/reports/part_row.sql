@@ -1,9 +1,7 @@
 SELECT
 	report.batch_id AS series,
 	part.state AS state,
-	part.error AS reason,
-	report.stale = 1
-	AND report.replaced_by IS NULL AS in_stale_report
+	part.error AS reason
 FROM
 	report_part part
 	JOIN report ON report.id = part.report_id

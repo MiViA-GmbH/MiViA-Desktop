@@ -1,31 +1,10 @@
 use mivia_domain::ids::{SourceFileId, Timestamp};
 use mivia_domain::source_file::{SourceFileEvent, SourceFileState};
-use mivia_ports::ipc::change::Change;
 use mivia_ports::store::{NewSourceFile, SourceFileRepo, TxError};
 use rusqlite::params;
 
 use super::SqlTx;
-use super::counters::{self, Shift};
 use crate::codec::{SOURCE_STATES, StoredState, decode, source_state};
-use crate::errors::SqlResult;
-
-impl SqlTx<'_> {
-    pub(super) fn batch_changed(
-        &mut self,
-        batch_id: i64,
-        change: Shift,
-        now: Timestamp,
-    ) -> Result<(), TxError> {
-        counters::shift(self.tx, batch_id, change, now).tx()?;
-        self.record(Change::BatchItems {
-            batch_id: batch_id.to_string(),
-        });
-        if change.after.problems > change.before.problems {
-            self.record(Change::NeedsAttention);
-        }
-        Ok(())
-    }
-}
 
 impl SourceFileRepo for SqlTx<'_> {
     fn add(&mut self, file: &NewSourceFile) -> Result<SourceFileId, TxError> {
@@ -42,11 +21,7 @@ impl SourceFileRepo for SqlTx<'_> {
                 file.next_attempt_at.0
             ],
         )?;
-        let change = Shift {
-            before: counters::source_file(None),
-            after: counters::source_file(Some(SourceFileState::Detected)),
-        };
-        self.batch_changed(file.batch_id.0, change, file.mtime)?;
+        self.batch_changed(file.batch_id.0);
         Ok(SourceFileId(id))
     }
 
@@ -66,11 +41,7 @@ impl SourceFileRepo for SqlTx<'_> {
             sql!("intake/update_state"),
             params![id.0, code, detail, now.0],
         )?;
-        let change = Shift {
-            before: counters::source_file(Some(before)),
-            after: counters::source_file(Some(after)),
-        };
-        self.batch_changed(stored.series, change, now)?;
+        self.batch_changed(stored.series);
         Ok(after)
     }
 }

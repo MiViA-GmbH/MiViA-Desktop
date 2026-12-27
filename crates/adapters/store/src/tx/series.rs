@@ -2,14 +2,12 @@ use mivia_domain::ids::{BatchId, FolderId, Timestamp};
 use mivia_domain::intake::BatchKey;
 use mivia_domain::natural::sort_key;
 use mivia_domain::path::WinPath;
-use mivia_domain::source_file::SourceFileState;
 use mivia_ports::store::TxError;
 use mivia_ports::store::intake::OpenBatchRow;
 use rusqlite::params;
 use serde::Deserialize;
 
 use super::SqlTx;
-use super::counters::{self, Shift};
 use super::intake::Seed;
 use crate::codec::parse_path;
 
@@ -68,15 +66,11 @@ impl SqlTx<'_> {
             opened_at: now,
             app_version: &series.app_version,
         })?;
-        let removed = Shift {
-            before: counters::source_file(Some(SourceFileState::Detected)),
-            after: counters::source_file(None),
-        };
         for id in detected {
             self.run(sql!("delete/move_member"), [id, to.0])?;
-            self.batch_changed(from.0, removed, now)?;
-            self.batch_changed(to.0, removed.reversed(), now)?;
         }
+        self.batch_changed(from.0);
+        self.batch_changed(to.0);
         self.touch_batch(to.0, now)
     }
 }

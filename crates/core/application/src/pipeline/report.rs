@@ -41,7 +41,6 @@ impl Pipeline {
     }
 
     async fn build_reports(&self) -> Result<bool, PipelineError> {
-        let now = self.now();
         let zone = self.ports.clock.time_zone();
         self.write(move |tx, scope| {
             let ready: Vec<_> = tx
@@ -52,7 +51,7 @@ impl Pipeline {
                 .collect();
             for report in &ready {
                 let spec = ReportSettings::parse(&report.settings_json).spec(zone.clone());
-                tx.reports(scope).build(report.id, &spec, now)?;
+                tx.reports(scope).build(report.id, &spec)?;
             }
             Ok(!ready.is_empty())
         })
