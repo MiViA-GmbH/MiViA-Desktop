@@ -194,7 +194,7 @@ impl Pipeline {
                 Refused::Retry(until, row.attempts)
             }
             ServerError::NotFound { .. } => Refused::Lost(jobs(row)),
-            ServerError::Forbidden { .. } => Refused::Lost(self.gone_jobs(row).await),
+            ServerError::Forbidden { .. } => self.without_gone_jobs(row).await?,
             ServerError::BadRequest { .. } => Refused::Event(PartEvent::BadContent),
             ServerError::Unreachable
             | ServerError::TlsUntrusted
@@ -224,14 +224,22 @@ impl Pipeline {
         })
     }
 
-    async fn gone_jobs(&self, row: &RequestRow) -> Vec<String> {
+    async fn without_gone_jobs(&self, row: &RequestRow) -> Result<Refused, PipelineError> {
         let mut gone = Vec::new();
         for job in jobs(row) {
-            if self.ports.server.job_exists(&job).await == Ok(false) {
-                gone.push(job);
+            match self.ports.server.job_exists(&job).await {
+                Ok(true) => {}
+                Ok(false) => gone.push(job),
+                Err(error) => {
+                    let item = Item::new(format!("report:{}", row.id.0), row.attempts);
+                    let retry = self.infrastructure(&error, Call::Other, item).await?;
+                    if let Some(retry) = retry.filter(|_| gone.is_empty()) {
+                        return Ok(Refused::Retry(retry.at, retry.attempts));
+                    }
+                }
             }
         }
-        gone
+        Ok(Refused::Lost(gone))
     }
 
     async fn members_gone(&self, row: &RequestRow, gone: Vec<String>) -> Result<(), PipelineError> {
