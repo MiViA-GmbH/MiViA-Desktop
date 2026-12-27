@@ -1,10 +1,10 @@
 use std::time::Duration;
 
-use mivia_api::{IssueReport, TelemetryAccepted, read_capped};
+use mivia_api::{IssueReport, TelemetryAccepted};
 use mivia_ports::server::{ProblemReportForm, ServerError, TelemetryAck};
 use reqwest::header::HeaderValue;
 
-use super::{Failure, HttpServerApi, status_failure};
+use super::{Failure, HttpServerApi, parsed, success};
 use crate::classify::Call;
 
 const RESPONSE_LIMIT: usize = 64 * 1024;
@@ -46,23 +46,8 @@ impl HttpServerApi {
         let request =
             mivia_api::issue_report(&self.clients().upload, self.base(), authorization, report)
                 .timeout(SEND_TIMEOUT);
-        let response = request
-            .send()
-            .await
-            .map_err(|error| self.transport(&error))?;
-        let capped = read_capped(response, RESPONSE_LIMIT)
-            .await
-            .map_err(|_| ServerError::AfterSend)?;
-        self.seen("issueReport", &capped.headers);
-        if capped.status.is_success() {
-            return Ok(());
-        }
-        Err(status_failure(
-            capped.status,
-            &capped.headers,
-            &capped.body,
-            Call::Other,
-        ))
+        let answer = self.send("issueReport", request, RESPONSE_LIMIT).await?;
+        success(answer, Call::Other).map(drop)
     }
 }
 
@@ -98,32 +83,17 @@ impl HttpServerApi {
             authorization,
             (session_id, body),
         );
-        let response = request
-            .send()
-            .await
-            .map_err(|error| self.transport(&error))?;
-        let capped = read_capped(response, RESPONSE_LIMIT)
-            .await
-            .map_err(|_| ServerError::AfterSend)?;
-        self.seen("telemetry", &capped.headers);
-        if !capped.status.is_success() {
-            return Err(status_failure(
-                capped.status,
-                &capped.headers,
-                &capped.body,
-                Call::Other,
-            ));
-        }
-        let parsed: TelemetryAccepted =
-            serde_json::from_slice(&capped.body).map_err(|_| ServerError::Contract)?;
+        let answer = self.send("telemetry", request, RESPONSE_LIMIT).await?;
+        let answer = success(answer, Call::Other)?;
+        let batch: TelemetryAccepted = parsed(&answer)?;
         Ok(TelemetryAck {
-            accepted: parsed.accepted,
-            rejected: parsed
+            accepted: batch.accepted,
+            rejected: batch
                 .rejected
                 .into_iter()
                 .map(|entry| (entry.seq, entry.reason))
                 .collect(),
-            min_interval_s: min_interval(&capped.headers),
+            min_interval_s: min_interval(&answer.headers),
         })
     }
 }

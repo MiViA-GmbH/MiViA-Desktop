@@ -1,5 +1,5 @@
 use mivia_api::types::{LicenseDto, ModelDto};
-use mivia_api::{Capped, JSON_LIMIT, Version, read_capped};
+use mivia_api::{JSON_LIMIT, Version};
 use mivia_domain::ids::Timestamp;
 use mivia_ports::server::{
     CatalogueCustomization, CatalogueModel, LabelsFetch, License, ServerError, ServerVersion,
@@ -53,22 +53,9 @@ fn model(dto: &ModelDto, en: Option<&Value>, de: Option<&Value>) -> CatalogueMod
 }
 
 impl HttpServerApi {
-    async fn get_public(
-        &self,
-        request: reqwest::RequestBuilder,
-        limit: usize,
-    ) -> Result<Capped, ServerError> {
-        let response = request.send().await.map_err(|e| self.transport(&e))?;
-        let capped = read_capped(response, limit)
-            .await
-            .map_err(|_| ServerError::AfterSend)?;
-        self.seen("public", &capped.headers);
-        Ok(capped)
-    }
-
     pub(super) async fn fetch_version(&self) -> Result<ServerVersion, ServerError> {
         let request = mivia_api::version(&self.clients().api, self.base());
-        let capped = self.get_public(request, JSON_LIMIT).await?;
+        let capped = self.send("version", request, JSON_LIMIT).await?;
         if !capped.status.is_success() {
             return Err(classify::status(
                 capped.status,
@@ -93,7 +80,7 @@ impl HttpServerApi {
         etag: Option<String>,
     ) -> Result<LabelsFetch, ServerError> {
         let request = mivia_api::languages(&self.clients().api, self.base(), lang, etag.as_deref());
-        let capped = self.get_public(request, LABELS_LIMIT).await?;
+        let capped = self.send("languages", request, LABELS_LIMIT).await?;
         if capped.status == StatusCode::NOT_MODIFIED {
             return Ok(LabelsFetch::NotModified);
         }
