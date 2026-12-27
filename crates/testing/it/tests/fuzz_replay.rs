@@ -3,7 +3,9 @@ use std::path::{Path, PathBuf};
 type Target = fn(&[u8]) -> Result<(), String>;
 
 const TARGETS: &[(&str, Target)] = &[
-    ("report_name", mivia_domain::fuzz::report_name),
+    ("report_name", |data| {
+        mivia_domain::fuzz::report_name(data).map(drop)
+    }),
     ("label_sort", mivia_domain::fuzz::label_sort),
     ("image_format_check", mivia_domain::fuzz::image_format_check),
     ("launch_args", mivia_application::fuzz::launch_args),

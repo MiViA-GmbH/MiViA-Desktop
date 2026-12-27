@@ -21,7 +21,7 @@ const STAMP: Stamp = Stamp {
     minute: 32,
 };
 
-pub fn report_name(data: &[u8]) -> Result<(), String> {
+pub fn report_name(data: &[u8]) -> Result<String, String> {
     let flags = data.first().copied().unwrap_or_default();
     let text = String::from_utf8_lossy(data.get(1..).unwrap_or_default());
     let mut fields = text.split('\0');
@@ -47,14 +47,20 @@ pub fn report_name(data: &[u8]) -> Result<(), String> {
             Language::En
         },
     };
-    check_report_name(&parts, usize::from(flags))
+    let folder_utf16 = usize::from(flags);
+    let name = build_name(&parts, folder_utf16);
+    check_report_name(&parts, folder_utf16, &name)?;
+    Ok(name.file_name(None))
 }
 
-pub fn check_report_name(parts: &NameParts<'_>, folder_utf16: usize) -> Result<(), String> {
-    let name = build_name(parts, folder_utf16);
+pub fn check_report_name(
+    parts: &NameParts<'_>,
+    folder_utf16: usize,
+    name: &ReportName,
+) -> Result<(), String> {
     let plain = name.file_name(None);
-    let mut checks = text_checks(&name, &plain).to_vec();
-    checks.extend(shape_checks(parts, folder_utf16, &name, &plain));
+    let mut checks = text_checks(name, &plain).to_vec();
+    checks.extend(shape_checks(parts, folder_utf16, name, &plain));
     first_failure(&checks, &plain)
 }
 
