@@ -362,15 +362,36 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/ci/nightly-checks.mjs
 
+  api-compatibility:
+    name: API Compatibility
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read  # check out the repository
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@46b06cea07f9e64621fdf066ba77ac6915163d43 # v2.22.3
+        with:
+          egress-policy: block
+          allowed-endpoints: api.github.com:443 github.com:443 app.mivia.ai:443 release-assets.githubusercontent.com:443 objects.githubusercontent.com:443
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install oasdiff
+        run: bash scripts/ci/install-oasdiff.sh
+      - name: Compare the API of app.mivia.ai with the one the app was built for
+        run: bash scripts/ci/api-compatibility.sh
+
   report:
     name: Nightly report
-    needs: [audit, release-build, perf-start-idle-window, perf-io, perf-preview, release-artifact-smoke, e2e-full, windows-os, ubuntu-deep, fuzz, checks]
+    needs: [audit, release-build, perf-start-idle-window, perf-io, perf-preview, release-artifact-smoke, e2e-full, windows-os, ubuntu-deep, fuzz, checks, api-compatibility]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read  # check out the repository
-      issues: write  # open or update nightly-red and perf-red issues
+      issues: write  # open or update nightly-red issues
       actions: read  # download nightly results
     steps:
       - name: Harden runner

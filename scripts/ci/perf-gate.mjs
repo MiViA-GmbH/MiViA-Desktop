@@ -6,18 +6,7 @@ const PERF_JOB = /^(Performance|Release artifact smoke)/;
 
 const gh = (args) => JSON.parse(execFileSync('gh', args, { encoding: 'utf8' }));
 
-const blockers = gh([
-	'issue',
-	'list',
-	'--repo',
-	repo,
-	'--label',
-	'perf-red',
-	'--state',
-	'open',
-	'--json',
-	'number,title',
-]).map((issue) => `open perf-red #${issue.number} ${issue.title}`);
+const blockers = [];
 
 const [nightly] = gh([
 	'api',
@@ -26,7 +15,7 @@ const [nightly] = gh([
 	'[.workflow_runs[] | {id, html_url}]',
 ]);
 if (nightly === undefined) {
-	process.stdout.write('::warning::no completed nightly run on main, only perf-red issues were checked\n');
+	process.stdout.write('::warning::no completed nightly run on main, performance was not checked\n');
 } else {
 	const jobs = gh([
 		'api',

@@ -26,7 +26,7 @@ async fn downloaded_part(fx: &Fixture) -> ReportPartId {
         closed(tx, scope, batch);
         let repo = tx.reports(scope);
         let report = repo.waiting().unwrap()[0].id;
-        repo.build(report, &spec(vec![Format::Pdf]), NOW).unwrap();
+        repo.build(report, &spec(vec![Format::Pdf])).unwrap();
         let part = repo.parts(report).unwrap()[0];
         repo.requested(part, "srv", NOW).unwrap();
         let staged = Staged {

@@ -1,7 +1,9 @@
 use std::path::{Path, PathBuf};
 
 use mivia_ports::server::{LabelsFetch, ServerApi, ServerError};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use tempfile::NamedTempFile;
 
 const SNAPSHOT_EN: &str = include_str!("../labels/core.en.json");
 const SNAPSHOT_DE: &str = include_str!("../labels/core.de.json");
@@ -11,6 +13,12 @@ pub enum LabelsError {
     Server(ServerError),
     Invalid,
     Io(std::io::Error),
+}
+
+#[derive(Deserialize, Serialize)]
+struct Cached {
+    etag: Option<String>,
+    labels: Value,
 }
 
 pub struct ModelLabels {
@@ -56,12 +64,6 @@ fn merge(base: &mut Value, overlay: Value) {
     }
 }
 
-fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let temp = path.with_extension("tmp");
-    std::fs::write(&temp, bytes)?;
-    std::fs::rename(temp, path)
-}
-
 impl ModelLabels {
     pub fn new(data_dir: &Path, host: &str) -> Self {
         Self {
@@ -69,25 +71,34 @@ impl ModelLabels {
         }
     }
 
-    fn cache(&self, lang: &str) -> PathBuf {
-        self.dir.join(format!("core.{lang}.json"))
+    fn file(&self, lang: &str) -> PathBuf {
+        self.dir.join(format!("labels.{lang}.json"))
     }
 
-    fn etag(&self, lang: &str) -> PathBuf {
-        self.dir.join(format!("core.{lang}.etag"))
+    fn cached(&self, lang: &str) -> Option<Cached> {
+        let bytes = std::fs::read(self.file(lang)).ok()?;
+        serde_json::from_slice(&bytes).ok()
+    }
+
+    fn store(&self, lang: &str, cached: &Cached) -> std::io::Result<()> {
+        std::fs::create_dir_all(&self.dir)?;
+        let mut file = NamedTempFile::new_in(&self.dir)?;
+        serde_json::to_writer(&mut file, cached)?;
+        file.persist(self.file(lang))?;
+        Ok(())
     }
 
     pub fn served(&self, lang: &str) -> Value {
         let mut labels = snapshot(lang);
-        let cached = std::fs::read(self.cache(lang)).ok();
-        if let Some(cached) = cached.and_then(|bytes| serde_json::from_slice(&bytes).ok()) {
-            merge(&mut labels, cached);
+        if let Some(cached) = self.cached(lang) {
+            merge(&mut labels, cached.labels);
         }
         labels
     }
 
     pub async fn refresh(&self, server: &dyn ServerApi, lang: &str) -> Result<bool, LabelsError> {
-        let etag = std::fs::read_to_string(self.etag(lang)).ok();
+        let known = self.cached(lang);
+        let etag = known.as_ref().and_then(|cached| cached.etag.clone());
         let fetched = server
             .model_labels(lang, etag)
             .await
@@ -96,13 +107,9 @@ impl ModelLabels {
             return Ok(false);
         };
         let labels = accepted(&body, &snapshot(lang)).ok_or(LabelsError::Invalid)?;
-        let bytes = serde_json::to_vec(&labels).map_err(|_| LabelsError::Invalid)?;
-        let changed = std::fs::read(self.cache(lang)).ok().as_deref() != Some(bytes.as_slice());
-        std::fs::create_dir_all(&self.dir).map_err(LabelsError::Io)?;
-        write_atomic(&self.cache(lang), &bytes).map_err(LabelsError::Io)?;
-        if let Some(etag) = etag {
-            write_atomic(&self.etag(lang), etag.as_bytes()).map_err(LabelsError::Io)?;
-        }
+        let changed = known.is_none_or(|known| known.labels != labels);
+        self.store(lang, &Cached { etag, labels })
+            .map_err(LabelsError::Io)?;
         Ok(changed)
     }
 }

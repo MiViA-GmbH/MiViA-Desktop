@@ -200,6 +200,7 @@ fn run_write(
     let value = outcome
         .map_err(|_| StoreError::Panicked)?
         .map_err(tx_failure)?;
+    sql_tx.recount_changed_series().map_err(tx_failure)?;
     let changes = sql_tx.into_changes();
     let bump = i64::from(!changes.is_empty());
     let revision: i64 = tx

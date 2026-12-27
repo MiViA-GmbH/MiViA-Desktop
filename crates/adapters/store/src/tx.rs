@@ -26,6 +26,8 @@ mod statements;
 mod telemetry;
 mod upkeep;
 
+use std::collections::BTreeSet;
+
 use mivia_domain::ids::{AccountId, Timestamp};
 use mivia_ports::ipc::change::Change;
 use mivia_ports::store::history::{Actor, HistoryRepo};
@@ -46,6 +48,7 @@ pub(crate) struct SqlTx<'a> {
     tx: &'a Transaction<'a>,
     scope: AccountScope,
     changes: Vec<Change>,
+    to_recount: BTreeSet<i64>,
     actor: Actor,
 }
 
@@ -55,6 +58,7 @@ impl<'a> SqlTx<'a> {
             tx,
             scope: AccountScope(AccountId(0)),
             changes: Vec::new(),
+            to_recount: BTreeSet::new(),
             actor,
         }
     }

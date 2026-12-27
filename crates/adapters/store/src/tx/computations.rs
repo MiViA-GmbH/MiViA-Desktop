@@ -4,7 +4,6 @@ use mivia_ports::store::{ComputationRepo, NewComputation, TxError};
 use rusqlite::params;
 
 use super::SqlTx;
-use super::counters::{self, Shift};
 use crate::codec::{COMPUTATION_STATES, StoredState, computation_state, decode};
 
 impl ComputationRepo for SqlTx<'_> {
@@ -30,16 +29,7 @@ impl ComputationRepo for SqlTx<'_> {
                 computation.model_choice_key
             ],
         )?;
-        let state = if computation.reused_from.is_some() {
-            ComputationState::Done { reused: true }
-        } else {
-            ComputationState::Queued
-        };
-        let change = Shift {
-            before: counters::computation(None),
-            after: counters::computation(Some(state)),
-        };
-        self.batch_changed(computation.batch_id.0, change, computation.next_attempt_at)?;
+        self.batch_changed(computation.batch_id.0);
         Ok(ComputationId(id))
     }
 
@@ -59,11 +49,7 @@ impl ComputationRepo for SqlTx<'_> {
             sql!("pipeline/update_state"),
             params![id.0, code, detail, now.0],
         )?;
-        let change = Shift {
-            before: counters::computation(Some(before)),
-            after: counters::computation(Some(after)),
-        };
-        self.batch_changed(stored.series, change, now)?;
+        self.batch_changed(stored.series);
         if after == ComputationState::Superseded {
             self.stale_after_run_again(id)?;
         }

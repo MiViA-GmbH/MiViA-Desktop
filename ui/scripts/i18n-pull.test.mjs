@@ -6,8 +6,6 @@ describe('committed language files', () => {
 	const files = [
 		'src/shared/i18n/locales/desktop/en.json',
 		'src/shared/i18n/locales/desktop/de.json',
-		'src/shared/i18n/locales/setup/en.json',
-		'src/shared/i18n/locales/setup/de.json',
 		'../crates/adapters/server/labels/core.en.json',
 		'../crates/adapters/server/labels/core.de.json',
 	];
@@ -20,8 +18,7 @@ describe('committed language files', () => {
 
 describe('pull', () => {
 	const repo = {
-		desktop: { desktop: { nav: { overview: 'Overview', old: 'Old' }, about: { title: 'About' } } },
-		setup: { desktop: { wizard: { next: 'Next' } } },
+		desktop: { nav: { overview: 'Overview', old: 'Old' }, about: { title: 'About' }, wizard: { next: 'Next' } },
 	};
 	const remote = {
 		desktop: {
@@ -33,23 +30,23 @@ describe('pull', () => {
 	};
 
 	it('updates the texts of keys that exist in the repo and on the server', () => {
-		const { files } = pull(repo, remote);
-		expect(files.desktop.desktop.nav.overview).toBe('Start');
-		expect(files.desktop.desktop.about.title).toBe('About MiViA');
-		expect(files.setup.desktop.wizard.next).toBe('Continue');
+		const { file } = pull(repo, remote);
+		expect(file.desktop.nav.overview).toBe('Start');
+		expect(file.desktop.about.title).toBe('About MiViA');
+		expect(file.desktop.wizard.next).toBe('Continue');
 	});
 
 	it('never adds or removes a key and reports the differences', () => {
-		const { files, onlyRemote, onlyRepo } = pull(repo, remote);
-		expect(files.desktop.desktop.nav).toEqual({ old: 'Old', overview: 'Start' });
+		const { file, onlyRemote, onlyRepo } = pull(repo, remote);
+		expect(file.desktop.nav).toEqual({ old: 'Old', overview: 'Start' });
 		expect(onlyRemote).toEqual(['desktop.nav.fresh', 'desktop.nav.old.nested']);
 		expect(onlyRepo).toEqual(['desktop.nav.old']);
 	});
 
 	it('sorts the keys', () => {
-		const { files } = pull(repo, remote);
-		expect(Object.keys(files.desktop.desktop)).toEqual(['about', 'nav']);
-		expect(Object.keys(files.desktop.desktop.nav)).toEqual(['old', 'overview']);
+		const { file } = pull(repo, remote);
+		expect(Object.keys(file.desktop)).toEqual(['about', 'nav', 'wizard']);
+		expect(Object.keys(file.desktop.nav)).toEqual(['old', 'overview']);
 	});
 });
 

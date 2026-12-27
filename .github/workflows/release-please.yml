@@ -47,7 +47,6 @@ jobs:
     permissions:
       contents: read  # check out the repository
       actions: read  # read nightly perf results
-      issues: read  # read perf-red issues
       id-token: write  # OIDC for attestations
       attestations: write  # write build provenance
       artifact-metadata: write  # attach attestation metadata

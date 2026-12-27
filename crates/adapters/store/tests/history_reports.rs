@@ -29,7 +29,7 @@ pub(crate) fn report_with_saved_part(tx: &mut dyn WriteTx, name: &str) -> (Batch
     closed(tx, SCOPE, batch);
     let report = tx.reports(SCOPE).waiting().unwrap()[0].id;
     tx.reports(SCOPE)
-        .build(report, &spec(vec![Format::Pdf]), NOW)
+        .build(report, &spec(vec![Format::Pdf]))
         .unwrap();
     let part = tx.reports(SCOPE).parts(report).unwrap()[0];
     tx.reports(SCOPE)

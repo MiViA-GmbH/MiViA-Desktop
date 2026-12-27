@@ -174,6 +174,7 @@ pub(crate) async fn restore(cx: &Cx, id: &str) -> Result<(), AppError> {
         .ok_or_else(|| invalid("backupNotFound", "restore_backup"))?;
     let at = now();
     cx.set(Ready::without_account(Arc::clone(&ready.services)));
+    ready.workers.stop().await;
     let restored = ready.store.restore_from(path, at).await;
     cx.set(account::compose(&ready.services, false, None).await);
     restored.map_err(|error| {

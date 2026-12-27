@@ -1,4 +1,9 @@
-use super::{AccountScope, Accounts, Delivered, Deliveries, Finished};
+use std::collections::BTreeMap;
+
+use super::super::Plugins;
+use super::{
+    AccountScope, Accounts, Delivered, Deliveries, Finished, known, replace_file, state_file,
+};
 use mivia_domain::ids::AccountId;
 
 #[test]
@@ -88,4 +93,22 @@ fn when_all_is_delivered_only_the_latest_moment_is_kept() {
     assert!(delivered.is_due(&series("9", "2026-01-03", true)));
     delivered.compact(&[]);
     assert_eq!(delivered.since, "2026-01-03");
+}
+
+#[test]
+fn an_unreadable_state_is_an_error_and_not_a_fresh_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let plugins = Plugins::new(dir.path());
+    assert_eq!(known(&plugins, "a").unwrap(), None);
+    let accounts = Accounts {
+        since: "2026-01-01".to_owned(),
+        accounts: BTreeMap::new(),
+    };
+    let file = state_file(&plugins, "a");
+    replace_file(&file, &serde_json::to_vec(&accounts).unwrap()).unwrap();
+    assert_eq!(known(&plugins, "a").unwrap(), Some(accounts));
+    for cut_off in ["", r#"{"since":"20"#] {
+        std::fs::write(&file, cut_off).unwrap();
+        assert!(known(&plugins, "a").is_err());
+    }
 }

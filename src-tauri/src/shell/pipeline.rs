@@ -11,11 +11,10 @@ use mivia_ports::ipc::screens::AccountView;
 use mivia_ports::store::AccountScope;
 use mivia_server::{Connection, ConnectionAuthorizer, HttpIdentityApi, HttpServerApi, ModelLabels};
 use secrecy::SecretString;
-use tauri::async_runtime::JoinHandle;
 use tokio::sync::Notify;
 use uuid::Uuid;
 
-use super::cx::Services;
+use super::cx::{Connected, Services};
 
 const UPLOAD_PERMITS: usize = 2;
 
@@ -81,14 +80,10 @@ async fn work(pipeline: Arc<Pipeline>, worker: Worker) {
     .await;
 }
 
-async fn work_all(pipeline: Arc<Pipeline>) {
+pub(super) async fn work_all(pipeline: Arc<Pipeline>) {
     let workers = WORKERS.map(|worker| work(Arc::clone(&pipeline), worker));
     let [upload, submit, poll, recovery, probe, report, save] = workers;
-    let catalogue = async {
-        if let Err(error) = pipeline.refresh_catalogue().await {
-            tracing::warn!(?error, "pipeline.catalogueFailed");
-        }
-    };
+    let catalogue = pipeline.load_catalogue();
     tokio::join!(
         upload, submit, poll, recovery, probe, report, save, catalogue
     );
@@ -148,18 +143,12 @@ pub(crate) fn server_api(
     ))
 }
 
-pub(super) struct Started {
-    pub(super) pipeline: Arc<Pipeline>,
-    pub(super) authorizer: Arc<ConnectionAuthorizer>,
-    pub(super) workers: JoinHandle<()>,
-}
-
 pub(super) async fn start(
     services: &Services,
     scope: AccountScope,
     account: &AccountView,
     session_key: Option<SecretString>,
-) -> Option<Started> {
+) -> Option<Connected> {
     let authorizer = authorizer(services, scope.0, account.server_account_id.clone());
     let loaded = authorizer.load().await.unwrap_or(false);
     match (loaded, session_key) {
@@ -170,10 +159,11 @@ pub(super) async fn start(
             return None;
         }
     }
+    let api = Arc::new(server_api(services, scope.0, &authorizer));
     let ports = PipelinePorts {
         store: Arc::clone(&services.store) as _,
         fs: Arc::new(OsFileSystem),
-        server: Arc::new(server_api(services, scope.0, &authorizer)),
+        server: Arc::clone(&api) as _,
         authorizer: Arc::clone(&authorizer) as _,
         clock: Arc::new(SystemClock),
         ids: Arc::new(SystemIds),
@@ -186,10 +176,9 @@ pub(super) async fn start(
     if let Err(error) = pipeline.start().await {
         tracing::error!(?error, "pipeline.startFailed");
     }
-    let workers = tauri::async_runtime::spawn(work_all(Arc::clone(&pipeline)));
-    Some(Started {
+    Some(Connected {
         pipeline,
         authorizer,
-        workers,
+        api,
     })
 }

@@ -7,6 +7,14 @@ use serde::{Deserialize, Serialize};
 use crate::quality_diff::custom::days_from_date;
 use crate::repo;
 
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum Mode {
+    Block,
+    Trend,
+    ReportOnly,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct Budget {
     pub(crate) statistic: String,
@@ -14,7 +22,7 @@ pub(crate) struct Budget {
     #[serde(rename = "budget")]
     pub(crate) limit: f64,
     pub(crate) unit: String,
-    pub(crate) mode: String,
+    pub(crate) mode: Mode,
     pub(crate) basis: String,
 }
 
@@ -133,7 +141,6 @@ fn slope(samples: &[f64]) -> f64 {
 pub(crate) enum Status {
     Green,
     Red,
-    FirstNight,
     Report,
     Waived,
 }
@@ -154,22 +161,18 @@ fn breached(row: &Budget, value: f64) -> bool {
     }
 }
 
-pub(crate) fn judge(
-    budgets: &Budgets,
-    run: &Run,
-    previous: Option<&Run>,
-    today: i64,
-) -> Vec<Verdict> {
+pub(crate) fn judge(budgets: &Budgets, run: &Run, today: i64) -> Vec<Verdict> {
     run.metrics
         .iter()
         .filter_map(|metric| {
             let row = budgets.row(&metric.id).ok()?;
-            let over = breached(row, metric.value);
-            let before = previous
-                .and_then(|run| run.metrics.iter().find(|before| before.id == metric.id))
-                .is_some_and(|before| breached(row, before.value));
+            let enforced = run.validity == "ok" && row.basis != "tbc";
             let waived = budgets.waived(&metric.id, today);
-            let status = status_of(row, run.validity == "ok", [over, before, waived]);
+            let status = if enforced {
+                outcome(row, metric.value, waived)
+            } else {
+                Status::Report
+            };
             Some(Verdict {
                 id: metric.id.clone(),
                 value: metric.value,
@@ -181,20 +184,15 @@ pub(crate) fn judge(
         .collect()
 }
 
-fn status_of(row: &Budget, valid: bool, [over, before, waived]: [bool; 3]) -> Status {
-    if !valid || row.basis == "tbc" {
-        return Status::Report;
-    }
-    if !over {
+fn outcome(row: &Budget, value: f64, waived: bool) -> Status {
+    if !breached(row, value) {
         return Status::Green;
     }
     if waived {
         return Status::Waived;
     }
-    match row.mode.as_str() {
-        "block" => Status::Red,
-        "two-night" if before => Status::Red,
-        "two-night" => Status::FirstNight,
-        _ => Status::Report,
+    match row.mode {
+        Mode::Block => Status::Red,
+        Mode::Trend | Mode::ReportOnly => Status::Report,
     }
 }

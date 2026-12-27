@@ -119,9 +119,10 @@ pub trait ReportRepo {
     ) -> Result<PartState, TxError>;
     fn set_stale(&mut self, id: ReportId, stale: bool) -> Result<(), TxError>;
     fn waiting(&mut self) -> Result<Vec<WaitingReport>, TxError>;
-    fn build(&mut self, id: ReportId, spec: &ReportSpec, now: Timestamp) -> Result<u32, TxError>;
+    fn build(&mut self, id: ReportId, spec: &ReportSpec) -> Result<u32, TxError>;
     fn in_flight(&mut self) -> Result<bool, TxError>;
     fn next_request(&mut self, now: Timestamp) -> Result<Option<Readable<RequestRow>>, TxError>;
+    fn next_request_at(&mut self, now: Timestamp) -> Result<Option<Timestamp>, TxError>;
     fn begin_request(&mut self, id: ReportPartId, now: Timestamp) -> Result<(), TxError>;
     fn requested(
         &mut self,

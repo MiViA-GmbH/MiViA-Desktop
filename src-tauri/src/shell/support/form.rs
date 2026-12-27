@@ -11,8 +11,8 @@ const SIGNATURE_CHARS: usize = 128;
 
 pub(super) async fn known(ready: &Ready) -> Known {
     let mut literals = Vec::new();
-    if let Some(authorizer) = &ready.authorizer
-        && let Ok(auth) = authorizer.authorize().await
+    if let Some(connected) = &ready.connected
+        && let Ok(auth) = connected.authorizer.authorize().await
     {
         literals.push((auth.key.expose_secret().to_owned(), "<access-key>"));
     }

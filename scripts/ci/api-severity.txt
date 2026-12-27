@@ -1,0 +1,2 @@
+response-optional-property-added info
+response-property-additional-properties-widened info

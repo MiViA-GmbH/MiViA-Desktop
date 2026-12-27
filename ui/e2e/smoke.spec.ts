@@ -169,7 +169,9 @@ test('a series with problems offers a problem report from its row', async ({ pag
 		.getByRole('button', { name: 'More actions' })
 		.click();
 	await page.getByRole('menuitem', { name: 'Report a problem…' }).click();
-	await expect(page.getByRole('dialog', { name: 'Report a problem' })).toBeVisible();
+	const dialog = page.getByRole('dialog', { name: 'Report a problem' });
+	await dialog.getByRole('button', { name: 'Review' }).click();
+	await expect(dialog.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
 });
 

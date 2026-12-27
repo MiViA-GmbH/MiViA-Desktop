@@ -57,6 +57,8 @@ enum Op {
     Report(usize),
     Part(usize, usize),
     Stale(usize, bool),
+    Split(usize),
+    Update(usize),
     Close,
     Delete(usize, bool),
 }
@@ -70,6 +72,8 @@ fn op() -> impl Strategy<Value = Op> {
         (1_usize..4).prop_map(Op::Report),
         (any::<usize>(), 0..PART_EVENTS.len()).prop_map(|(i, e)| Op::Part(i, e)),
         (any::<usize>(), any::<bool>()).prop_map(|(i, s)| Op::Stale(i, s)),
+        any::<usize>().prop_map(Op::Split),
+        any::<usize>().prop_map(Op::Update),
         Just(Op::Close),
         (any::<usize>(), any::<bool>()).prop_map(|(i, f)| Op::Delete(i, f)),
     ]
@@ -169,6 +173,20 @@ async fn run(store: &SqliteStore, scope: AccountScope, batch: BatchId, op: Op, i
             }
             None => Ok(()),
         },
+        Op::Split(i) => match pick(&ids.parts, i) {
+            Some(id) => store
+                .write(move |tx| tx.reports(scope).split(id, now))
+                .await
+                .map(drop),
+            None => Ok(()),
+        },
+        Op::Update(i) => match pick(&ids.reports, i) {
+            Some(id) => store
+                .write(move |tx| tx.history(scope).update_stale(id, now))
+                .await
+                .map(|report| ids.reports.push(report)),
+            None => Ok(()),
+        },
         Op::Delete(i, report_files) => match pick(&ids.files, i) {
             Some(file) => {
                 let request = DeleteRequest {
@@ -193,7 +211,9 @@ async fn run(store: &SqliteStore, scope: AccountScope, batch: BatchId, op: Op, i
         assert!(
             matches!(
                 error,
-                mivia_ports::store::StoreError::Tx(TxError::Illegal(_) | TxError::NotFound)
+                mivia_ports::store::StoreError::Tx(
+                    TxError::Illegal(_) | TxError::NotFound | TxError::Conflict
+                )
             ),
             "{error:?}"
         );

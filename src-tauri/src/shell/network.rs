@@ -103,8 +103,8 @@ async fn react(ready: &Ready, resumed: bool) {
         tracing::warn!(?error, "intake.networkChangedFailed");
     }
     let spread = if resumed { RESUME_SPREAD_MS } else { 0 };
-    if let Some(pipeline) = &ready.pipeline
-        && let Err(error) = pipeline.probe_within(spread).await
+    if let Some(connected) = &ready.connected
+        && let Err(error) = connected.pipeline.probe_within(spread).await
     {
         tracing::warn!(?error, "pipeline.probeFailed");
     }
@@ -117,8 +117,9 @@ fn issuer(services: &Services) -> Option<String> {
 
 async fn block(ready: &Ready) -> Option<mivia_domain::hold::NetworkBlock> {
     ready
-        .pipeline
+        .connected
         .as_ref()?
+        .pipeline
         .network_block()
         .await
         .ok()

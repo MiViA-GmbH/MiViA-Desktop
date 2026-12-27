@@ -20,7 +20,7 @@ use tauri::{AppHandle, Manager};
 
 use super::cx::{Cx, Ready, now};
 use super::folders::{choices, known};
-use super::{account, pipeline, setup, window};
+use super::{account, setup, window};
 
 const FALLBACK_FOLDER: &str = "MiViA reports";
 
@@ -263,11 +263,9 @@ pub(crate) async fn add_images(app: &AppHandle) -> Result<u32, AppError> {
 
 pub(crate) async fn remaining_uploads(cx: &Cx) -> Result<Option<u32>, AppError> {
     let ready = cx.ready().await;
-    let Some(authorizer) = &ready.authorizer else {
+    let Some(connected) = &ready.connected else {
         return Ok(None);
     };
-    let license = pipeline::server_api(&ready.services, ready.scope.0, authorizer)
-        .license()
-        .await;
+    let license = connected.api.license().await;
     Ok(license.ok().as_ref().and_then(account::remaining))
 }

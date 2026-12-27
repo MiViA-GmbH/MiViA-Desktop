@@ -12,7 +12,6 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use super::SqlTx;
-use super::counters::{Counts, Shift};
 use crate::errors::SqlResult;
 
 #[derive(Deserialize)]
@@ -229,16 +228,6 @@ impl SqlTx<'_> {
             sql!("reports/insert_second_half"),
             params![id.0, wide(second.start), wide(second.end)],
         )?;
-        let batch: Option<i64> = self
-            .column("SELECT batch_id FROM report WHERE id = ?1", [head.report])?
-            .into_iter()
-            .next()
-            .flatten();
-        let added = Counts {
-            reports_total: 1,
-            ..Counts::default()
-        };
-        self.reports_changed(batch, Shift::added(added), now)?;
         let event = PartEvent::TooLarge {
             already_split: false,
         };

@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use async_trait::async_trait;
 use cache::{Cache, Tier};
+use image::RgbImage;
 use image::metadata::Orientation;
 use mivia_domain::ids::Fingerprint;
 use mivia_domain::path::WinPath;
@@ -56,8 +57,8 @@ struct Write<'a> {
 }
 
 impl Write<'_> {
-    fn tier(&self, tier: Tier, image: decode::Rgb) -> Result<PathBuf, Unavailable> {
-        let image = decode::orient(image, self.orientation)?;
+    fn tier(&self, tier: Tier, image: RgbImage) -> Result<PathBuf, Unavailable> {
+        let image = decode::orient(image, self.orientation);
         let target = self.cache.path(self.hash, tier);
         fs::create_dir_all(self.cache.dir()).map_err(|e| io_failure(&e))?;
         let staged = target.with_extension("jpg.tmp");

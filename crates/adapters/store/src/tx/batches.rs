@@ -131,6 +131,7 @@ impl BatchRepo for SqlTx<'_> {
         how: AttentionCleared,
         at: Timestamp,
     ) -> Result<(), TxError> {
+        self.recount_changed_series()?;
         let how = match how {
             AttentionCleared::Opened => "opened",
             AttentionCleared::Dismissed => "dismissed",

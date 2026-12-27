@@ -9,7 +9,7 @@ use mivia_api::types::{
     ReportingControllerGetReportResponseStatus as Status,
     ReportingControllerGetReportResponseStatusVariant0 as KnownStatus,
 };
-use mivia_api::{JSON_LIMIT, ReportCreated, read_capped};
+use mivia_api::{JSON_LIMIT, ReportCreated};
 use mivia_domain::output::Format;
 use mivia_ports::fs::ByteSink;
 use mivia_ports::server::{
@@ -19,7 +19,7 @@ use reqwest::{Response, StatusCode};
 use serde_json::{Map, Value, json};
 
 use super::jobs::uuid;
-use super::{HttpServerApi, status_failure};
+use super::{HttpServerApi, parsed, success};
 use crate::classify::{self, Call};
 
 const STALL: Duration = Duration::from_secs(60);
@@ -92,7 +92,7 @@ fn link(dto: Link) -> Option<String> {
     }
 }
 
-pub(super) async fn stream(
+async fn stream(
     mut response: Response,
     mut sink: Box<dyn ByteSink>,
     cap: u64,
@@ -133,23 +133,10 @@ impl HttpServerApi {
         let (format, language) = (request.format.to_string(), request.language.to_string());
         let target = (format.as_str(), language.as_str(), &body);
         self.authorized(|auth| async move {
-            let send = mivia_api::create_report(&self.clients().api, self.base(), auth, target);
-            let response = send.send().await.map_err(|e| self.transport(&e))?;
-            let capped = read_capped(response, JSON_LIMIT)
-                .await
-                .map_err(|_| ServerError::AfterSend)?;
-            self.seen("createReport", &capped.headers);
-            if !capped.status.is_success() || capped.overflow {
-                let status = capped.status;
-                return Err(status_failure(
-                    status,
-                    &capped.headers,
-                    &capped.body,
-                    Call::Report,
-                ));
-            }
-            let created: ReportCreated =
-                serde_json::from_slice(&capped.body).map_err(|_| ServerError::Contract)?;
+            let request = mivia_api::create_report(&self.clients().api, self.base(), auth, target);
+            let answer = self.send("createReport", request, JSON_LIMIT).await?;
+            let answer = success(answer, Call::Report)?;
+            let created: ReportCreated = parsed(&answer)?;
             Ok(created.report_id)
         })
         .await
@@ -180,7 +167,16 @@ impl HttpServerApi {
                 self.generated("downloadReport", result, Call::Other).await
             })
             .await?;
-        let Some(url) = link(dto).filter(|url| self.allowed_link(url)) else {
+        self.download(link(dto), sink, MAX_REPORT_BYTES).await
+    }
+
+    pub(super) async fn download(
+        &self,
+        url: Option<String>,
+        sink: Box<dyn ByteSink>,
+        cap: u64,
+    ) -> Result<Download, ServerError> {
+        let Some(url) = url.filter(|url| self.allowed_link(url)) else {
             return Ok(Download::Expired);
         };
         let response = self
@@ -191,7 +187,7 @@ impl HttpServerApi {
             .await
             .map_err(|e| self.transport(&e))?;
         match response.status() {
-            status if status.is_success() => stream(response, sink, MAX_REPORT_BYTES).await,
+            status if status.is_success() => stream(response, sink, cap).await,
             StatusCode::FORBIDDEN | StatusCode::NOT_FOUND => Ok(Download::Expired),
             status => Err(classify::status(
                 status,
@@ -202,7 +198,7 @@ impl HttpServerApi {
         }
     }
 
-    pub(super) fn allowed_link(&self, url: &str) -> bool {
+    fn allowed_link(&self, url: &str) -> bool {
         url.starts_with("https://")
             || (self.base().starts_with("http://") && url.starts_with("http://"))
     }

@@ -24,7 +24,7 @@ use crate::{flag_value, repo};
 const USAGE: &str = "usage: cargo xtask perf <start-idle-window | io | preview | startup | idle | window | \
 suspend-ab | burst | history | report | size | upload | smoke | instr [--baseline-out <dir>] | calibrate | \
 compare <dir>> [--exe <path>] [--stub <path>] [--out <dir>] [--runs <n>] [--idle-minutes <n>] \
-[--hidden-minutes <n>] [--installer <dir>] [--previous <dir>] [--allow-noise]";
+[--hidden-minutes <n>] [--installer <dir>] [--allow-noise]";
 
 #[derive(Debug)]
 pub(crate) struct Infra(pub(crate) String);
@@ -47,7 +47,6 @@ pub(crate) struct Options {
     pub(crate) hidden_minutes: u64,
     pub(crate) allow_noise: bool,
     pub(crate) installer: Option<PathBuf>,
-    pub(crate) previous: Option<PathBuf>,
 }
 
 fn number<T: std::str::FromStr>(args: &[String], name: &str) -> Result<Option<T>> {
@@ -69,7 +68,6 @@ impl Options {
             hidden_minutes: number(args, "--hidden-minutes")?.unwrap_or(8),
             allow_noise: args.iter().any(|arg| arg == "--allow-noise"),
             installer: flag_value(args, "--installer").map(PathBuf::from),
-            previous: flag_value(args, "--previous").map(PathBuf::from),
         })
     }
 }
@@ -103,7 +101,7 @@ fn measure(options: &Options, scenarios: &[&str]) -> Result<bool> {
         if run.validity != "ok" {
             invalid = Some(format!("{scenario}: {}", run.validity));
         }
-        green &= report(options, &budgets, &run, options.previous.as_deref())?;
+        green &= report(options, &budgets, &run)?;
     }
     match invalid {
         Some(reason) if green => bail!("invalid run, {reason}"),
@@ -146,21 +144,11 @@ pub(crate) fn pending(scenario: &str, why: &str) -> Run {
     }
 }
 
-fn report(
-    options: &Options,
-    budgets: &Budgets,
-    run: &Run,
-    previous: Option<&Path>,
-) -> Result<bool> {
+fn report(options: &Options, budgets: &Budgets, run: &Run) -> Result<bool> {
     let file = options.out.join(format!("{}.json", run.scenario));
     std::fs::write(&file, serde_json::to_string_pretty(run)?)
         .with_context(|| format!("writing {}", file.display()))?;
-    let before = previous
-        .map(|dir| dir.join(format!("{}.json", run.scenario)))
-        .filter(|path| path.is_file())
-        .map(|path| read_run(&path))
-        .transpose()?;
-    let verdicts = judge(budgets, run, before.as_ref(), today());
+    let verdicts = judge(budgets, run, today());
     println!("{} ({})", run.scenario, run.validity);
     for note in &run.notes {
         println!("  note: {note}");
@@ -175,7 +163,6 @@ fn line(verdict: &Verdict) -> String {
     let word = match verdict.status {
         Status::Green => "green",
         Status::Red => "RED",
-        Status::FirstNight => "breach (first night)",
         Status::Report => "report-only",
         Status::Waived => "waived",
     };
@@ -205,14 +192,7 @@ fn compare(options: &Options, dir: &str) -> Result<bool> {
     files.sort();
     for file in files {
         let run = read_run(&file)?;
-        let before = options
-            .previous
-            .as_ref()
-            .map(|dir| dir.join(file.file_name().unwrap_or_default()))
-            .filter(|path| path.is_file())
-            .map(|path| read_run(&path))
-            .transpose()?;
-        let verdicts = judge(&budgets, &run, before.as_ref(), today());
+        let verdicts = judge(&budgets, &run, today());
         println!("{}", run.scenario);
         for verdict in &verdicts {
             println!("  {}", line(verdict));

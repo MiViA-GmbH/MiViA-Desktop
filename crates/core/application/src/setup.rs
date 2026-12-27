@@ -118,6 +118,31 @@ impl SetupDraft {
         self.legacy_take = input.legacy_take;
     }
 
+    pub fn wants_folder(&self) -> bool {
+        self.folder.is_none() && !self.has(SetupOption::SkipFolder)
+    }
+
+    pub fn prefill_folder(&mut self, folder: String) {
+        if self.wants_folder() {
+            self.folder = Some(folder);
+        }
+    }
+
+    pub fn replace_denied_report_folder(
+        &mut self,
+        checked: &Self,
+        mode: ReportMode,
+        folder: String,
+    ) {
+        let unchanged = self.folder == checked.folder
+            && self.report_mode == checked.report_mode
+            && self.report_custom == checked.report_custom;
+        if unchanged {
+            self.report_mode = mode;
+            self.report_custom = Some(folder);
+        }
+    }
+
     pub fn connect(&mut self, connection: DraftConnection) -> bool {
         let other = self
             .connection

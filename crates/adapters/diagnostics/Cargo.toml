@@ -34,6 +34,7 @@ zip = { version = "=9.0.5", default-features = false, features = ["deflate-flate
 [dev-dependencies]
 async-trait = "=0.1.92"
 flate2 = "=1.1.9"
+mivia-store.workspace = true
 mivia-testkit.workspace = true
 proptest = "=1.11.0"
 tempfile = "=3.27.0"

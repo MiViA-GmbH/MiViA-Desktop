@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
 use super::events::{PAUSE, START_DELAY};
-use super::kept::DELIVERED;
+use super::kept::{DELIVERED, read_file, replace_file};
 use super::{UseError, blocking, send_event};
 use crate::shell::cx::{Cx, Ready, now};
 
@@ -136,18 +136,19 @@ fn state_file(plugins: &super::Plugins, id: &str) -> PathBuf {
     plugins.data_dir(id).join(DELIVERED)
 }
 
+fn known(plugins: &super::Plugins, id: &str) -> io::Result<Option<Accounts>> {
+    read_file(&state_file(plugins, id))
+}
+
 async fn load(app: &AppHandle, id: &str) -> Result<Accounts, UseError> {
     let id = id.to_owned();
-    let stored = blocking(app, move |plugins| std::fs::read(state_file(plugins, &id))).await?;
-    let stored = match stored {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-        stored => Some(stored.map_err(PackageError::Io)?),
-    };
-    let known = stored.and_then(|bytes| serde_json::from_slice(&bytes).ok());
-    Ok(known.unwrap_or_else(|| Accounts {
-        since: iso_utc(now()),
-        accounts: BTreeMap::new(),
-    }))
+    let known = blocking(app, move |plugins| known(plugins, &id)).await?;
+    Ok(known
+        .map_err(PackageError::Io)?
+        .unwrap_or_else(|| Accounts {
+            since: iso_utc(now()),
+            accounts: BTreeMap::new(),
+        }))
 }
 
 async fn save(app: &AppHandle, id: &str, delivered: &Accounts) -> Result<(), UseError> {
@@ -158,11 +159,7 @@ async fn save(app: &AppHandle, id: &str, delivered: &Accounts) -> Result<(), Use
         if !installed.iter().any(|manifest| manifest.id == id) {
             return Ok(());
         }
-        let file = state_file(plugins, &id);
-        std::fs::create_dir_all(plugins.data_dir(&id))?;
-        let next = file.with_extension("next");
-        std::fs::write(&next, bytes)?;
-        std::fs::rename(next, file)
+        replace_file(&state_file(plugins, &id), &bytes)
     });
     Ok(saved.await?.map_err(PackageError::Io)?)
 }

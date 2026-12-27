@@ -2,6 +2,7 @@ use mivia_application::legacy::{LegacyConfig, LegacyError, blank_access_token, p
 use mivia_application::policy::{self, AutoUpdate, IssueReporting};
 use mivia_ports::ipc::screens::LanguageSetting;
 use mivia_ports::ipc::support::PolicySource;
+use mivia_ports::network::ProxyEntry;
 use mivia_ports::policy::{Hive, PolicyValue, RegistryValue};
 
 const CONFIG: &str = "\u{FEFF}<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n\
@@ -116,6 +117,31 @@ fn machine_policies_win_and_wrong_types_are_ignored() {
 }
 
 #[test]
+fn a_proxy_policy_is_applied_or_reported_as_ignored() {
+    let http = |address: &str| ProxyEntry::Http(address.to_owned());
+    let cases = [
+        ("http://proxy:8080", Some(http("proxy:8080"))),
+        ("http://proxy:8080/", Some(http("proxy:8080"))),
+        ("http://proxy_corp:8080", Some(http("proxy_corp:8080"))),
+        ("DIRECT", Some(ProxyEntry::Direct)),
+        ("http://proxy:99999", None),
+        ("http://proxy:0", None),
+        ("http://proxy", None),
+        ("socks5://proxy:1", None),
+        ("http://user@proxy:1", None),
+    ];
+    for (url, expected) in cases {
+        let values = [value(Hive::Machine, "ProxyUrl", text(url))];
+        let (policies, ignored) = policy::parse(&values);
+        assert_eq!(ignored.is_empty(), expected.is_some(), "{url}");
+        let rows = policy::rows(&values);
+        let row = rows.iter().find(|row| row.name == "ProxyUrl").unwrap();
+        assert_eq!(row.source.is_some(), expected.is_some(), "{url}");
+        assert_eq!(policies.proxy_url, expected, "{url}");
+    }
+}
+
+#[test]
 fn server_url_needs_https_and_the_machine_hive() {
     let accepted = policy::parse(&[value(
         Hive::Machine,
@@ -169,7 +195,7 @@ mod draft {
     use mivia_application::setup::{DraftConnection, KnownRoots, SetupDraft, classify_folder};
     use mivia_domain::path::WinPath;
     use mivia_ports::ipc::folders::{FolderBlock, FolderNote};
-    use mivia_ports::ipc::setup::{ModelChoiceView, SetupOption};
+    use mivia_ports::ipc::setup::{ModelChoiceView, ReportMode, SetupOption};
 
     fn win(text: &str) -> WinPath {
         WinPath::parse(text).unwrap()
@@ -259,6 +285,56 @@ mod draft {
             (None, vec![FolderNote::Network])
         );
         assert_eq!(check(r"D:\Labor\Bilder"), (None, Vec::new()));
+    }
+
+    #[test]
+    fn a_prefilled_folder_never_replaces_a_choice() {
+        let mut empty = SetupDraft::default();
+        empty.prefill_folder(r"D:\Default".to_owned());
+        assert_eq!(empty.folder.as_deref(), Some(r"D:\Default"));
+        empty.prefill_folder(r"D:\Other".to_owned());
+        assert_eq!(empty.folder.as_deref(), Some(r"D:\Default"));
+        let mut skipped = SetupDraft::default();
+        skipped.options.insert(SetupOption::SkipFolder);
+        skipped.prefill_folder(r"D:\Default".to_owned());
+        assert_eq!(skipped.folder, None);
+    }
+
+    #[test]
+    fn a_denied_report_folder_is_replaced_only_while_it_is_still_chosen() {
+        let checked = SetupDraft {
+            folder: Some(r"D:\Lab".to_owned()),
+            ..SetupDraft::default()
+        };
+        let fallback = || (ReportMode::Custom, r"C:\Reports".to_owned());
+        let mut same = checked.clone();
+        same.options.insert(SetupOption::Telemetry);
+        let options = same.options.clone();
+        let (mode, folder) = fallback();
+        same.replace_denied_report_folder(&checked, mode, folder);
+        assert_eq!(same.report_mode, ReportMode::Custom);
+        assert_eq!(same.report_custom.as_deref(), Some(r"C:\Reports"));
+        assert_eq!(same.options, options);
+        let newer = [
+            SetupDraft {
+                folder: Some(r"D:\Other".to_owned()),
+                ..checked.clone()
+            },
+            SetupDraft {
+                report_mode: ReportMode::Beside,
+                ..checked.clone()
+            },
+            SetupDraft {
+                report_custom: Some(r"E:\Mine".to_owned()),
+                ..checked.clone()
+            },
+        ];
+        for chosen in newer {
+            let mut draft = chosen.clone();
+            let (mode, folder) = fallback();
+            draft.replace_denied_report_folder(&checked, mode, folder);
+            assert_eq!(draft, chosen);
+        }
     }
 }
 

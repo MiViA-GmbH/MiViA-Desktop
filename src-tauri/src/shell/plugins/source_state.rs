@@ -9,7 +9,6 @@ use super::kept::KeptSource;
 const FIRST_RETRY: Duration = Duration::from_secs(10);
 const LAST_RETRY: Duration = Duration::from_hours(1);
 const STEADY: Duration = Duration::from_mins(10);
-const NOTICED_BY_THEN: Duration = Duration::from_mins(10);
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct Key {
@@ -64,27 +63,6 @@ impl Started {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Added {
-    pub(super) label: String,
-    pub(super) since: String,
-    pub(super) at: Instant,
-}
-
-#[derive(Debug)]
-pub(super) struct Closed {
-    pub(super) closed_at: String,
-    pub(super) labels: Vec<String>,
-}
-
-impl Added {
-    pub(super) fn is_in(&self, closed: &[Closed]) -> bool {
-        closed
-            .iter()
-            .any(|series| series.closed_at >= self.since && series.labels.contains(&self.label))
-    }
-}
-
 #[derive(Debug, Default)]
 pub(super) struct Sources {
     pub(super) running: HashMap<Key, Started>,
@@ -92,7 +70,6 @@ pub(super) struct Sources {
     pub(super) waiting: HashMap<Key, Wait>,
     saved: HashMap<String, u32>,
     pub(super) statuses: HashMap<Key, StatusEntry>,
-    added: HashMap<Key, Vec<Added>>,
     pub(super) held: HashSet<String>,
     unreadable: HashSet<String>,
     pub(super) closing: bool,
@@ -115,24 +92,6 @@ impl Sources {
 
     pub(super) fn readable(&mut self, plugin: &str) {
         self.unreadable.remove(plugin);
-    }
-
-    pub(super) fn added(&mut self, key: Key, image: Added) {
-        self.added.entry(key).or_default().push(image);
-    }
-
-    pub(super) fn unnoticed(&mut self, key: &Key, now: Instant) -> Vec<Added> {
-        let Some(added) = self.added.get_mut(key) else {
-            return Vec::new();
-        };
-        added.retain(|image| now.duration_since(image.at) < NOTICED_BY_THEN);
-        added.clone()
-    }
-
-    pub(super) fn noticed(&mut self, key: &Key, images: &[Added]) {
-        if let Some(added) = self.added.get_mut(key) {
-            added.retain(|image| !images.contains(image));
-        }
     }
 
     pub(super) fn is_running(&self, plugin: &str) -> bool {
@@ -173,7 +132,6 @@ impl Sources {
         self.running.retain(|key, _| key.plugin != plugin);
         self.waiting.retain(|key, _| key.plugin != plugin);
         self.statuses.retain(|key, _| key.plugin != plugin);
-        self.added.retain(|key, _| key.plugin != plugin);
     }
 }
 
@@ -181,8 +139,7 @@ impl Sources {
 mod tests {
     use super::super::kept::Settings;
     use super::{
-        Added, Closed, FIRST_RETRY, Instant, KeptSource, Key, LAST_RETRY, NOTICED_BY_THEN,
-        ProblemKind, STEADY, Sources, Started,
+        FIRST_RETRY, Instant, KeptSource, Key, LAST_RETRY, ProblemKind, STEADY, Sources, Started,
     };
 
     fn kept(address: &str) -> KeptSource {
@@ -192,14 +149,6 @@ mod tests {
                 values: [("address".to_owned(), address.into())].into(),
                 ..Settings::default()
             },
-        }
-    }
-
-    fn added(label: &str, at: Instant) -> Added {
-        Added {
-            label: label.to_owned(),
-            since: "2026-01-02".to_owned(),
-            at,
         }
     }
 
@@ -287,35 +236,5 @@ mod tests {
         sources.starting.insert(Key::new("a", "7"));
         assert!(sources.is_running("a"));
         assert!(!sources.is_running("b"));
-    }
-
-    #[test]
-    fn images_wait_until_the_app_has_noticed_them() {
-        let mut sources = Sources::default();
-        let key = Key::new("a", "7");
-        let now = Instant::now();
-        let first = [added("1.png", now), added("2.png", now)];
-        for image in first.clone() {
-            sources.added(key.clone(), image);
-        }
-        assert_eq!(sources.unnoticed(&key, now), first);
-        let again = added("1.png", now + NOTICED_BY_THEN / 2);
-        sources.added(key.clone(), again.clone());
-        assert_eq!(sources.unnoticed(&key, now).len(), 3);
-        sources.noticed(&key, &first);
-        assert_eq!(sources.unnoticed(&key, now), [again]);
-        assert_eq!(sources.unnoticed(&key, now + NOTICED_BY_THEN * 2), []);
-        assert_eq!(sources.unnoticed(&Key::new("b", "7"), now), []);
-    }
-
-    #[test]
-    fn an_older_series_with_the_same_names_does_not_count() {
-        let image = added("1.png", Instant::now());
-        let closed = |closed_at: &str| Closed {
-            closed_at: closed_at.to_owned(),
-            labels: vec!["1.png".to_owned()],
-        };
-        assert!(!image.is_in(&[closed("2026-01-01")]));
-        assert!(image.is_in(&[closed("2026-01-01"), closed("2026-01-03")]));
     }
 }

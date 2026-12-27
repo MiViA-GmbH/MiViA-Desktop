@@ -9,7 +9,7 @@ use parking_lot::Mutex;
 use reqwest::{Body, Response};
 use tokio::time::Instant;
 
-use super::{Failure, HttpServerApi, header, status_failure};
+use super::{Failure, HttpServerApi, header, parsed, success};
 use crate::classify::Call;
 
 const STALL: Duration = Duration::from_secs(60);
@@ -115,16 +115,7 @@ impl HttpServerApi {
             .map_err(|_| ServerError::StallTimeout)?
             .map_err(|_| ServerError::AfterSend)?;
         self.seen("uploadImages", &capped.headers);
-        if capped.status.is_success() {
-            let dtos: Vec<ImageDto> =
-                serde_json::from_slice(&capped.body).map_err(|_| ServerError::Contract)?;
-            return Ok(image(&dtos)?);
-        }
-        Err(status_failure(
-            capped.status,
-            &capped.headers,
-            &capped.body,
-            Call::Upload,
-        ))
+        let dtos: Vec<ImageDto> = parsed(&success(capped, Call::Upload)?)?;
+        Ok(image(&dtos)?)
     }
 }

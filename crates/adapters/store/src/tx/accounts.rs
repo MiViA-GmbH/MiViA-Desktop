@@ -120,6 +120,10 @@ impl HoldRepo for SqlTx<'_> {
         self.gate_access(gate)
     }
 
+    fn next_probe(&mut self, now: Timestamp) -> Result<Option<Timestamp>, TxError> {
+        self.next_time(sql!("accounts/next_probe"), now)
+    }
+
     fn due_for_probe(&mut self, now: Timestamp) -> Result<Vec<HoldReason>, TxError> {
         let texts: Vec<String> = self.column(
             sql!("accounts/hold_due_probe"),

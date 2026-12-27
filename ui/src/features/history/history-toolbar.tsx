@@ -9,7 +9,7 @@ import {
 	Text,
 	TextInput,
 } from '@mantine/core';
-import { useDebouncedCallback } from '@mantine/hooks';
+import { useDebouncedCallback, useDidUpdate } from '@mantine/hooks';
 import { ICON_STROKE } from '@mivia-ai/theme';
 import { IconAdjustmentsHorizontal, IconSearch } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
@@ -26,13 +26,20 @@ const MANUAL = 'manual';
 
 type ToolbarProps = { search: HistorySearch; onChange: (next: HistorySearch) => void };
 
+function queryOf(text: string): string | undefined {
+	const trimmed = text.trim();
+	return trimmed.length >= MIN_CHARS ? trimmed : undefined;
+}
+
 function SearchInput({ search, onChange }: ToolbarProps) {
 	const { t } = useTranslation();
 	const [text, setText] = useState(search.q ?? '');
-	const commit = useDebouncedCallback((value: string) => {
-		const trimmed = value.trim();
-		onChange({ ...search, q: trimmed.length >= MIN_CHARS ? trimmed : undefined });
-	}, SEARCH_DELAY);
+	const commit = useDebouncedCallback((value: string) => onChange({ ...search, q: queryOf(value) }), SEARCH_DELAY);
+	useDidUpdate(() => {
+		if (!commit.isPending() && queryOf(text) !== search.q) {
+			setText(search.q ?? '');
+		}
+	}, [search.q]);
 	const change = (value: string) => {
 		setText(value);
 		commit(value);

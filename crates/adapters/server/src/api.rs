@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use arc_swap::ArcSwap;
 use async_trait::async_trait;
-use mivia_api::{Call as ApiCall, Client, Error as ApiError, ResponseValue};
+use mivia_api::{Call as ApiCall, Capped, Client, Error as ApiError, ResponseValue, read_capped};
 use mivia_domain::ids::AccountId;
 use mivia_ports::auth::{AuthError, Authorization, Authorizer, ServerOrigin};
 use mivia_ports::fs::ByteSink;
@@ -20,9 +20,10 @@ use mivia_ports::server::{
     TelemetryAck, UploadRequest,
 };
 use parking_lot::Mutex;
-use reqwest::StatusCode;
 use reqwest::header::{HeaderMap, HeaderValue};
+use reqwest::{RequestBuilder, StatusCode};
 use secrecy::ExposeSecret;
+use serde::de::DeserializeOwned;
 
 use crate::classify::{self, Call};
 use crate::clients::{self, HttpClients};
@@ -114,10 +115,26 @@ impl HttpServerApi {
         }
     }
 
+    pub(crate) async fn send(
+        &self,
+        operation: &'static str,
+        request: RequestBuilder,
+        limit: usize,
+    ) -> Result<Capped, ServerError> {
+        let response = request
+            .send()
+            .await
+            .map_err(|error| self.transport(&error))?;
+        let answer = read_capped(response, limit)
+            .await
+            .map_err(|_| ServerError::AfterSend)?;
+        self.seen(operation, &answer.headers);
+        Ok(answer)
+    }
+
     pub(crate) fn client(&self, authorization: HeaderValue) -> Client {
         let call = ApiCall {
             authorization: Some(authorization),
-            body_limit: 0,
         };
         Client::with_call(self.base(), self.clients().api.clone(), call)
     }
@@ -179,6 +196,22 @@ pub(crate) fn status_failure(
     Failure::Error(classify::status(status, headers, bytes, call))
 }
 
+pub(crate) fn success(answer: Capped, call: Call) -> Result<Capped, Failure> {
+    if answer.status.is_success() {
+        return Ok(answer);
+    }
+    Err(status_failure(
+        answer.status,
+        &answer.headers,
+        &answer.body,
+        call,
+    ))
+}
+
+pub(crate) fn parsed<T: DeserializeOwned>(answer: &Capped) -> Result<T, ServerError> {
+    serde_json::from_slice(&answer.body).map_err(|_| ServerError::Contract)
+}
+
 impl HttpServerApi {
     async fn api_failure(&self, error: ApiError<()>, call: Call) -> Failure {
         match error {
@@ -189,7 +222,7 @@ impl HttpServerApi {
             ApiError::UnexpectedResponse(response) => {
                 let status = response.status();
                 let headers = response.headers().clone();
-                let body = mivia_api::read_capped(response, ERROR_BODY_LIMIT)
+                let body = read_capped(response, ERROR_BODY_LIMIT)
                     .await
                     .map(|capped| capped.body)
                     .unwrap_or_default();

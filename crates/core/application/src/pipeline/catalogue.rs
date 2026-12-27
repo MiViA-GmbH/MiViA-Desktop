@@ -2,13 +2,15 @@ use std::collections::BTreeSet;
 
 use mivia_domain::computation::ComputationEvent;
 use mivia_domain::hold::{Access, Gate};
-use mivia_domain::ids::ModelChoice;
+use mivia_domain::ids::{MINUTE_MS, ModelChoice};
 use mivia_ports::server::CatalogueModel;
 use mivia_ports::store::pipeline::CatalogueRow;
 use serde_json::json;
 
 use super::effects::{Call, Item};
 use super::{Pipeline, PipelineError};
+
+const LOAD_AGAIN_MS: i64 = MINUTE_MS;
 
 fn rows(models: &[CatalogueModel]) -> Vec<CatalogueRow> {
     let mut rows = Vec::new();
@@ -36,6 +38,18 @@ fn key(row: &CatalogueRow) -> String {
 }
 
 impl Pipeline {
+    pub async fn load_catalogue(&self) {
+        loop {
+            match self.refresh_catalogue().await {
+                Ok(Some(_)) => return,
+                Ok(None) => tracing::info!("pipeline.catalogueMissing"),
+                Err(error) => tracing::warn!(?error, "pipeline.catalogueFailed"),
+            }
+            let again = self.now().plus_ms(LOAD_AGAIN_MS);
+            self.ports.clock.sleep_until(again).await;
+        }
+    }
+
     pub async fn refresh_catalogue(&self) -> Result<Option<BTreeSet<String>>, PipelineError> {
         if self.access(Gate::Catalogue).await? == Access::Blocked {
             return Ok(None);

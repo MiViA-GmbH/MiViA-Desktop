@@ -18,7 +18,6 @@ use mivia_ports::telemetry::{
 use uuid::Uuid;
 
 use super::cx::{Cx, Ready, Services, now};
-use super::pipeline::server_api;
 
 pub(crate) use prepare::prepare;
 
@@ -52,7 +51,7 @@ pub(crate) fn outbox(services: &Services) -> Outbox {
 
 fn paths(ready: &Ready) -> ReportPaths {
     let mode = ready.services.policies.issue_reporting;
-    report_paths(mode, ready.authorizer.is_some())
+    report_paths(mode, ready.connected.is_some())
 }
 
 fn dialog(ready: &Ready, site: &str) -> Result<ReportPaths, AppError> {
@@ -139,7 +138,7 @@ pub(crate) async fn send(cx: &Cx, id: &str) -> Result<SendOutcome, AppError> {
     let services = &ready.services;
     let send = dialog(&ready, SITE)?.send;
     let reference = reference(id);
-    let Some(authorizer) = ready.authorizer.as_ref().filter(|_| send) else {
+    let Some(connected) = ready.connected.as_ref().filter(|_| send) else {
         return Ok(SendOutcome::SaveAndEmail { reference });
     };
     let draft = take_draft(cx, id, SITE)?;
@@ -149,8 +148,7 @@ pub(crate) async fn send(cx: &Cx, id: &str) -> Result<SendOutcome, AppError> {
     outbox
         .put(draft.form, &draft.bundle, at)
         .map_err(|error| internal(&error, SITE))?;
-    let api = server_api(services, ready.scope.0, authorizer);
-    let delivered = outbox.deliver(&api, id, at).await;
+    let delivered = outbox.deliver(connected.api.as_ref(), id, at).await;
     let (outcome, state) = match delivered.map_err(|error| internal(&error, SITE))? {
         Delivery::Sent | Delivery::Expired => {
             (SendOutcome::Sent { reference }, ReportOutcome::Sent)

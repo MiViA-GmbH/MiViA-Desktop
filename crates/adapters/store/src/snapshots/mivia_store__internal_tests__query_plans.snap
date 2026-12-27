@@ -6,6 +6,8 @@ accounts/active_holds:
   SEARCH account_hold USING PRIMARY KEY (account_id=?)
 accounts/hold_due_probe:
   SEARCH account_hold USING COVERING INDEX account_hold_probe (account_id=? AND next_probe_at<?)
+accounts/next_probe:
+  SEARCH account_hold USING COVERING INDEX account_hold_probe (account_id=? AND next_probe_at>?)
 accounts/raise_hold:
 accounts/upsert_account:
 delete/batch_reports:
@@ -65,32 +67,6 @@ delete/move_member:
   SEARCH source_file USING INTEGER PRIMARY KEY (rowid=?)
   SCALAR SUBQUERY 1
   SEARCH source_file USING COVERING INDEX source_file_by_batch (batch_id=?)
-delete/recount:
-  SEARCH batch USING INTEGER PRIMARY KEY (rowid=?)
-  SCALAR SUBQUERY 1
-  SEARCH source_file USING COVERING INDEX source_file_by_batch (batch_id=?)
-  SCALAR SUBQUERY 2
-  SEARCH computation USING COVERING INDEX computation_by_batch (batch_id=?)
-  SCALAR SUBQUERY 3
-  SEARCH computation USING COVERING INDEX computation_by_batch (batch_id=?)
-  SCALAR SUBQUERY 4
-  SEARCH source_file USING INDEX source_file_by_batch (batch_id=?)
-  SCALAR SUBQUERY 5
-  SEARCH computation USING COVERING INDEX computation_by_batch (batch_id=?)
-  SCALAR SUBQUERY 6
-  SEARCH computation USING COVERING INDEX computation_by_batch (batch_id=?)
-  SCALAR SUBQUERY 8
-  SEARCH r USING INDEX report_by_batch (batch_id=?)
-  SEARCH p USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
-  SCALAR SUBQUERY 9
-  SEARCH p USING INDEX report_part_problem (state=?)
-  SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
-  SCALAR SUBQUERY 7
-  SEARCH r USING INDEX report_by_batch (batch_id=?)
-  SEARCH p USING COVERING INDEX sqlite_autoindex_report_part_1 (report_id=?)
-  SCALAR SUBQUERY 10
-  SEARCH r USING INDEX report_by_batch (batch_id=?)
-  SEARCH p USING COVERING INDEX sqlite_autoindex_report_part_1 (report_id=?)
 delete/release_ledger:
   SCAN ledger_entry
   LIST SUBQUERY 2
@@ -354,6 +330,12 @@ pipeline/link_successor:
   SEARCH computation USING INDEX computation_by_source (source_file_id=? AND model_choice_key=?)
 pipeline/next_poll:
   SEARCH computation USING COVERING INDEX computation_poll (account_id=?)
+pipeline/next_recovery:
+  SEARCH computation USING INDEX computation_claim (state=?)
+pipeline/next_submit:
+  SEARCH computation USING INDEX computation_claim (state=? AND next_attempt_at>?)
+pipeline/next_upload:
+  SEARCH source_file USING COVERING INDEX source_file_due (account_id=? AND state=? AND next_attempt_at>?)
 pipeline/poll_due:
   SEARCH computation USING INDEX computation_poll (account_id=? AND next_poll_at<?)
   LIST SUBQUERY 1
@@ -459,6 +441,9 @@ reports/next_poll:
 reports/next_request:
   SEARCH p USING INDEX report_part_queue (state=?)
   SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
+reports/next_request_at:
+  SEARCH part USING INDEX report_part_queue (state=?)
+  SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
 reports/next_save:
   SEARCH p USING INDEX report_part_save
   SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
@@ -531,10 +516,6 @@ reports/stale_candidates:
   SEARCH m USING COVERING INDEX report_member_by_comp (computation_id=?)
   SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
   SEARCH p EXISTS USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
-reports/stale_state:
-  SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
-  CORRELATED SCALAR SUBQUERY 1
-  SEARCH report_part USING COVERING INDEX sqlite_autoindex_report_part_1 (report_id=?)
 reports/successor:
   SEARCH computation USING INTEGER PRIMARY KEY (rowid=?)
   SEARCH image USING INTEGER PRIMARY KEY (rowid=?)
@@ -598,8 +579,6 @@ screens/series_reports:
   SEARCH part USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
 screens/settings:
   SEARCH settings USING INDEX settings_scope (scope=? AND <expr>=?)
-series/add:
-  SEARCH batch USING INTEGER PRIMARY KEY (rowid=?)
 series/batch_open:
   SEARCH batch USING COVERING INDEX batch_open (account_id=?)
 series/clear_attention:
@@ -608,6 +587,21 @@ series/close_series:
   SEARCH batch USING INTEGER PRIMARY KEY (rowid=?)
 series/insert_batch:
 series/insert_choice:
+series/problems:
+  SEARCH batch USING INTEGER PRIMARY KEY (rowid=?)
+series/recount:
+  SEARCH batch USING INTEGER PRIMARY KEY (rowid=?)
+  SCALAR SUBQUERY 1
+  SEARCH source_file USING COVERING INDEX source_file_by_batch (batch_id=?)
+  SCALAR SUBQUERY 4
+  SEARCH computation USING COVERING INDEX computation_by_batch (batch_id=?)
+  SCALAR SUBQUERY 2
+  SEARCH source_file USING INDEX source_file_by_batch (batch_id=?)
+  SCALAR SUBQUERY 3
+  SEARCH computation USING COVERING INDEX computation_by_batch (batch_id=?)
+  SCALAR SUBQUERY 5
+  SEARCH report USING INDEX report_by_batch (batch_id=?)
+  SEARCH part USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
 settings/store_settings:
 telemetry/candidates:
   SCAN telemetry_event USING INDEX telemetry_unsent_order

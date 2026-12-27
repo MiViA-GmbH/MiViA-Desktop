@@ -1,12 +1,10 @@
 use mivia_domain::ids::{ReportId, ReportPartId, Timestamp};
 use mivia_domain::report::{OmittedReason, PartEvent, PartState, split_parts};
-use mivia_ports::ipc::change::Change;
 use mivia_ports::store::{NewReport, TxError};
 use rusqlite::params;
 use serde::Deserialize;
 
 use super::SqlTx;
-use super::counters::{self, Counts, Shift};
 use crate::codec::{PART_STATES, decode, part_state};
 use crate::errors::SqlResult;
 
@@ -15,15 +13,6 @@ struct PartRecord {
     series: Option<i64>,
     state: String,
     reason: Option<String>,
-    in_stale_report: bool,
-}
-
-#[derive(Deserialize)]
-struct StaleRecord {
-    series: Option<i64>,
-    stale: bool,
-    counts: bool,
-    parts: i64,
 }
 
 pub(super) struct Member<'a> {
@@ -84,22 +73,6 @@ impl SqlTx<'_> {
         Ok(count * index(formats.len())?)
     }
 
-    pub(super) fn reports_changed(
-        &mut self,
-        batch: Option<i64>,
-        change: Shift,
-        now: Timestamp,
-    ) -> Result<(), TxError> {
-        let Some(batch_id) = batch else {
-            return Ok(());
-        };
-        counters::shift(self.tx, batch_id, change, now).tx()?;
-        self.record(Change::Reports {
-            batch_id: batch_id.to_string(),
-        });
-        Ok(())
-    }
-
     pub(super) fn create_report(&mut self, report: &NewReport) -> Result<ReportId, TxError> {
         let id: i64 = self.required(
             sql!("reports/insert_report"),
@@ -123,16 +96,8 @@ impl SqlTx<'_> {
             })
             .collect();
         self.insert_members(id, &members)?;
-        let parts = self.insert_parts(id, members.len(), &report.formats)?;
-        let added = Counts {
-            reports_total: parts,
-            ..Counts::default()
-        };
-        self.reports_changed(
-            Some(report.batch_id.0),
-            Shift::added(added),
-            report.created_at,
-        )?;
+        self.insert_parts(id, members.len(), &report.formats)?;
+        self.reports_changed(Some(report.batch_id.0));
         Ok(ReportId(id))
     }
 
@@ -157,29 +122,16 @@ impl SqlTx<'_> {
             sql!("reports/update_part"),
             params![id.0, code, detail, now.0],
         )?;
-        let change = Shift {
-            before: counters::part(Some(before), part.in_stale_report),
-            after: counters::part(Some(after), part.in_stale_report),
-        };
-        self.reports_changed(part.series, change, now)?;
+        self.reports_changed(part.series);
         Ok(after)
     }
 
     pub(super) fn mark_stale(&mut self, id: ReportId, stale: bool) -> Result<(), TxError> {
-        let report: StaleRecord =
-            self.first_record(sql!("reports/stale_state"), [id.0, self.account()])?;
-        self.run(
-            "UPDATE report SET stale = ?2 WHERE id = ?1",
-            params![id.0, stale],
+        let series: Option<i64> = self.required(
+            "UPDATE report SET stale = ?3 WHERE id = ?1 AND account_id = ?2 RETURNING batch_id",
+            params![id.0, self.account(), stale],
         )?;
-        let counted = |stale: bool| Counts {
-            reports_stale: i64::from(stale && report.counts) * report.parts,
-            ..Counts::default()
-        };
-        let change = Shift {
-            before: counted(report.stale),
-            after: counted(stale),
-        };
-        self.reports_changed(report.series, change, Timestamp(0))
+        self.reports_changed(series);
+        Ok(())
     }
 }

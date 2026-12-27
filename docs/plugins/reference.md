@@ -63,7 +63,7 @@ A staged name is the name of a file in the inbox or outbox, without a path. It m
 | `SaveSettings` | `settings`, `secrets`, `removed` | | All or nothing. At most 1 MB per plugin, names up to 100 characters |
 | `SetStatus` | `source_id`, `text`, `problem` | | Empty `source_id` means the plugin itself. A problem is also shown on the overview |
 | `AddSourceImage` | `source_id`, `staged_name`, `file_name`, `data` | `file_name` | Like `SaveImage`, for the folder of the source. `data` is not used yet |
-| `FinishSourceSeries` | `source_id` | | Waits up to 20 seconds until the app has seen all added images. `Offline` means: ask again |
+| `FinishSourceSeries` | `source_id` | | Looks for new images in the folder and closes its series. `NotFound` while the folder is paused or missing |
 | `SaveResult` | `target`, `name`, `title`, `parts`, `verdict` | | Image or series. The same `name` replaces the earlier result |
 | `RemoveResult` | `target`, `name` | | |
 

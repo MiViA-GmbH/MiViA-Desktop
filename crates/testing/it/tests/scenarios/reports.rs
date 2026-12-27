@@ -327,6 +327,23 @@ async fn a_job_deleted_on_the_server_is_left_out_of_the_report() {
 }
 
 #[tokio::test]
+async fn a_lost_connection_after_a_refused_request_does_not_fail_the_report() {
+    let line = Line::new().await;
+    line.files(1).await;
+    line.run_for(30 * SECOND_MS, SECOND_MS).await;
+    let refused = ServerError::Forbidden {
+        code: "ACCESS_DENIED".to_owned(),
+    };
+    line.server
+        .fail_next(Op::ReportRequest, Fault::Before(refused));
+    line.server
+        .fail_next(Op::Exists, Fault::Before(ServerError::Unreachable));
+    line.run_for(10 * MINUTE_MS, SECOND_MS).await;
+    assert_eq!(counts(&line).await, (2, 2, 0));
+    line.finish().await;
+}
+
+#[tokio::test]
 async fn opening_a_saved_report_checks_its_hash() {
     let line = Line::new().await;
     line.world.fs.fail_next(FsOp::Save, FsError::Io);

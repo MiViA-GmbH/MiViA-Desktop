@@ -7,7 +7,7 @@ use mivia_domain::naming::Language;
 use mivia_domain::path::WinPath;
 use mivia_os::legacy_at;
 use mivia_ports::ipc::error::{AppError, AppErrorKind};
-use mivia_ports::ipc::folders::PickPurpose;
+use mivia_ports::ipc::folders::{PickPurpose, ReportFolderView};
 use mivia_ports::ipc::setup::{
     ConnectOutcome, ConnectionNote, LegacyTake, SetupInput, SetupLocks, SetupOption, SetupView,
 };
@@ -76,7 +76,7 @@ where
         .map_err(|error| failed(&error))
 }
 
-async fn folder_parts(ready: &Ready, draft: &mut SetupDraft, language: Language) -> SetupView {
+async fn folder_parts(ready: &Ready, draft: &SetupDraft, language: Language) -> SetupView {
     let mut view = base_view(ready, draft);
     let Some(folder) = draft.folder_path() else {
         return view;
@@ -87,13 +87,24 @@ async fn folder_parts(ready: &Ready, draft: &mut SetupDraft, language: Language)
         .as_deref()
         .and_then(|text| WinPath::parse(text).ok());
     let chosen = report_folder(draft.report_mode, custom.as_ref(), language);
-    let (report, effective) = report_view(&folder, &chosen, language).await;
-    if report.denied.is_some() {
-        draft.report_mode = folders::mode_of(&effective);
-        draft.report_custom = Some(report.display.clone());
-    }
+    let (report, _) = report_view(&folder, &chosen, language).await;
     view.report = Some(report);
     view
+}
+
+async fn keep_fallback(
+    ready: &Ready,
+    checked: &SetupDraft,
+    report: Option<ReportFolderView>,
+) -> Result<(), AppError> {
+    let Some(report) = report.filter(|report| report.denied.is_some()) else {
+        return Ok(());
+    };
+    let checked = checked.clone();
+    update(ready, move |stored| {
+        stored.replace_denied_report_folder(&checked, report.mode, report.display);
+    })
+    .await
 }
 
 fn base_view(ready: &Ready, draft: &SetupDraft) -> SetupView {
@@ -139,23 +150,20 @@ pub(crate) async fn view(cx: &Cx) -> Result<SetupView, AppError> {
         .await
         .map_err(|error| failed(&error))?;
     let language = language(&ready).await;
-    let candidate = (draft.folder.is_none() && !draft.has(SetupOption::SkipFolder))
+    let candidate = draft
+        .wants_folder()
         .then(|| prefill(cx, &ready, &draft))
         .flatten();
     let missing = candidate.clone().filter(|path| !Path::new(path).is_dir());
     if let Some(path) = candidate.filter(|path| Path::new(path).is_dir()) {
-        draft.folder = Some(path);
+        draft = update(&ready, move |stored| {
+            stored.prefill_folder(path);
+            stored.clone()
+        })
+        .await?;
     }
-    let before = draft.clone();
-    let mut view = folder_parts(&ready, &mut draft, language).await;
-    if draft != before || view.folder.is_some() {
-        let saved = draft.clone();
-        ready
-            .store
-            .write(move |tx| write_draft(tx, &saved))
-            .await
-            .map_err(|error| failed(&error))?;
-    }
+    let mut view = folder_parts(&ready, &draft, language).await;
+    keep_fallback(&ready, &draft, view.report.clone()).await?;
     view.completed = completed;
     view.resumed = cx.setup.resumed();
     view.legacy_folder_missing = missing.filter(|_| draft.legacy_take == Some(LegacyTake::All));

@@ -196,6 +196,22 @@ async fn concurrent_unauthorized_answers_share_one_check() {
 }
 
 #[tokio::test]
+async fn a_later_unauthorized_answer_is_checked_again() {
+    let (auth, identity) = authorizer(
+        Arc::new(MemoryStore::default()),
+        Err(IdentifyError::Unreachable),
+    );
+    auth.save_key(SecretString::from("key")).await.unwrap();
+    let used = auth.authorize().await.unwrap();
+    let first = auth.on_unauthorized(&used).await;
+    assert_eq!(first, Err(AuthError::Unavailable));
+    *identity.answer.lock() = Err(IdentifyError::Rejected(KeyProblem::Invalid));
+    let later = auth.on_unauthorized(&used).await;
+    assert_eq!(later, Err(AuthError::Rejected(KeyProblem::Invalid)));
+    assert_eq!(identity.calls.load(Ordering::Relaxed), 2);
+}
+
+#[tokio::test]
 async fn identify_reads_the_account_and_tells_blocked_from_invalid_keys() {
     let mock = MockServer::start().await;
     let body = json!({

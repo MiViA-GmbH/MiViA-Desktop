@@ -30,8 +30,7 @@ function flatten(value: unknown, prefix: string, into: Texts): Texts {
 }
 
 function bundle(lang: Lang): Texts {
-	const read = (ns: string) => JSON.parse(readFileSync(`src/shared/i18n/locales/${ns}/${lang}.json`, 'utf8'));
-	return flatten(read('setup'), '', flatten(read('desktop'), '', {}));
+	return flatten(JSON.parse(readFileSync(`src/shared/i18n/locales/desktop/${lang}.json`, 'utf8')), '', {});
 }
 
 const TEXTS = { en: bundle('en'), de: bundle('de') };

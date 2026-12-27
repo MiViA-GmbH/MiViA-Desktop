@@ -23,7 +23,6 @@ use mivia_ports::telemetry::{BatchRenamed, ReportStaleUpdated};
 
 use super::cx::{Cx, Ready, now, parse_id};
 use super::folders::known;
-use super::pipeline::server_api;
 use super::setup::language;
 use super::telemetry::custom_report;
 
@@ -195,16 +194,9 @@ pub(crate) async fn delete(
         report_files: input.report_files,
         server: input.server,
     };
-    let server = ready
-        .authorizer
-        .as_ref()
-        .map(|authorizer| server_api(&ready.services, ready.scope.0, authorizer));
+    let server = ready.connected.as_ref().map(|connected| &*connected.api);
     let outcome = history(&ready)
-        .delete(
-            request,
-            server.as_ref().map(|api| api as &dyn ServerApi),
-            now(),
-        )
+        .delete(request, server.map(|api| api as &dyn ServerApi), now())
         .await
         .map_err(|error| history_error(&error, SITE))?;
     ready.wake();

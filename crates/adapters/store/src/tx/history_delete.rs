@@ -89,7 +89,7 @@ impl SqlTx<'_> {
     }
 
     fn trash_image(
-        &self,
+        &mut self,
         (batch, file): (BatchId, SourceFileId),
         server: bool,
         now: Timestamp,
@@ -104,8 +104,8 @@ impl SqlTx<'_> {
             "UPDATE computation SET batch_id = ?2 WHERE source_file_id = ?1",
             [file.0, trash],
         )?;
-        self.run(sql!("delete/recount"), [batch.0])?;
-        self.run(sql!("delete/recount"), [trash])?;
+        self.batch_changed(batch.0);
+        self.batch_changed(trash);
         write_search_doc(self.tx, batch.0).tx()
     }
 
@@ -128,7 +128,7 @@ impl SqlTx<'_> {
         Ok(reports)
     }
 
-    fn remove_target(&self, request: DeleteRequest, now: Timestamp) -> Result<(), TxError> {
+    fn remove_target(&mut self, request: DeleteRequest, now: Timestamp) -> Result<(), TxError> {
         let server = request.server;
         match request.target {
             DeleteTarget::Series(batch) => {

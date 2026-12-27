@@ -8,7 +8,6 @@ use super::effects::{Call, Item};
 use super::{Pipeline, PipelineError, Tick};
 use crate::report_settings::ReportSettings;
 
-const REPORTS: &str = "reports";
 const VERSION_MAX_AGE_MS: i64 = 24 * HOUR_MS;
 
 enum Refused {
@@ -25,12 +24,13 @@ impl Pipeline {
         if built || requested || polled {
             return Ok(Tick::Busy);
         }
-        let next = self.next_report_poll().await?;
-        Ok(match (next, self.next_due(REPORTS)) {
-            (Some(at), Tick::DueAt(due)) => Tick::DueAt(at.min(due)),
-            (Some(at), Tick::Idle) => Tick::DueAt(at),
-            (None, due) | (Some(_), due @ Tick::Busy) => due,
-        })
+        let now = self.now();
+        let request = self
+            .write(move |tx, scope| tx.reports(scope).next_request_at(now))
+            .await?;
+        let next = [request, self.next_report_poll().await?];
+        let next = next.into_iter().flatten().min();
+        Ok(next.map_or(Tick::Idle, Tick::DueAt))
     }
 
     async fn next_report_poll(&self) -> Result<Option<Timestamp>, PipelineError> {
@@ -41,7 +41,6 @@ impl Pipeline {
     }
 
     async fn build_reports(&self) -> Result<bool, PipelineError> {
-        let now = self.now();
         let zone = self.ports.clock.time_zone();
         self.write(move |tx, scope| {
             let ready: Vec<_> = tx
@@ -52,7 +51,7 @@ impl Pipeline {
                 .collect();
             for report in &ready {
                 let spec = ReportSettings::parse(&report.settings_json).spec(zone.clone());
-                tx.reports(scope).build(report.id, &spec, now)?;
+                tx.reports(scope).build(report.id, &spec)?;
             }
             Ok(!ready.is_empty())
         })
@@ -129,7 +128,6 @@ impl Pipeline {
                 let poll = now.plus_ms(poll_delay_ms(0));
                 self.write(move |tx, scope| tx.reports(scope).requested(id, &server_id, poll))
                     .await?;
-                self.due_later(REPORTS, poll);
             }
             Err(error) => self.request_refused(&row, &error).await?,
         }
@@ -169,7 +167,6 @@ impl Pipeline {
         tracing::info!(part = id.0, ?error, "report.requestRefused");
         match refused {
             Refused::Retry(at, attempts) => {
-                self.due_later(REPORTS, at);
                 self.write(move |tx, scope| tx.reports(scope).request_retry(id, at, attempts))
                     .await
             }
@@ -195,7 +192,7 @@ impl Pipeline {
                 Refused::Retry(until, row.attempts)
             }
             ServerError::NotFound { .. } => Refused::Lost(jobs(row)),
-            ServerError::Forbidden { .. } => Refused::Lost(self.gone_jobs(row).await),
+            ServerError::Forbidden { .. } => self.without_gone_jobs(row).await?,
             ServerError::BadRequest { .. } => Refused::Event(PartEvent::BadContent),
             ServerError::Unreachable
             | ServerError::TlsUntrusted
@@ -225,14 +222,22 @@ impl Pipeline {
         })
     }
 
-    async fn gone_jobs(&self, row: &RequestRow) -> Vec<String> {
+    async fn without_gone_jobs(&self, row: &RequestRow) -> Result<Refused, PipelineError> {
         let mut gone = Vec::new();
         for job in jobs(row) {
-            if self.ports.server.job_exists(&job).await == Ok(false) {
-                gone.push(job);
+            match self.ports.server.job_exists(&job).await {
+                Ok(true) => {}
+                Ok(false) => gone.push(job),
+                Err(error) => {
+                    let item = Item::new(format!("report:{}", row.id.0), row.attempts);
+                    let retry = self.infrastructure(&error, Call::Other, item).await?;
+                    if let Some(retry) = retry.filter(|_| gone.is_empty()) {
+                        return Ok(Refused::Retry(retry.at, retry.attempts));
+                    }
+                }
             }
         }
-        gone
+        Ok(Refused::Lost(gone))
     }
 
     async fn members_gone(&self, row: &RequestRow, gone: Vec<String>) -> Result<(), PipelineError> {

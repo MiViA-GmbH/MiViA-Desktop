@@ -50,8 +50,16 @@ test('empty history and a filter without hits', async ({ page }) => {
 	await expect(page.getByRole('heading', { name: 'Nothing found' })).toBeVisible();
 	await structure(page);
 	await page.screenshot({ path: `${SHOTS}/y4-history-filtered-empty-en.png` });
+	const search = page.getByRole('textbox', { name: 'Search' }).first();
+	await expect(search).toHaveValue('Probe 9999');
 	await page.getByRole('button', { name: 'Clear filters' }).click();
 	await expect(page).toHaveURL(/\/history$/);
+	await expect(search).toHaveValue('');
+	await search.pressSequentially('Pro');
+	await expect(page).toHaveURL(/q=Pro/);
+	await search.press('Backspace');
+	await expect(page).not.toHaveURL(/q=/);
+	await expect(search).toHaveValue('Pr');
 });
 
 test('selected series open the custom report dialog', async ({ page }) => {

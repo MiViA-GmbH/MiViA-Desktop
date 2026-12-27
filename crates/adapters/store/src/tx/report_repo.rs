@@ -36,8 +36,8 @@ impl ReportRepo for SqlTx<'_> {
         self.waiting_reports()
     }
 
-    fn build(&mut self, id: ReportId, spec: &ReportSpec, now: Timestamp) -> Result<u32, TxError> {
-        self.build_report(id, spec, now)
+    fn build(&mut self, id: ReportId, spec: &ReportSpec) -> Result<u32, TxError> {
+        self.build_report(id, spec)
     }
 
     fn in_flight(&mut self) -> Result<bool, TxError> {
@@ -46,6 +46,10 @@ impl ReportRepo for SqlTx<'_> {
 
     fn next_request(&mut self, now: Timestamp) -> Result<Option<Readable<RequestRow>>, TxError> {
         self.first_request(now)
+    }
+
+    fn next_request_at(&mut self, now: Timestamp) -> Result<Option<Timestamp>, TxError> {
+        self.next_time(sql!("reports/next_request_at"), now)
     }
 
     fn begin_request(&mut self, id: ReportPartId, now: Timestamp) -> Result<(), TxError> {

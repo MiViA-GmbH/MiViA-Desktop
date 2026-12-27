@@ -1,4 +1,4 @@
-use mivia_api::{JSON_LIMIT, read_capped};
+use mivia_api::JSON_LIMIT;
 use mivia_ports::fs::ByteSink;
 use mivia_ports::server::{Download, MAX_RESULT_IMAGE_BYTES, ServerError};
 use reqwest::StatusCode;
@@ -6,8 +6,7 @@ use reqwest::header::LOCATION;
 use serde_json::Value;
 
 use super::jobs::uuid;
-use super::reports::stream;
-use super::{HttpServerApi, status_failure};
+use super::{HttpServerApi, status_failure, success};
 use crate::classify::Call;
 
 use mivia_ports::server::plain_result_name as safe_name;
@@ -27,23 +26,13 @@ impl HttpServerApi {
         let id = uuid(job_id)?.to_string();
         let id = id.as_str();
         self.authorized(|auth| async move {
-            let send = mivia_api::job_detail(&self.clients().api, self.base(), auth, id);
-            let response = send.send().await.map_err(|e| self.transport(&e))?;
-            let capped = read_capped(response, JSON_LIMIT)
-                .await
-                .map_err(|_| ServerError::AfterSend)?;
-            self.seen("getJobResults", &capped.headers);
-            match capped.status {
-                _ if capped.overflow => Err(ServerError::Contract.into()),
-                StatusCode::FORBIDDEN | StatusCode::NOT_FOUND => Ok(None),
-                status if status.is_success() => Ok(results_of(&capped.body)?),
-                status => Err(status_failure(
-                    status,
-                    &capped.headers,
-                    &capped.body,
-                    Call::Other,
-                )),
+            let request = mivia_api::job_detail(&self.clients().api, self.base(), auth, id);
+            let answer = self.send("getJobResults", request, JSON_LIMIT).await?;
+            if matches!(answer.status, StatusCode::FORBIDDEN | StatusCode::NOT_FOUND) {
+                return Ok(None);
             }
+            let answer = success(answer, Call::Other)?;
+            Ok(results_of(&answer.body)?)
         })
         .await
     }
@@ -79,26 +68,7 @@ impl HttpServerApi {
             });
         }
         let location = self.image_location(&id, filename).await?;
-        let Some(url) = location.filter(|url| self.allowed_link(url)) else {
-            return Ok(Download::Expired);
-        };
-        let response = self
-            .clients()
-            .upload
-            .get(url)
-            .send()
-            .await
-            .map_err(|e| self.transport(&e))?;
-        match response.status() {
-            status if status.is_success() => stream(response, sink, MAX_RESULT_IMAGE_BYTES).await,
-            StatusCode::FORBIDDEN | StatusCode::NOT_FOUND => Ok(Download::Expired),
-            status => Err(crate::classify::status(
-                status,
-                response.headers(),
-                &[],
-                Call::Other,
-            )),
-        }
+        self.download(location, sink, MAX_RESULT_IMAGE_BYTES).await
     }
 }
 

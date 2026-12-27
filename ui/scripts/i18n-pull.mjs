@@ -34,18 +34,15 @@ function updated(local, remote) {
 	);
 }
 
-export function pull(files, remote) {
+export function pull(local, remote) {
 	if (!isObject(remote.desktop)) {
 		throw new Error('the language file has no desktop strings');
 	}
-	const next = Object.fromEntries(
-		Object.entries(files).map(([name, file]) => [name, sorted({ desktop: updated(file.desktop, remote.desktop) })]),
-	);
-	const repoKeys = new Set(Object.values(files).flatMap((file) => leaves(file)));
+	const repoKeys = new Set(leaves(local));
 	const remoteKeys = leaves({ desktop: remote.desktop });
 	const remoteSet = new Set(remoteKeys);
 	return {
-		files: next,
+		file: sorted({ desktop: updated(local.desktop, remote.desktop) }),
 		onlyRemote: remoteKeys.filter((key) => !repoKeys.has(key)).sort(),
 		onlyRepo: [...repoKeys].filter((key) => !remoteSet.has(key)).sort(),
 	};
@@ -80,13 +77,9 @@ async function main() {
 	let missing = false;
 	for (const language of ['en', 'de']) {
 		const remote = await fetchLanguage(language);
-		const paths = {
-			desktop: `ui/src/shared/i18n/locales/desktop/${language}.json`,
-			setup: `ui/src/shared/i18n/locales/setup/${language}.json`,
-		};
-		const { files, onlyRemote, onlyRepo } = pull({ desktop: read(paths.desktop), setup: read(paths.setup) }, remote);
-		write(paths.desktop, files.desktop);
-		write(paths.setup, files.setup);
+		const path = `ui/src/shared/i18n/locales/desktop/${language}.json`;
+		const { file, onlyRemote, onlyRepo } = pull(read(path), remote);
+		write(path, file);
 		write(`crates/adapters/server/labels/core.${language}.json`, modelLabels(remote));
 		body.push(
 			...list(`Keys only in Tolgee (${language})`, onlyRemote),

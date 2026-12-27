@@ -1,11 +1,12 @@
 use mivia_domain::batch::{Closing, ClosureReason, MAX_FILES, OpenBatch};
 use mivia_domain::ids::{BatchId, FolderId, Timestamp};
-use mivia_domain::intake::{is_catch_up, stem, timer_ms};
+use mivia_domain::intake::{batch_key, is_catch_up, stem, timer_ms};
 use mivia_domain::label::series_label;
 use mivia_ports::store::intake::OpenBatchRow;
 use mivia_ports::store::{AccountScope, TxError, WriteTx};
 
-use super::{Intake, IntakeError, Tick};
+use super::scan::Mode;
+use super::{FolderProblem, Intake, IntakeError, Tick};
 
 pub(super) fn open_batch(row: &OpenBatchRow) -> OpenBatch {
     OpenBatch {
@@ -117,6 +118,34 @@ impl Intake {
         .await?;
         self.wake_all();
         Ok(())
+    }
+
+    pub async fn finish_source_series(
+        &self,
+        folder: FolderId,
+    ) -> Result<Option<BatchId>, IntakeError> {
+        let _serial = self.serial.lock().await;
+        let watched = self.folder_state(folder).await?;
+        let (row, _) = watched.ok_or(IntakeError::Folder(FolderProblem::NotFound))?;
+        if !self.root_present(&row).await? {
+            return Err(IntakeError::Folder(FolderProblem::NotFound));
+        }
+        self.scan(&row, Mode::Detect).await?;
+        let key = batch_key(folder, &[], false).key;
+        let now = self.now();
+        let finished = self
+            .write(move |tx, scope| {
+                let open = tx.intake(scope).open_batches()?;
+                let Some(series) = open.iter().find(|series| series.key == key) else {
+                    return Ok(None);
+                };
+                let closure = Closure::plain(series.id, folder, ClosureReason::Manual);
+                close_series(tx, scope, closure, now)?;
+                Ok(Some(series.id))
+            })
+            .await?;
+        self.wake_all();
+        Ok(finished)
     }
 }
 

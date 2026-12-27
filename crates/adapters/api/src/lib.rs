@@ -26,7 +26,6 @@ pub const JSON_LIMIT: usize = 8 * 1024 * 1024;
 #[derive(Clone, Debug, Default)]
 pub struct Call {
     pub authorization: Option<HeaderValue>,
-    pub body_limit: usize,
 }
 
 impl Client {
@@ -94,10 +93,6 @@ impl ClientHooks<Call> for Client {
             headers.insert(AUTHORIZATION, value.clone());
         }
         let response = self.client.execute(request).await?;
-        let limit = match self.inner.body_limit {
-            0 => JSON_LIMIT,
-            limit => limit,
-        };
-        read_capped(response, limit).await.map(rebuild)
+        read_capped(response, JSON_LIMIT).await.map(rebuild)
     }
 }
