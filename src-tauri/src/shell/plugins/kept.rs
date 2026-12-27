@@ -5,6 +5,7 @@ use std::path::Path;
 use mivia_plugin_host::PackageError;
 use mivia_plugin_sdk::v1::setting::Value as Set;
 use mivia_plugin_sdk::v1::{Secret, Setting};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use tauri::AppHandle;
@@ -103,6 +104,26 @@ pub(super) fn value(setting: Setting) -> (String, Option<Json>) {
     (setting.name, value)
 }
 
+pub(super) fn read_file<T: DeserializeOwned>(file: &Path) -> io::Result<Option<T>> {
+    match std::fs::read(file) {
+        Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+pub(super) fn replace_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let next = path.with_extension("next");
+    let mut file = std::fs::File::create(&next)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    drop(file);
+    std::fs::rename(next, path)
+}
+
 fn remove(file: &Path) -> io::Result<()> {
     match std::fs::remove_file(file) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
@@ -112,11 +133,8 @@ fn remove(file: &Path) -> io::Result<()> {
 
 impl Plugins {
     pub(super) fn kept(&self, id: &str) -> io::Result<Kept> {
-        match std::fs::read(self.data_dir(id).join(FILE)) {
-            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Kept::default()),
-            Err(error) => Err(error),
-        }
+        let kept = read_file(&self.data_dir(id).join(FILE))?;
+        Ok(kept.unwrap_or_default())
     }
 
     fn change(&self, id: &str, change: impl FnOnce(&mut Kept) -> io::Result<()>) -> io::Result<()> {
@@ -127,14 +145,7 @@ impl Plugins {
         if bytes.len() > MAX_BYTES {
             return Err(io::Error::other("the settings of the plugin are too large"));
         }
-        let folder = self.data_dir(id);
-        std::fs::create_dir_all(&folder)?;
-        let next = folder.join("settings.next");
-        let mut file = std::fs::File::create(&next)?;
-        file.write_all(&bytes)?;
-        file.sync_all()?;
-        drop(file);
-        std::fs::rename(next, folder.join(FILE))
+        replace_file(&self.data_dir(id).join(FILE), &bytes)
     }
 
     pub(super) fn forget(&self, id: &str) -> io::Result<()> {
