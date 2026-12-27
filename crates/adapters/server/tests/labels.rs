@@ -2,13 +2,11 @@ use mivia_ports::server::{ServerApi as _, ServerError};
 use mivia_server::ModelLabels;
 use serde_json::json;
 use wiremock::matchers::{header, method, path};
-use wiremock::{Mock, ResponseTemplate};
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::support::server;
 
-#[tokio::test]
-async fn fresh_labels_are_validated_cached_and_merged_over_the_snapshot() {
-    let (mock, api, _) = server().await;
+async fn serve_labels(mock: &MockServer) {
     let fresh = json!({
         "model": { "new-model-id": "New model" },
         "dashboard": { "title": "not ours" }
@@ -17,7 +15,7 @@ async fn fresh_labels_are_validated_cached_and_merged_over_the_snapshot() {
         .and(path("/api/languages/en"))
         .and(header("if-none-match", "W/\"1\""))
         .respond_with(ResponseTemplate::new(304))
-        .mount(&mock)
+        .mount(mock)
         .await;
     Mock::given(method("GET"))
         .and(path("/api/languages/en"))
@@ -26,8 +24,14 @@ async fn fresh_labels_are_validated_cached_and_merged_over_the_snapshot() {
                 .insert_header("etag", "W/\"1\"")
                 .set_body_json(fresh),
         )
-        .mount(&mock)
+        .mount(mock)
         .await;
+}
+
+#[tokio::test]
+async fn fresh_labels_are_validated_cached_and_merged_over_the_snapshot() {
+    let (mock, api, _) = server().await;
+    serve_labels(&mock).await;
     let dir = tempfile::tempdir().unwrap();
     let labels = ModelLabels::new(dir.path(), "app.example.invalid");
     let before = labels.served("en");
@@ -41,6 +45,30 @@ async fn fresh_labels_are_validated_cached_and_merged_over_the_snapshot() {
     assert_eq!(served["model"]["new-model-id"], "New model");
     assert!(served.get("dashboard").is_none());
     assert!(!labels.refresh(&api, "en").await.unwrap());
+}
+
+#[tokio::test]
+async fn a_damaged_or_missing_cache_is_fetched_again() {
+    let (mock, api, _) = server().await;
+    serve_labels(&mock).await;
+    let dir = tempfile::tempdir().unwrap();
+    let labels = ModelLabels::new(dir.path(), "app.example.invalid");
+    labels.refresh(&api, "en").await.unwrap();
+    let folder = dir.path().join("i18n").join("app.example.invalid");
+    let cache = std::fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "json")
+        })
+        .unwrap();
+    std::fs::write(&cache, "{").unwrap();
+    assert!(labels.refresh(&api, "en").await.unwrap());
+    assert_eq!(labels.served("en")["model"]["new-model-id"], "New model");
+    std::fs::remove_file(&cache).unwrap();
+    assert!(labels.refresh(&api, "en").await.unwrap());
+    assert_eq!(labels.served("en")["model"]["new-model-id"], "New model");
 }
 
 #[tokio::test]
