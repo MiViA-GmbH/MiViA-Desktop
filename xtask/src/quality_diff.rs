@@ -6,11 +6,11 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use anyhow::{Result, anyhow};
+use glob::{MatchOptions, Pattern};
 use serde_json::Value;
 
 use crate::finding::{self, Finding};
 use crate::registry::Registry;
-use crate::source_rules::glob_match;
 use crate::structured::{self, strings};
 use crate::{flag_value, repo};
 use checks::Check::{Level, NoAdd, NoDisable, NoEnable, NoLower, NoRaise, NoRemove, Same};
@@ -200,6 +200,23 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result<bool> {
     Ok(finding::report(found, &Registry::load(root)?))
 }
 
+fn covers(pattern: &str, path: &str) -> Result<bool> {
+    let options = MatchOptions {
+        require_literal_separator: true,
+        ..MatchOptions::new()
+    };
+    Ok(Pattern::new(pattern)?.matches_with(path, options))
+}
+
+fn spec_of(path: &str) -> Result<Option<&'static Spec>> {
+    for spec in SPECS {
+        if covers(spec.pattern, path)? {
+            return Ok(Some(spec));
+        }
+    }
+    Ok(None)
+}
+
 pub(crate) fn diff(root: &Path, base: &str, head: Option<&str>) -> Result<Vec<Finding>> {
     let base_files: BTreeSet<String> = repo::tracked_at(root, base)?.into_iter().collect();
     let head_files: BTreeSet<String> = match head {
@@ -210,7 +227,7 @@ pub(crate) fn diff(root: &Path, base: &str, head: Option<&str>) -> Result<Vec<Fi
     let approved_licences = parse_side(LICENCES, repo::show(root, base, LICENCES).as_deref())?;
     let mut found = third_clippy(&base_files, &head_files);
     for path in base_files.union(&head_files) {
-        let Some(spec) = SPECS.iter().find(|spec| glob_match(spec.pattern, path)) else {
+        let Some(spec) = spec_of(path)? else {
             continue;
         };
         let base_text = repo::show(root, base, path);
@@ -274,4 +291,26 @@ fn third_clippy(base: &BTreeSet<String>, head: &BTreeSet<String>) -> Vec<Finding
         .filter(|path| !SANCTIONED_CLIPPY.contains(&path.as_str()))
         .map(|path| Finding::file(path, "quality-diff", "a third clippy.toml".to_owned()))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::covers;
+
+    #[test]
+    fn a_pattern_covers_nested_folders_only_with_two_stars() {
+        let cases = [
+            (
+                "crates/**/Cargo.toml",
+                "crates/core/domain/Cargo.toml",
+                true,
+            ),
+            ("crates/**/Cargo.toml", "fuzz/Cargo.toml", false),
+            ("ui/tsconfig*.json", "ui/tsconfig.json", true),
+            ("ui/tsconfig*.json", "ui/e2e/tsconfig.json", false),
+        ];
+        for (pattern, path, expected) in cases {
+            assert_eq!(covers(pattern, path).unwrap(), expected, "{pattern} {path}");
+        }
+    }
 }

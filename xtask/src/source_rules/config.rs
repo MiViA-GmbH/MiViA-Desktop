@@ -21,19 +21,19 @@ impl Generated {
     }
 
     pub(crate) fn contains(&self, path: &str) -> bool {
-        self.paths.iter().any(|pattern| glob_match(pattern, path))
+        self.paths.iter().any(|known| known == path)
     }
 
     pub(crate) fn check(&self, root: &Path, files: &[String]) -> Result<Vec<Finding>> {
         let mut found: Vec<Finding> = self
             .paths
             .iter()
-            .filter(|pattern| !files.iter().any(|path| glob_match(pattern, path)))
-            .map(|pattern| {
+            .filter(|path| !files.contains(path))
+            .map(|path| {
                 Finding::file(
                     GENERATED_PATH,
                     "generated-list",
-                    format!("{pattern} matches no file"),
+                    format!("{path} is not in the repository"),
                 )
             })
             .collect();
@@ -72,35 +72,4 @@ fn mismatch(path: &str, expected: &BTreeSet<String>, actual: &BTreeSet<String>) 
             format!("exclusions {actual:?} differ from {GENERATED_PATH} {expected:?}"),
         )
     })
-}
-
-pub(crate) fn glob_match(pattern: &str, path: &str) -> bool {
-    let pattern: Vec<&str> = pattern.split('/').collect();
-    let path: Vec<&str> = path.split('/').collect();
-    segments_match(&pattern, &path)
-}
-
-fn segments_match(pattern: &[&str], path: &[&str]) -> bool {
-    match (pattern.split_first(), path.split_first()) {
-        (None, None) => true,
-        (Some((&"**", rest)), _) => {
-            segments_match(rest, path)
-                || path
-                    .split_first()
-                    .is_some_and(|(_, tail)| segments_match(pattern, tail))
-        }
-        (Some((head, rest)), Some((segment, tail))) => {
-            wildcard(head, segment) && segments_match(rest, tail)
-        }
-        _ => false,
-    }
-}
-
-fn wildcard(pattern: &str, text: &str) -> bool {
-    match pattern.split_once('*') {
-        None => pattern == text,
-        Some((prefix, rest)) => text.strip_prefix(prefix).is_some_and(|tail| {
-            (0..=tail.len()).any(|cut| tail.get(cut..).is_some_and(|suffix| wildcard(rest, suffix)))
-        }),
-    }
 }

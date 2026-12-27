@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, anyhow, bail};
 use model::{Budgets, Run, Status, Verdict, judge};
 
-use crate::quality_diff::custom::today;
+use crate::dates::today;
 use crate::{flag_value, repo};
 
 const USAGE: &str = "usage: cargo xtask perf <start-idle-window | io | preview | startup | idle | window | \

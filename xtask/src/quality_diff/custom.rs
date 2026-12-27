@@ -1,9 +1,10 @@
 use std::collections::BTreeSet;
-use std::time::{SystemTime, UNIX_EPOCH};
 
+use jiff::ToSpan as _;
 use serde_json::{Value, json};
 
 use super::Ctx;
+use crate::dates::{date, today};
 use crate::structured::strings;
 
 const STRICT_ON: &[&str] = &[
@@ -168,17 +169,14 @@ pub(crate) fn caps(ctx: &Ctx<'_>, cap: usize) -> Vec<String> {
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    let today = today();
+    let latest = today().saturating_add(14.days());
     let mut found = Vec::new();
     if entries.len() > cap {
         found.push(format!("{} entries, cap {cap}", entries.len()));
     }
     for entry in &entries {
-        let expires = entry
-            .get("expires")
-            .and_then(Value::as_str)
-            .and_then(days_from_date);
-        if expires.is_none_or(|day| day > today + 14) {
+        let expires = entry.get("expires").and_then(Value::as_str).and_then(date);
+        if expires.is_none_or(|day| day > latest) {
             found.push(format!(
                 "entry {entry} expires more than 14 days ahead or has no valid expires"
             ));
@@ -209,30 +207,6 @@ pub(crate) fn playwright(ctx: &Ctx<'_>) -> Vec<String> {
         Some(Some(digits)) if digits.parse::<u32>().is_ok_and(|retries| retries <= 1) => Vec::new(),
         Some(_) => vec!["retries must be a literal 0 or 1".to_owned()],
     }
-}
-
-pub(crate) fn today() -> i64 {
-    let seconds = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_secs())
-        .unwrap_or_default();
-    i64::try_from(seconds / 86_400).unwrap_or_default()
-}
-
-pub(crate) fn days_from_date(date: &str) -> Option<i64> {
-    let mut parts = date.splitn(3, '-').map(str::parse::<i64>);
-    let (year, month, day) = (
-        parts.next()?.ok()?,
-        parts.next()?.ok()?,
-        parts.next()?.ok()?,
-    );
-    let shifted = if month <= 2 { year - 1 } else { year };
-    let era = shifted.div_euclid(400);
-    let year_of_era = shifted - era * 400;
-    let month_index = (month + 9) % 12;
-    let day_of_year = (153 * month_index + 2) / 5 + day - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    Some(era * 146_097 + day_of_era - 719_468)
 }
 
 pub(crate) fn licences(ctx: &Ctx<'_>) -> Vec<String> {

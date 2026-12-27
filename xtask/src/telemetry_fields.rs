@@ -3,7 +3,7 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value, json};
 
-use crate::{json_format, repo, structured};
+use crate::{repo, structured};
 
 const SOURCE: &str = "crates/adapters/diagnostics/telemetry/events.toml";
 const TARGETS: [(&str, &str); 2] = [
@@ -56,7 +56,7 @@ fn event(language: &str, event: &Value) -> Result<Value> {
     }))
 }
 
-fn render(language: &str, table: &Value) -> Result<String> {
+fn render(language: &str, table: &Value) -> Result<Value> {
     let events = table
         .get("event")
         .and_then(Value::as_array)
@@ -64,12 +64,11 @@ fn render(language: &str, table: &Value) -> Result<String> {
         .iter()
         .map(|entry| event(language, entry))
         .collect::<Result<Vec<_>>>()?;
-    let list = json!({
+    Ok(json!({
         "schema": table.get("schema").context("no schema")?,
         "retentionDays": table.get("retention_days").context("no retention")?,
         "events": events,
-    });
-    Ok(json_format::biome(&list))
+    }))
 }
 
 pub(crate) fn run(root: &Path, args: &[String]) -> Result<bool> {
@@ -80,7 +79,7 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result<bool> {
         let wanted = render(language, &table)?;
         if check {
             let found = repo::read(root, path).unwrap_or_default();
-            if found != wanted {
+            if serde_json::from_str(&found).ok() != Some(wanted) {
                 eprintln!("{path} is stale, run pnpm gen:telemetry-fields");
                 current = false;
             }
@@ -89,7 +88,8 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result<bool> {
             if let Some(parent) = target.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            std::fs::write(target, wanted).with_context(|| format!("writing {path}"))?;
+            std::fs::write(target, serde_json::to_string_pretty(&wanted)?)
+                .with_context(|| format!("writing {path}"))?;
         }
     }
     Ok(current)

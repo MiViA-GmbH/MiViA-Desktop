@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 
 use super::model::{Budget, Budgets, Metric, Mode, Run, Status, judge, statistic};
-use crate::quality_diff::custom::days_from_date;
 
 fn row(direction: &str, mode: Mode, basis: &str, budget: f64) -> Budget {
     Budget {
@@ -37,13 +36,9 @@ fn status(row: Budget, waived: &[(&str, &str)], value: f64) -> Status {
             .map(|(id, day)| ((*id).to_owned(), (*day).to_owned()))
             .collect(),
     );
-    judge(
-        &budgets,
-        &run(value),
-        days_from_date("2026-10-10").unwrap_or_default(),
-    )
-    .remove(0)
-    .status
+    judge(&budgets, &run(value), jiff::civil::date(2026, 10, 10))
+        .remove(0)
+        .status
 }
 
 #[test]

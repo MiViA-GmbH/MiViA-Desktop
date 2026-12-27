@@ -68,6 +68,56 @@ test('zooming swaps to the sharper tier and stops at the largest', async ({ page
 	await expect(zoomIn).toBeEnabled();
 });
 
+type Spot = { x: number; y: number };
+
+async function boxOf(page: Page, target: 'picture' | 'viewer') {
+	const locator = target === 'picture' ? viewer(page) : page.getByRole('region', { name: 'Image viewer' });
+	const box = await locator.boundingBox();
+	if (!box) {
+		throw new Error(`no ${target}`);
+	}
+	return box;
+}
+
+async function drag(page: Page, from: Spot, by: Spot, button: 'left' | 'right'): Promise<void> {
+	await page.mouse.move(from.x, from.y);
+	await page.mouse.down({ button });
+	await page.mouse.move(from.x + by.x / 2, from.y + by.y / 2);
+	await page.mouse.move(from.x + by.x, from.y + by.y);
+	await page.mouse.up({ button });
+}
+
+test('the wheel zooms about the cursor and the picture stays inside when dragged', async ({ page }) => {
+	await open(page, '/preview/214/1?scenario=preview');
+	await expect(viewer(page)).toBeVisible();
+	const fitted = await boxOf(page, 'picture');
+	const spot = { x: fitted.x + fitted.width * 0.25, y: fitted.y + fitted.height * 0.25 };
+	await page.mouse.move(spot.x, spot.y);
+	await page.mouse.wheel(0, -100);
+	await expect.poll(async () => (await boxOf(page, 'picture')).width).toBeGreaterThan(fitted.width * 1.1);
+	expect((await boxOf(page, 'picture')).width).toBeLessThan(fitted.width * 1.35);
+	for (let turn = 0; turn < 5; turn += 1) {
+		await page.mouse.wheel(0, -120);
+	}
+	const frame = await boxOf(page, 'viewer');
+	await expect.poll(async () => (await boxOf(page, 'picture')).width).toBeGreaterThan(frame.width * 1.2);
+	const zoomed = await boxOf(page, 'picture');
+	expect((spot.y - zoomed.y) / zoomed.height).toBeCloseTo(0.25, 2);
+
+	await drag(page, spot, { x: 40, y: 0 }, 'right');
+	expect((await boxOf(page, 'picture')).x).toBeCloseTo(zoomed.x, 0);
+	await drag(page, spot, { x: -60, y: 0 }, 'left');
+	await expect.poll(async () => (await boxOf(page, 'picture')).x).toBeCloseTo(zoomed.x - 60, 0);
+	await drag(page, spot, { x: 3000, y: 0 }, 'left');
+	await expect.poll(async () => Math.abs((await boxOf(page, 'picture')).x - frame.x)).toBeLessThan(3);
+	await page.getByRole('group', { name: '8214_001.tif' }).press('ArrowRight');
+	await expect.poll(async () => (await boxOf(page, 'picture')).x).toBeLessThan(frame.x - 5);
+	await structure(page);
+	await page.getByRole('button', { name: 'Fit to window' }).click();
+	await expect.poll(async () => (await boxOf(page, 'picture')).width).toBeCloseTo(fitted.width, 0);
+	expect((await boxOf(page, 'picture')).x).toBeCloseTo(fitted.x, 0);
+});
+
 test('a result image opens in the viewer and the source comes back', async ({ page }) => {
 	await open(page, '/preview/214/1?scenario=preview');
 	await page
