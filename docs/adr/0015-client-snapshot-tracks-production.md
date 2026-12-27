@@ -4,6 +4,8 @@ The desktop's OpenAPI snapshot is production `/docs/json`, updated by hand with 
 
 The areas the desktop does not use are left out by name in `scripts/ci/api-compatibility.sh`, so a new call is checked without anyone adding it to a list. Sign-in, key issuing, language files and client diagnostics are not in the public document and are not checked.
 
+When the job is red, or before a release of the server that breaks the app on purpose, set `minDesktopVersion` on the server. Older versions then say that a newer version is required: without an available update the work goes on, with one the user is asked to restart. The app does not guess from a single unreadable answer that the server has changed, because that would raise false alarms.
+
 ## Considered Options
 
 - The server CI pushes its snapshot to the desktop repo: no lag, but cross-system write credentials and no extra safety.
