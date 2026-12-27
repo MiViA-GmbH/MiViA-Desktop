@@ -79,6 +79,11 @@ The budget row measures tree CPU over 10 minutes starting 60 s after hide, but t
 
 Measured by the nightly. The update notice (#117) took the exe from 21.99 to 22.15 MiB at opt-level s. At opt-level z it is 19.95 MiB (local build, same command as the nightly). Hashing, JPEG, resize, preview and SQLite stay at opt-level 3. Local io run at z: burst.5000.ready 18.1 s (18.3 s at s), hist.page 3.2 ms, report.save 56 ms, one run each.
 
+With the plugins the exe grew to 23.76 MiB (2026-12-27, local build). Two settings brought it to 21.35 MiB:
+
+- `REMOVE_UNUSED_COMMANDS` in `.cargo/config.toml` leaves out the Tauri commands that no capability allows (menu, tray, path, window, updater): 1.94 MiB. The Tauri CLI sets it from `removeUnusedCommands`; the release is built with plain cargo, so it is set here.
+- Tauri without its default feature `dynamic-acl`, which adds permissions while the app runs: 0.47 MiB. Nothing uses it.
+
 ## Scenarios and metrics not built yet
 
 Each row below has no measurement. A budget row is added to `budgets.toml` together with its measurement.

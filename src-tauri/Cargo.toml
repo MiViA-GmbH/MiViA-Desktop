@@ -38,7 +38,7 @@ serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 specta = "=2.0.0-rc.25"
 specta-typescript = "=0.0.12"
-tauri = { version = "=2.12.1", features = ["protocol-asset", "tray-icon", "specta"] }
+tauri = { version = "=2.12.1", default-features = false, features = ["common-controls-v6", "compression", "protocol-asset", "specta", "tray-icon", "wry"] }
 tauri-plugin-updater = { version = "=2.13.2", default-features = false, features = ["rustls-tls"] }
 tauri-specta = { version = "=2.0.0-rc.25", features = ["derive", "typescript"] }
 thiserror = "=2.0.21"
@@ -51,7 +51,7 @@ flate2 = "=1.1.9"
 mivia-stub.workspace = true
 mivia-testkit.workspace = true
 mivia-update-sig = { workspace = true, features = ["test-keys"] }
-tauri = { version = "=2.12.1", features = ["protocol-asset", "tray-icon", "specta", "test"] }
+tauri = { version = "=2.12.1", default-features = false, features = ["test"] }
 tempfile = "=3.27.0"
 tokio = { version = "=1.53.3", features = ["macros", "net"] }
 zip = { version = "=9.0.5", default-features = false, features = ["deflate-flate2"] }
