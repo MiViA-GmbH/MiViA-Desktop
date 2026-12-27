@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use mivia_domain::ids::ReportPartId;
 use mivia_domain::naming::{Language, NameParts, ReportName, report_name};
-use mivia_domain::output::{Format, ProbeResult, next_clash};
+use mivia_domain::output::{Format, ProbeResult, ReportHome, next_clash};
 use mivia_domain::path::WinPath;
 use mivia_domain::report::{PartEvent, SaveError, SaveProblem};
 use mivia_ports::fs::{FsError, SaveTarget};
@@ -18,10 +18,7 @@ pub enum SavedCheck {
 }
 
 struct Plan {
-    folder: WinPath,
-    base: WinPath,
-    create: bool,
-    direct: bool,
+    destination: Destination,
     name: ReportName,
 }
 
@@ -42,21 +39,30 @@ const fn save_error(error: FsError) -> SaveError {
     }
 }
 
-fn home(row: &SaveRow) -> Option<(WinPath, WinPath, bool, bool)> {
-    let root = row.root.as_ref()?;
-    let mode = row.report_folder.as_ref()?;
+struct Destination {
+    folder: WinPath,
+    base: WinPath,
+    create: bool,
+    direct: bool,
+}
+
+fn destination(row: &SaveRow) -> Option<Destination> {
+    let ReportHome { root, folder } = row.home.as_ref()?;
     let member = row.first_member.as_ref();
     let relative = member.and_then(|path| root.relative_components(path));
-    let folder = mode.target(root, relative.unwrap_or_default()).ok()?;
-    let direct = row.probe == Some(ProbeResult::CreateOnly);
-    Some((folder, mode.base(root), mode.creates(), direct))
+    Some(Destination {
+        folder: folder.target(root, relative.unwrap_or_default()).ok()?,
+        base: folder.base(root),
+        create: folder.creates(),
+        direct: row.probe == Some(ProbeResult::CreateOnly),
+    })
 }
 
 fn localized(names_json: &str, language: Language) -> String {
     let names: BTreeMap<String, String> = serde_json::from_str(names_json).unwrap_or_default();
     names
-        .get(language.code())
-        .or_else(|| names.get(Language::En.code()))
+        .get(&language.to_string())
+        .or_else(|| names.get(&Language::En.to_string()))
         .cloned()
         .unwrap_or_default()
 }
@@ -74,6 +80,13 @@ impl Pipeline {
             return Ok(next.map_or(Tick::Idle, Tick::DueAt));
         }
         for row in rows {
+            let row = match row {
+                Ok(row) => row,
+                Err(part) => {
+                    self.set_aside(part).await?;
+                    continue;
+                }
+            };
             let Some(plan) = self.plan(&row, None) else {
                 tracing::warn!(part = row.id.0, "report.noFolder");
                 continue;
@@ -134,9 +147,14 @@ impl Pipeline {
     }
 
     fn plan(&self, row: &SaveRow, elsewhere: Option<WinPath>) -> Option<Plan> {
-        let (folder, base, create, direct) = match elsewhere {
-            Some(folder) => (folder.clone(), folder, false, false),
-            None => home(row)?,
+        let destination = match elsewhere {
+            Some(folder) => Destination {
+                base: folder.clone(),
+                folder,
+                create: false,
+                direct: false,
+            },
+            None => destination(row)?,
         };
         let analysis = localized(&row.analysis_json, row.language);
         let variant = row
@@ -153,21 +171,18 @@ impl Pipeline {
             data: row.format == Format::Csv,
             language: row.language,
         };
-        let name = report_name(&parts, folder.to_string().encode_utf16().count());
-        Some(Plan {
-            folder,
-            base,
-            create,
-            direct,
-            name,
-        })
+        let name = report_name(
+            &parts,
+            destination.folder.to_string().encode_utf16().count(),
+        );
+        Some(Plan { destination, name })
     }
 
     async fn adopted(&self, row: &SaveRow, plan: &Plan) -> Option<WinPath> {
         let intended = row.intended.as_ref()?;
         match self.ports.fs.digest(intended).await {
             Ok(found) if found == (row.size, row.sha256) => Some(intended.clone()),
-            Ok(_) if plan.direct => {
+            Ok(_) if plan.destination.direct => {
                 self.remove_quietly(intended).await;
                 None
             }
@@ -215,7 +230,7 @@ impl Pipeline {
         plan: &Plan,
     ) -> Result<Result<WinPath, SaveError>, PipelineError> {
         let fs = &self.ports.fs;
-        let names = match fs.list_names(&plan.folder).await {
+        let names = match fs.list_names(&plan.destination.folder).await {
             Ok(names) => names,
             Err(FsError::NotFound) => Vec::new(),
             Err(error) => return Ok(Err(save_error(error))),
@@ -223,20 +238,20 @@ impl Pipeline {
         let Ok(clash) = next_clash(&names, &plan.name) else {
             return Ok(Err(SaveError::TooManyClashes));
         };
-        let Ok(intended) = plan.folder.join(&plan.name.file_name(clash)) else {
+        let Ok(intended) = plan.destination.folder.join(&plan.name.file_name(clash)) else {
             return Ok(Err(SaveError::InvalidName));
         };
         let id = row.id;
         self.write(move |tx, scope| tx.reports(scope).intend(id, &intended))
             .await?;
         let target = SaveTarget {
-            folder: plan.folder.clone(),
-            base: plan.base.clone(),
+            folder: plan.destination.folder.clone(),
+            base: plan.destination.base.clone(),
             name: plan.name.clone(),
             clash,
             temp_prefix: format!("~mivia-{id}-"),
-            direct: plan.direct,
-            create: plan.create,
+            direct: plan.destination.direct,
+            create: plan.destination.create,
         };
         Ok(fs
             .save_report(&row.staging, &target)

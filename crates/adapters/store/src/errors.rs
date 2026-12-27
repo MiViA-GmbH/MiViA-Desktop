@@ -12,7 +12,24 @@ fn tx_error(error: &rusqlite::Error) -> TxError {
     if code == Some(ErrorCode::ConstraintViolation) {
         return TxError::Conflict;
     }
+    if let Some(column) = unreadable_column(error) {
+        return TxError::Corrupt(format!("column {column}"));
+    }
     TxError::Sql(error.to_string())
+}
+
+fn unreadable_column(error: &rusqlite::Error) -> Option<String> {
+    use rusqlite::Error as E;
+    if let E::InvalidColumnType(_, name, _) = error {
+        return Some(name.clone());
+    }
+    if let E::FromSqlConversionFailure(index, ..)
+    | E::IntegralValueOutOfRange(index, _)
+    | E::Utf8Error(index, _) = error
+    {
+        return Some(index.to_string());
+    }
+    None
 }
 
 fn store_error(error: &rusqlite::Error) -> StoreError {
@@ -35,6 +52,40 @@ impl<T> SqlResult<T> for rusqlite::Result<T> {
 
     fn store(self) -> Result<T, StoreError> {
         self.map_err(|error| store_error(&error))
+    }
+}
+
+impl<T> SqlResult<T> for serde_rusqlite::Result<T> {
+    fn tx(self) -> Result<T, TxError> {
+        self.map_err(|error| record_error(&error))
+    }
+
+    fn store(self) -> Result<T, StoreError> {
+        self.map_err(|error| read_error(&error))
+    }
+}
+
+fn record_error(error: &serde_rusqlite::Error) -> TxError {
+    if let serde_rusqlite::Error::Rusqlite(error) = error {
+        return tx_error(error);
+    }
+    if let serde_rusqlite::Error::Deserialization {
+        column: Some(column),
+        ..
+    } = error
+    {
+        return TxError::Corrupt(format!("column {column}"));
+    }
+    TxError::Sql(error.to_string())
+}
+
+fn read_error(error: &serde_rusqlite::Error) -> StoreError {
+    match record_error(error) {
+        TxError::DiskFull => StoreError::DiskFull,
+        TxError::Corrupt(problem) => StoreError::Tx(TxError::Corrupt(problem)),
+        TxError::NotFound | TxError::Illegal(_) | TxError::Conflict | TxError::Sql(_) => {
+            StoreError::Sql(error.to_string())
+        }
     }
 }
 

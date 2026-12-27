@@ -1,3 +1,5 @@
+use serde::{Deserialize, Serialize};
+use serde_plain::{derive_display_from_serialize, derive_fromstr_from_deserialize};
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::natural;
@@ -6,12 +8,16 @@ use crate::sanitise::clean_text;
 pub const MEMBER_LABEL_MAX_CHARS: usize = 200;
 const COMMON_START_MIN_GRAPHEMES: usize = 3;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum LabelRule {
     Auto,
     Range,
     Folder,
 }
+
+derive_display_from_serialize!(LabelRule);
+derive_fromstr_from_deserialize!(LabelRule);
 
 pub fn member_label(relative: &[String]) -> String {
     let cleaned = clean_text(&relative.join("/"));

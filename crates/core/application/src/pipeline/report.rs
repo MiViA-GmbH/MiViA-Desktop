@@ -1,7 +1,8 @@
+use mivia_domain::hold::{Access, Gate};
 use mivia_domain::ids::{HOUR_MS, Timestamp};
 use mivia_domain::report::{PartEvent, poll_delay_ms, supports_v2};
 use mivia_ports::server::{ReportExtras, ReportRequest, ServerError};
-use mivia_ports::store::reports::RequestRow;
+use mivia_ports::store::reports::{Readable, RequestRow, UnreadablePart};
 
 use super::effects::{Call, Item};
 use super::{Pipeline, PipelineError, Tick};
@@ -24,14 +25,19 @@ impl Pipeline {
         if built || requested || polled {
             return Ok(Tick::Busy);
         }
-        let next = self
-            .write(|tx, scope| tx.reports(scope).next_poll())
-            .await?;
+        let next = self.next_report_poll().await?;
         Ok(match (next, self.next_due(REPORTS)) {
             (Some(at), Tick::DueAt(due)) => Tick::DueAt(at.min(due)),
             (Some(at), Tick::Idle) => Tick::DueAt(at),
             (None, due) | (Some(_), due @ Tick::Busy) => due,
         })
+    }
+
+    async fn next_report_poll(&self) -> Result<Option<Timestamp>, PipelineError> {
+        if self.access(Gate::ReportDownload).await? == Access::Blocked {
+            return Ok(None);
+        }
+        self.write(|tx, scope| tx.reports(scope).next_poll()).await
     }
 
     async fn build_reports(&self) -> Result<bool, PipelineError> {
@@ -80,7 +86,10 @@ impl Pipeline {
         version.is_some_and(|version| supports_v2(&version, Some(&min)))
     }
 
-    async fn next_part(&self, now: Timestamp) -> Result<Option<RequestRow>, PipelineError> {
+    async fn next_part(
+        &self,
+        now: Timestamp,
+    ) -> Result<Option<Readable<RequestRow>>, PipelineError> {
         let paused = *self.reports.paused_until.lock();
         if paused.is_some_and(|until| until > now) {
             return Ok(None);
@@ -99,6 +108,13 @@ impl Pipeline {
         let now = self.now();
         let Some(row) = self.next_part(now).await? else {
             return Ok(false);
+        };
+        let row = match row {
+            Ok(row) => row,
+            Err(part) => {
+                self.set_aside(part).await?;
+                return Ok(true);
+            }
         };
         if row.members.is_empty() {
             self.part_event(row.id, PartEvent::NothingLeft).await?;
@@ -123,15 +139,19 @@ impl Pipeline {
     async fn report_request(&self, row: &RequestRow) -> ReportRequest {
         let v2 = self.reports_v2().await;
         let extras = v2.then(|| ReportExtras {
-            labels: row.members.iter().map(|(_, label)| label.clone()).collect(),
-            part: Some(row.part).filter(|(_, of)| *of > 1),
+            labels: row
+                .members
+                .iter()
+                .map(|member| member.label.clone())
+                .collect(),
+            part: Some(row.part).filter(|part| part.is_one_of_many()),
             omitted: row.omitted.clone(),
             replaces: row.replaces.clone(),
             decimal_comma: row.decimal_comma,
         });
         ReportRequest {
             format: row.format,
-            job_ids: row.members.iter().map(|(job, _)| job.clone()).collect(),
+            job_ids: jobs(row),
             timezone: row.timezone.clone(),
             include_images: row.include_images,
             language: row.language,
@@ -233,6 +253,12 @@ impl Pipeline {
         }
     }
 
+    pub(super) async fn set_aside(&self, part: UnreadablePart) -> Result<(), PipelineError> {
+        let UnreadablePart { id, problem } = part;
+        tracing::error!(part = id.0, %problem, reportable = true, "report.unreadable");
+        self.part_event(id, PartEvent::BadContent).await
+    }
+
     pub(super) async fn part_event(
         &self,
         id: mivia_domain::ids::ReportPartId,
@@ -248,5 +274,8 @@ impl Pipeline {
 }
 
 fn jobs(row: &RequestRow) -> Vec<String> {
-    row.members.iter().map(|(job, _)| job.clone()).collect()
+    row.members
+        .iter()
+        .map(|member| member.job_id.clone())
+        .collect()
 }

@@ -1,5 +1,6 @@
 use mivia_domain::fuzz::{check_report_name, report_name as fuzz_report_name};
 use mivia_domain::naming::{Language, NameParts, Stamp, report_name};
+use mivia_domain::report::PartNumber;
 use mivia_domain::sanitise::{finish_stem, is_reserved, sanitise_field, sanitise_label};
 use proptest::prelude::*;
 use unicode_segmentation::UnicodeSegmentation;
@@ -29,11 +30,42 @@ fn name(parts: &NameParts<'_>) -> String {
     report_name(parts, 40).file_name(None)
 }
 
+fn checked(parts: &NameParts<'_>, folder: usize) -> Result<(), String> {
+    check_report_name(parts, folder, &report_name(parts, folder))
+}
+
+#[test]
+fn the_fuzz_entry_builds_the_name_its_first_byte_asks_for() {
+    assert_eq!(
+        fuzz_report_name(b"\x03A-1\0Grain size\0Steel").as_deref(),
+        Ok("2026-10-09 14-32 A-1 - Grain size (Steel) - Part 04 of 12.pdf")
+    );
+}
+
+#[test]
+fn the_check_finds_a_name_that_does_not_fit_its_parts() {
+    let only_part = NameParts {
+        part: Some(PartNumber {
+            number: 1,
+            count: 1,
+        }),
+        ..parts("A-1", "Grain size")
+    };
+    assert_eq!(checked(&only_part, 40), Ok(()));
+    let mut wrong = report_name(&only_part, 40);
+    wrong.stem = "A-1 - Grain size".to_owned();
+    let found = check_report_name(&only_part, 40, &wrong);
+    assert!(found.is_err_and(|problem| problem.starts_with("stamp missing")));
+}
+
 #[test]
 fn examples_from_the_naming_rules() {
     let base = parts("A-2026-0412", "Korngröße");
     let split = NameParts {
-        part: Some((1, 2)),
+        part: Some(PartNumber {
+            number: 1,
+            count: 2,
+        }),
         ..base.clone()
     };
     assert_eq!(
@@ -79,7 +111,10 @@ fn english_words_padding_variant_and_clash() {
     let base = NameParts {
         language: Language::En,
         variant: Some("ASTM E112"),
-        part: Some((2, 12)),
+        part: Some(PartNumber {
+            number: 2,
+            count: 12,
+        }),
         ..parts("Sample", "Grain size")
     };
     let built = report_name(&base, 40);
@@ -93,7 +128,10 @@ fn english_words_padding_variant_and_clash() {
     );
     assert!(!built.long_path);
     let single = NameParts {
-        part: Some((1, 1)),
+        part: Some(PartNumber {
+            number: 1,
+            count: 1,
+        }),
         ..base.clone()
     };
     assert!(!name(&single).contains("Part"));
@@ -178,7 +216,7 @@ fn deep_folders_drop_the_path_budget_and_keep_names() {
             .stem
             .ends_with(&format!("{} - {analysis}", "x".repeat(60)))
     );
-    assert!(check_report_name(&parts(&"x".repeat(60), analysis), 190).is_ok());
+    assert_eq!(checked(&parts(&"x".repeat(60), analysis), 190), Ok(()));
 }
 
 #[test]
@@ -190,7 +228,7 @@ fn pathological_graphemes_still_give_a_name() {
     };
     let built = report_name(&base, 0);
     assert!(built.stem.starts_with("2026-10-09 14-32 "));
-    assert!(check_report_name(&base, 0).is_ok());
+    assert_eq!(checked(&base, 0), Ok(()));
 }
 
 fn text() -> impl Strategy<Value = String> {
@@ -214,12 +252,12 @@ proptest! {
             label: &label,
             analysis: &analysis,
             variant: variant.as_deref(),
-            part: (flags & 1 == 1).then_some((u32::from(flags % 9) + 1, 10 + u32::from(flags % 5))),
+            part: (flags & 1 == 1).then_some(PartNumber { number: u32::from(flags % 9) + 1, count: 10 + u32::from(flags % 5) }),
             update: (flags & 2 == 2).then_some(u32::from(flags % 4)),
             data: flags & 4 == 4,
             language: if flags & 8 == 8 { Language::De } else { Language::En },
         };
-        prop_assert_eq!(check_report_name(&built, folder), Ok(()));
+        prop_assert_eq!(checked(&built, folder), Ok(()));
     }
 
     #[test]
@@ -231,6 +269,6 @@ proptest! {
 
     #[test]
     fn fuzz_entry_accepts_any_bytes(data in prop::collection::vec(any::<u8>(), 0..400)) {
-        prop_assert_eq!(fuzz_report_name(&data), Ok(()));
+        prop_assert!(fuzz_report_name(&data).is_ok());
     }
 }

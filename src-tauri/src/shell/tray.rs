@@ -23,20 +23,46 @@ const UPDATES: &str = "updates";
 
 struct Tray {
     menu: Menu<Wry>,
-    items: [MenuItem<Wry>; 6],
+    entries: Entries<MenuItem<Wry>>,
     language: Mutex<Language>,
     notice: Mutex<Option<String>>,
 }
 
-fn labels(language: Language, version: &str) -> [String; 6] {
-    [
-        t!("desktop.native.tray.starting", language),
-        t!("desktop.native.tray.open", language),
-        t!("desktop.native.tray.report", language),
-        t!("desktop.native.tray.restart", language).replace("{{version}}", version),
-        text(language, "desktop.update.check"),
-        t!("desktop.native.tray.quit", language),
-    ]
+struct Entries<T> {
+    starting: T,
+    open: T,
+    report: T,
+    restart: T,
+    updates: T,
+    quit: T,
+}
+
+fn restart_label(language: Language, version: &str) -> String {
+    t!("desktop.native.tray.restart", language).replace("{{version}}", version)
+}
+
+fn labels(language: Language, version: &str) -> Entries<String> {
+    Entries {
+        starting: t!("desktop.native.tray.starting", language),
+        open: t!("desktop.native.tray.open", language),
+        report: t!("desktop.native.tray.report", language),
+        restart: restart_label(language, version),
+        updates: text(language, "desktop.update.check"),
+        quit: t!("desktop.native.tray.quit", language),
+    }
+}
+
+fn entries(app: &AppHandle, labels: Entries<String>) -> tauri::Result<Entries<MenuItem<Wry>>> {
+    let item =
+        |id: &str, text: String| MenuItem::with_id(app, id, text, id != STARTING, None::<&str>);
+    Ok(Entries {
+        starting: item(STARTING, labels.starting)?,
+        open: item(OPEN, labels.open)?,
+        report: item(REPORT, labels.report)?,
+        restart: item(RESTART, labels.restart)?,
+        updates: item(UPDATES, labels.updates)?,
+        quit: item(QUIT, labels.quit)?,
+    })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -51,22 +77,20 @@ fn render(look: Look) -> Option<tauri::image::Image<'static>> {
 
 pub(super) fn build(app: &AppHandle) -> tauri::Result<()> {
     let language = locale::system_language();
-    let [starting, open, report, restart, updates, quit] = labels(language, "");
-    let item =
-        |id: &str, text: String| MenuItem::with_id(app, id, text, id != STARTING, None::<&str>);
-    let items = [
-        item(STARTING, starting)?,
-        item(OPEN, open)?,
-        item(REPORT, report)?,
-        item(RESTART, restart)?,
-        item(UPDATES, updates)?,
-        item(QUIT, quit)?,
-    ];
-    let [starting, open, report, _, updates, quit] = &items;
-    let menu = Menu::with_items(app, &[starting, open, report, updates, quit])?;
+    let entries = entries(app, labels(language, ""))?;
+    let menu = Menu::with_items(
+        app,
+        &[
+            &entries.starting,
+            &entries.open,
+            &entries.report,
+            &entries.updates,
+            &entries.quit,
+        ],
+    )?;
     app.manage(Tray {
         menu: menu.clone(),
-        items,
+        entries,
         language: Mutex::new(language),
         notice: Mutex::new(None),
     });
@@ -156,12 +180,11 @@ pub(super) async fn refresh(app: &AppHandle) {
 
 pub(super) fn started(app: &AppHandle, reporting: bool, language: Language) {
     let tray = app.state::<Tray>();
-    let [starting, _, report, ..] = &tray.items;
-    let removed = tray.menu.remove(starting).and_then(|()| {
+    let removed = tray.menu.remove(&tray.entries.starting).and_then(|()| {
         if reporting {
             Ok(())
         } else {
-            tray.menu.remove(report)
+            tray.menu.remove(&tray.entries.report)
         }
     });
     if let Err(error) = removed {
@@ -174,39 +197,56 @@ pub(super) fn relabel(app: &AppHandle, language: Language) {
     let tray = app.state::<Tray>();
     *tray.language.lock() = language;
     let version = tray.notice.lock().clone().unwrap_or_default();
-    for (item, label) in tray.items.iter().zip(labels(language, &version)) {
-        if let Err(error) = item.set_text(label) {
-            tracing::warn!(%error, "tray.menuFailed");
-        }
+    let (entries, labels) = (&tray.entries, labels(language, &version));
+    let renamed = [
+        entries.starting.set_text(labels.starting),
+        entries.open.set_text(labels.open),
+        entries.report.set_text(labels.report),
+        entries.restart.set_text(labels.restart),
+        entries.updates.set_text(labels.updates),
+        entries.quit.set_text(labels.quit),
+    ];
+    for error in renamed.into_iter().filter_map(Result::err) {
+        tracing::warn!(%error, "tray.menuFailed");
     }
 }
 
 pub(super) fn notice(app: &AppHandle, version: Option<&str>) {
     let tray = app.state::<Tray>();
     tray.notice.lock().clone_from(&version.map(str::to_owned));
-    let [.., restart, _, _] = &tray.items;
-    let shown = tray.menu.get(RESTART).is_some();
     let changed = match version {
-        Some(version) => {
-            let language = *tray.language.lock();
-            let [.., label, _, _] = labels(language, version);
-            restart.set_text(label).and_then(|()| {
-                let at = tray
-                    .menu
-                    .items()?
-                    .iter()
-                    .position(|item| item.id() == UPDATES);
-                match at {
-                    Some(at) if !shown => tray.menu.insert(restart, at),
-                    _ => Ok(()),
-                }
-            })
-        }
-        None if shown => tray.menu.remove(restart),
-        None => Ok(()),
+        Some(version) => tray.offer_restart(version),
+        None => tray.withdraw_restart(),
     };
     if let Err(error) = changed {
         tracing::warn!(%error, "tray.menuFailed");
+    }
+}
+
+impl Tray {
+    fn offers_restart(&self) -> bool {
+        self.menu.get(RESTART).is_some()
+    }
+
+    fn offer_restart(&self, version: &str) -> tauri::Result<()> {
+        let restart = &self.entries.restart;
+        restart.set_text(restart_label(*self.language.lock(), version))?;
+        if self.offers_restart() {
+            return Ok(());
+        }
+        let items = self.menu.items()?;
+        match items.iter().position(|item| item.id() == UPDATES) {
+            Some(above_updates) => self.menu.insert(restart, above_updates),
+            None => Ok(()),
+        }
+    }
+
+    fn withdraw_restart(&self) -> tauri::Result<()> {
+        if self.offers_restart() {
+            self.menu.remove(&self.entries.restart)
+        } else {
+            Ok(())
+        }
     }
 }
 
@@ -262,13 +302,22 @@ mod tests {
 
     #[test]
     fn every_menu_text_is_found_in_both_languages() {
-        let en = labels(Language::En, "2.1.0");
-        let de = labels(Language::De, "2.1.0");
-        for label in en.iter().chain(&de) {
-            assert!(!label.starts_with("desktop."), "{label} is missing");
+        for language in [Language::En, Language::De] {
+            let labels = labels(language, "2.1.0");
+            let texts = [
+                labels.starting,
+                labels.open,
+                labels.report,
+                labels.restart,
+                labels.updates,
+                labels.quit,
+            ];
+            assert!(texts.iter().all(|text| !text.starts_with("desktop.")));
         }
-        assert_eq!(en[3], "Restart and update to 2.1.0");
-        assert_eq!(de[3], "Neu starten und auf 2.1.0 aktualisieren");
-        assert_eq!(de[4], "Nach Updates suchen");
+        let de = labels(Language::De, "2.1.0");
+        assert_eq!(de.restart, "Neu starten und auf 2.1.0 aktualisieren");
+        assert_eq!(de.updates, "Nach Updates suchen");
+        let en = labels(Language::En, "2.1.0");
+        assert_eq!(en.restart, "Restart and update to 2.1.0");
     }
 }

@@ -1,64 +1,64 @@
+use std::collections::BTreeMap;
+
 use async_trait::async_trait;
-use mivia_domain::ids::{BatchId, Timestamp};
+use mivia_domain::ids::BatchId;
 use mivia_ports::export::{ExportRequest, ExportSink};
 use mivia_ports::ipc::history::{
     CustomReportsPage, HistoryCursor, HistoryEventsPage, HistoryFilter, HistoryPage,
 };
 use mivia_ports::ipc::screens::{AccountView, HoldsView, SeriesReportsView};
 use mivia_ports::ipc::views::{
-    BatchCounts, BatchItem, BatchItemsPage, BatchSummary, BatchView, ComputationItem, FoldersView,
-    NeedsAttentionView, OriginView,
+    BatchItem, BatchItemsPage, BatchView, ComputationItem, FoldersView, NeedsAttentionView,
 };
 use mivia_ports::queries::Queries;
 use mivia_ports::store::{AccountScope, SettingsScope, StoreError};
-use mivia_ports::time::iso_utc;
-use rusqlite::{OptionalExtension, Row, Transaction, params};
+use rusqlite::{Transaction, params};
+use serde::Deserialize;
+use serde_json::json;
 
 use crate::errors::{SqlResult, call_error};
+use crate::read::{self, Read};
 use crate::screens;
-use crate::sql;
+use crate::series;
+use crate::sql::PAGE_SIZE;
 use crate::writer::SqliteStore;
-use crate::{config, export, history, history_lists};
+use crate::{config, export, folders, history, history_lists};
 
-fn summary(row: &Row<'_>) -> rusqlite::Result<(BatchSummary, i64)> {
-    let id: i64 = row.get(0)?;
-    let folder: Option<i64> = row.get(3)?;
-    let closed_at: Option<i64> = row.get(6)?;
-    let origin = folder.map_or(OriginView::OneOff, |folder| OriginView::Folder {
-        folder_id: folder.to_string(),
-    });
-    let summary = BatchSummary {
-        id: id.to_string(),
-        label: row.get(1)?,
-        origin,
-        open: row.get(4)?,
-        opened_at: iso_utc(Timestamp(row.get(5)?)),
-        closed_at: closed_at.map(|at| iso_utc(Timestamp(at))),
-        counts: BatchCounts {
-            files: row.get(7)?,
-            done: row.get(8)?,
-            failed: row.get(9)?,
-            problems: row.get(10)?,
-            active: row.get(11)?,
-            reports_saved: row.get(12)?,
-            reports_problem: row.get(13)?,
-            reports_total: row.get(14)?,
-            reports_stale: row.get(15)?,
-        },
-        needs_attention: row.get(16)?,
-        closure_reason: row.get(18)?,
-    };
-    Ok((summary, row.get(17)?))
+#[derive(Deserialize)]
+struct ItemRecord {
+    id: i64,
+    label: String,
+    state: String,
+    arrival_seq: u32,
+    reason: Option<String>,
 }
 
-pub(crate) fn summaries(
+#[derive(Deserialize)]
+struct ItemComputation {
+    image: i64,
+    id: i64,
+    model_choice_key: String,
+    state: String,
+    reason: Option<String>,
+}
+
+fn item_computations(
     tx: &Transaction<'_>,
-    query: &str,
-    values: impl rusqlite::Params,
-) -> rusqlite::Result<Vec<(BatchSummary, i64)>> {
-    tx.prepare_cached(query)?
-        .query_map(values, summary)?
-        .collect()
+    images: &[i64],
+) -> Read<BTreeMap<i64, Vec<ComputationItem>>> {
+    let query = sql!("screens/item_computations");
+    let found: Vec<ItemComputation> = read::records(tx, query, [json!(images).to_string()])?;
+    let mut by_image: BTreeMap<i64, Vec<ComputationItem>> = BTreeMap::new();
+    for computation in found {
+        let item = ComputationItem {
+            id: computation.id.to_string(),
+            model_choice_key: computation.model_choice_key,
+            state: computation.state,
+            reason: computation.reason,
+        };
+        by_image.entry(computation.image).or_default().push(item);
+    }
+    Ok(by_image)
 }
 
 fn items(
@@ -66,46 +66,29 @@ fn items(
     scope: AccountScope,
     batch: BatchId,
     after: u32,
-) -> rusqlite::Result<(Vec<BatchItem>, Option<u32>)> {
-    let mut files = tx.prepare_cached(&sql::batch_items())?;
-    let rows = files
-        .query_map(params![scope.0.0, batch.0, after], |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
-                row.get(1)?,
-                row.get(2)?,
-                row.get::<_, u32>(3)?,
-                row.get(4)?,
-            ))
-        })?
-        .collect::<rusqlite::Result<Vec<(i64, String, String, u32, Option<String>)>>>()?;
-    let mut computations = tx.prepare_cached(sql::ITEM_COMPUTATIONS)?;
-    let page = usize::try_from(sql::PAGE_SIZE).unwrap_or(usize::MAX);
-    let next = rows
-        .get(page.saturating_sub(1))
-        .filter(|_| rows.len() > page)
-        .map(|row| row.3);
-    let mut out = Vec::with_capacity(rows.len().min(page));
-    for (id, label, state, _, reason) in rows.into_iter().take(page) {
-        let computations = computations
-            .query_map([id], |row| {
-                Ok(ComputationItem {
-                    id: row.get::<_, i64>(0)?.to_string(),
-                    model_choice_key: row.get(1)?,
-                    state: row.get(2)?,
-                    reason: row.get(3)?,
-                })
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        out.push(BatchItem {
-            id: id.to_string(),
-            label,
-            state,
-            reason,
-            computations,
-        });
-    }
-    Ok((out, next))
+) -> Read<(Vec<BatchItem>, Option<u32>)> {
+    let page = usize::try_from(PAGE_SIZE).unwrap_or(usize::MAX);
+    let mut images: Vec<ItemRecord> = read::records(
+        tx,
+        sql!("screens/batch_items"),
+        params![scope.0.0, batch.0, after, PAGE_SIZE + 1],
+    )?;
+    let more = images.len() > page;
+    images.truncate(page);
+    let next = images.last().filter(|_| more).map(|last| last.arrival_seq);
+    let ids: Vec<i64> = images.iter().map(|image| image.id).collect();
+    let mut computations = item_computations(tx, &ids)?;
+    let items = images
+        .into_iter()
+        .map(|image| BatchItem {
+            id: image.id.to_string(),
+            label: image.label,
+            state: image.state,
+            reason: image.reason,
+            computations: computations.remove(&image.id).unwrap_or_default(),
+        })
+        .collect();
+    Ok((items, next))
 }
 
 #[async_trait]
@@ -196,15 +179,12 @@ impl Queries for SqliteStore {
     ) -> Result<Option<BatchView>, StoreError> {
         self.readers
             .read(move |tx, revision| {
-                let found = tx
-                    .prepare_cached(&sql::batch_by_id())?
-                    .query_row([scope.0.0, id.0], summary)
-                    .optional()?;
-                let analyses = screens::analyses(tx, id.0)?;
+                let found = series::by_id(tx, scope, &[id.0])?.remove(&id.0);
+                let analyses = screens::analyses_of(tx, id.0)?;
                 let renamable = history::renamable(tx, id.0)?;
-                Ok(found.map(|(summary, _)| BatchView {
+                Ok(found.map(|series| BatchView {
                     revision,
-                    summary,
+                    summary: series.into(),
                     analyses,
                     renamable,
                 }))
@@ -233,7 +213,7 @@ impl Queries for SqliteStore {
     async fn list_folders(&self, scope: AccountScope) -> Result<FoldersView, StoreError> {
         self.readers
             .read(move |tx, revision| {
-                let folders = screens::folders(tx, scope)?;
+                let folders = folders::views(tx, scope)?;
                 Ok(FoldersView { revision, folders })
             })
             .await
@@ -263,28 +243,13 @@ impl Queries for SqliteStore {
 
     async fn get_account(&self, scope: AccountScope) -> Result<Option<AccountView>, StoreError> {
         self.readers
-            .read(move |tx, _| {
-                tx.prepare_cached(sql::screens::ACCOUNT)?
-                    .query_row([scope.0.0], |row| {
-                        Ok(AccountView {
-                            display_name: row.get(0)?,
-                            server_url: row.get(1)?,
-                            server_account_id: row.get(2)?,
-                            email: row.get(3)?,
-                            issued_key: row.get(4)?,
-                        })
-                    })
-                    .optional()
-            })
+            .read(move |tx, _| read::record(tx, sql!("screens/account"), [scope.0.0]))
             .await
     }
 
     async fn settings(&self, scope: SettingsScope) -> Result<Option<String>, StoreError> {
         self.readers
-            .read(move |tx, _| {
-                tx.query_row(sql::screens::SETTINGS, [scope.name()], |row| row.get(0))
-                    .optional()
-            })
+            .read(move |tx, _| read::value(tx, sql!("screens/settings"), [scope.name()]))
             .await
     }
 }

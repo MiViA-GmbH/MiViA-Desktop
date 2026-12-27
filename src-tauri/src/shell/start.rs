@@ -5,24 +5,36 @@ use std::time::Duration;
 
 use arc_swap::ArcSwap;
 use mivia_application::network::Network;
-use mivia_application::policy::{self, Policies};
+use mivia_application::policy::{self, IssueReporting, Policies};
 use mivia_application::settings::global_settings;
 use mivia_application::setup::SetupDraft;
+use mivia_diagnostics::PreviousSession;
 use mivia_domain::path::WinPath;
-use mivia_os::WinHttpProxyResolver;
+use mivia_domain::update::Channel;
+use mivia_os::{SystemClock, WinHttpProxyResolver};
 use mivia_ports::auth::ServerOrigin;
+use mivia_ports::clock::Clock;
 use mivia_ports::ipc::setup::SetupStep;
 use mivia_ports::preview::PreviewRenderer;
 use mivia_ports::queries::Queries;
 use mivia_ports::store::SettingsScope;
+use mivia_ports::store::history::Actor;
 use mivia_preview::Renderer;
 use mivia_server::{ClientRoute, build_clients, user_agent};
 use mivia_store::SqliteStore;
+use tauri::async_runtime::spawn;
 use tauri::{AppHandle, Manager};
 
 use super::cx::{Cx, Services};
+use super::feed::{self, Feed};
+use super::launch::Launch;
+use super::shutdown::Shutdown;
 use super::telemetry::{self, Telemetry};
-use super::{Launch, integration, pipeline, setup};
+use super::{
+    account, e2e, integration, locale, mark, one_off, pipeline, recovery, setup, tray, update,
+    window,
+};
+use crate::instance;
 
 const BACKGROUND_DELAY: Duration = Duration::from_secs(2);
 
@@ -30,7 +42,64 @@ const LEGACY_BUDGET: Duration = Duration::from_millis(1500);
 
 const DEFAULT_ORIGIN: &str = "https://app.mivia.ai";
 
-pub(super) async fn setup_state(cx: &Cx, services: &Services) -> bool {
+pub(super) async fn init(app: AppHandle, shutdown: Arc<Shutdown>, launch: Launch) {
+    let (observer, commits) = feed::channel();
+    spawn(feed::run(app.clone(), commits));
+    let Some(store) = open_store(&launch, observer).await else {
+        app.exit(1);
+        return;
+    };
+    shutdown.attach_store(Arc::clone(&store));
+    mark("db_ready");
+    e2e::prepare(&app, &store, &launch).await;
+    let Some(services) = services(store, &launch) else {
+        drop(tokio::task::spawn_blocking(super::show_start_error).await);
+        app.exit(1);
+        return;
+    };
+    shutdown.attach_services(Arc::clone(&services));
+    update::start(&app, &services, shutdown).await;
+    telemetry::refresh_gate(&services).await;
+    let completed = setup_state(&app.state::<Cx>(), &services).await;
+    telemetry::run(&services, &launch, completed);
+    let ready = account::compose(&services, launch.minimized, None).await;
+    app.state::<Cx>().set(ready);
+    show_tray(&app, &services).await;
+    one_off::ingest_inbox(&app, &instance::inbox(&launch.data_dir)).await;
+    if !completed {
+        tray::hide(&app);
+        window::open_from_task(&app);
+        search_legacy(&app, &services);
+    }
+    if completed && e2e::cdp_port().is_some() {
+        window::open_from_task(&app);
+    }
+    if matches!(
+        launch.previous,
+        PreviousSession::Unclean { .. } | PreviousSession::SystemRestarted
+    ) {
+        spawn(check_data(Arc::clone(&services)));
+    }
+    spawn(background(services, app, completed));
+}
+
+async fn open_store(launch: &Launch, observer: Feed) -> Option<Arc<SqliteStore>> {
+    let store = recovery::open_store(&launch.data_dir, observer).await?;
+    store.set_actor(Actor {
+        windows_user: mivia_os::windows_user().unwrap_or_default(),
+        tz: SystemClock.time_zone(),
+    });
+    Some(Arc::new(store))
+}
+
+async fn show_tray(app: &AppHandle, services: &Services) {
+    let reporting = services.policies.issue_reporting != Some(IssueReporting::Off);
+    let language = locale::language(services.store.as_ref()).await;
+    tray::started(app, reporting, language);
+    tray::refresh(app).await;
+}
+
+async fn setup_state(cx: &Cx, services: &Services) -> bool {
     let completed = global_settings(services.store.as_ref())
         .await
         .is_ok_and(|settings| settings.setup_completed);
@@ -50,9 +119,14 @@ pub(super) async fn setup_state(cx: &Cx, services: &Services) -> bool {
     completed
 }
 
-pub(super) async fn background(services: Arc<Services>, app: AppHandle, completed: bool) {
+async fn check_data(services: Arc<Services>) {
     tokio::time::sleep(BACKGROUND_DELAY).await;
-    tauri::async_runtime::spawn(super::backups::run(app.clone()));
+    recovery::check(&services.store, &services.data_dir).await;
+}
+
+async fn background(services: Arc<Services>, app: AppHandle, completed: bool) {
+    tokio::time::sleep(BACKGROUND_DELAY).await;
+    spawn(super::backups::run(app.clone()));
     let ready = app.state::<Cx>().ready().await;
     integration::heal(&services, setup::language(&ready).await).await;
     if completed {
@@ -60,7 +134,7 @@ pub(super) async fn background(services: Arc<Services>, app: AppHandle, complete
     }
 }
 
-pub(super) fn search_legacy(app: &AppHandle, services: &Services) {
+fn search_legacy(app: &AppHandle, services: &Services) {
     if cfg!(feature = "e2e") || services.policies.legacy_migration == Some(false) {
         return;
     }
@@ -69,7 +143,7 @@ pub(super) fn search_legacy(app: &AppHandle, services: &Services) {
         .ok()
         .and_then(|exe| exe.parent().map(Path::to_path_buf))
         .unwrap_or_default();
-    tauri::async_runtime::spawn(async move {
+    spawn(async move {
         let found =
             tokio::task::spawn_blocking(move || mivia_os::find_legacy(&exclude, LEGACY_BUDGET))
                 .await;
@@ -80,8 +154,7 @@ pub(super) fn search_legacy(app: &AppHandle, services: &Services) {
 }
 
 fn origin(policies: &Policies) -> ServerOrigin {
-    #[cfg(feature = "e2e")]
-    if let Some(origin) = super::e2e::origin() {
+    if let Some(origin) = e2e::origin() {
         return ServerOrigin(origin);
     }
     #[cfg(debug_assertions)]
@@ -97,7 +170,8 @@ fn origin(policies: &Policies) -> ServerOrigin {
 }
 
 pub(super) fn agent(version: &str) -> String {
-    user_agent(version, "10.0", "stable")
+    let channel = Channel::of_version(version).to_string();
+    user_agent(version, "10.0", &channel)
 }
 
 fn renderer(data_dir: &Path) -> Option<Arc<dyn PreviewRenderer>> {
@@ -106,7 +180,7 @@ fn renderer(data_dir: &Path) -> Option<Arc<dyn PreviewRenderer>> {
     Some(Arc::new(renderer))
 }
 
-pub(super) fn services(store: Arc<SqliteStore>, launch: &Launch) -> Option<Arc<Services>> {
+fn services(store: Arc<SqliteStore>, launch: &Launch) -> Option<Arc<Services>> {
     let values = mivia_os::read_policies(policy::KEY);
     let (policies, ignored) = policy::parse(&values);
     for entry in ignored {

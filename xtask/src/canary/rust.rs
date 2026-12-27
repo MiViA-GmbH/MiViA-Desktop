@@ -38,7 +38,7 @@ const TS_RULES: &[(&str, usize)] = &[
 const ARCH_MESSAGES: &[&str] = &[
     "mivia-application must not depend on mivia-store",
     "mivia-server must not reach mivia-testkit",
-    "mivia-domain must not reach serde",
+    "mivia-domain must not reach async-trait",
     "[lints] must be exactly workspace = true",
     "only the two sanctioned clippy.toml files may exist",
 ];
@@ -190,7 +190,7 @@ fn plant_manifests(work: &Work) -> Result<()> {
     )?;
     work.append(
         "crates/core/domain/Cargo.toml",
-        "\n[dependencies.serde]\nversion = \"=1.0.230\"\n",
+        "\n[dependencies.async-trait]\nversion = \"=0.1.92\"\n",
     )
 }
 

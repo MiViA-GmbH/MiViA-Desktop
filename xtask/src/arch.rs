@@ -22,7 +22,6 @@ pub(crate) struct Rule {
 const DOMAIN_BANS: &[&str] = &[
     "tokio",
     "async-trait",
-    "serde",
     "specta",
     "tauri",
     "reqwest",

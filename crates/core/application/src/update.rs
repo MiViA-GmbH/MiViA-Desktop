@@ -2,12 +2,12 @@ use std::sync::Arc;
 
 use mivia_domain::ids::Timestamp;
 use mivia_domain::update::{
-    FIRST_CHECK_MS, MANUAL_GAP_MS, Offer, Rules, after_check, next_check, parse, vet,
+    FIRST_CHECK_MS, MANUAL_GAP_MS, Offer, Rules, after_check, next_check, vet,
 };
 use mivia_ports::clock::Clock;
 use mivia_ports::id_gen::IdGen;
 use mivia_ports::ipc::update::{
-    RequiredUpdate, UpdateChannel, UpdatePolicy, UpdateSettingsInput, UpdateState, UpdateView,
+    RequiredUpdate, UpdatePolicy, UpdateSettingsInput, UpdateState, UpdateView,
 };
 use mivia_ports::server::ServerVersion;
 use mivia_ports::store::{Store, StoreError};
@@ -132,14 +132,6 @@ impl Updates {
         }
     }
 
-    fn channel(&self, stored: UpdateChannel) -> UpdateChannel {
-        if parse(&self.config.current).is_some_and(|version| version.is_prerelease()) {
-            UpdateChannel::Beta
-        } else {
-            stored
-        }
-    }
-
     pub fn next_check_at(&self) -> Timestamp {
         self.inner.lock().next_check
     }
@@ -148,7 +140,7 @@ impl Updates {
         let inner = self.inner.lock();
         UpdateView {
             current: self.config.current.clone(),
-            channel: self.channel(inner.settings.channel),
+            channel: inner.settings.effective_channel(&self.config.current),
             automatic: inner.settings.automatic,
             policy: self.config.policy.map(|policy| match policy {
                 AutoUpdate::On => UpdatePolicy::On,
@@ -216,9 +208,10 @@ impl Updates {
             .as_ref()
             .map(|server| server.blocked_versions.clone())
             .unwrap_or_default();
-        let channel = self.channel(self.inner.lock().settings.channel).into();
+        let current = &self.config.current;
+        let channel = self.inner.lock().settings.effective_channel(current);
         let rules = Rules {
-            channel,
+            channel: channel.into(),
             blocked: &blocked,
             prefix: &self.config.prefix,
         };

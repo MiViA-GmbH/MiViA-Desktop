@@ -8,10 +8,9 @@ use mivia_ports::store::intake::{
     Classified, Detected, Detection, IntakeRepo, KnownPath, Member, OpenBatchRow, ProbeRow,
     Sighting,
 };
-use rusqlite::{OptionalExtension, params};
+use rusqlite::params;
 
 use super::SqlTx;
-use crate::errors::SqlResult;
 
 impl IntakeRepo for SqlTx<'_> {
     fn live_members(&mut self, folder: FolderId) -> Result<Vec<Member>, TxError> {
@@ -23,26 +22,17 @@ impl IntakeRepo for SqlTx<'_> {
     }
 
     fn touch(&mut self, id: SourceFileId, next_attempt_at: Timestamp) -> Result<(), TxError> {
-        self.tx
-            .prepare_cached(
-                "UPDATE source_file SET next_attempt_at = ?3, attempts = 0 \
-                 WHERE id = ?1 AND account_id = ?2 AND state = 'detected'",
-            )
-            .and_then(|mut statement| {
-                statement.execute(params![id.0, self.account(), next_attempt_at.0])
-            })
-            .tx()
-            .map(drop)
+        self.run(
+            sql!("intake/check_image_again"),
+            params![id.0, self.account(), next_attempt_at.0],
+        )
     }
 
     fn rebase(&mut self, id: SourceFileId, path: &WinPath, label: &str) -> Result<(), TxError> {
-        self.tx
-            .execute(
-                "UPDATE source_file SET path = ?3, label = ?4 WHERE id = ?1 AND account_id = ?2",
-                params![id.0, self.account(), path.to_string(), label],
-            )
-            .tx()
-            .map(drop)
+        self.run(
+            "UPDATE source_file SET path = ?3, label = ?4 WHERE id = ?1 AND account_id = ?2",
+            params![id.0, self.account(), path.to_string(), label],
+        )
     }
 
     fn remove(&mut self, id: SourceFileId, now: Timestamp) -> Result<(), TxError> {
@@ -63,15 +53,8 @@ impl IntakeRepo for SqlTx<'_> {
     }
 
     fn next_probe_at(&mut self) -> Result<Option<Timestamp>, TxError> {
-        self.tx
-            .prepare_cached(crate::sql::NEXT_PROBE)
-            .and_then(|mut statement| {
-                statement
-                    .query_row([self.account()], |row| row.get::<_, Option<i64>>(0))
-                    .optional()
-            })
-            .tx()
-            .map(|found| found.flatten().map(Timestamp))
+        let next: Option<i64> = self.required(sql!("intake/next_probe"), [self.account()])?;
+        Ok(next.map(Timestamp))
     }
 
     fn retry(

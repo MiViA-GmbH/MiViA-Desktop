@@ -170,7 +170,6 @@ fn versions_follow_semver_precedence() {
         assert!(parse(low).unwrap() < parse(high).unwrap(), "{low} < {high}");
     }
     assert_eq!(parse("v2.1.0+build.5"), parse("2.1.0"));
-    assert_eq!(parse("2.1.0").unwrap().core(), [2, 1, 0]);
     for bad in [
         "",
         "2",
@@ -189,4 +188,11 @@ fn versions_follow_semver_precedence() {
 #[test]
 fn a_waiting_update_is_announced_after_three_days() {
     assert_eq!(NOTICE_AFTER_MS, 259_200_000);
+}
+
+#[test]
+fn a_test_version_belongs_to_the_beta_channel() {
+    assert_eq!(Channel::of_version("2.1.0-beta.3").to_string(), "beta");
+    assert_eq!(Channel::of_version("2.1.0").to_string(), "stable");
+    assert_eq!(Channel::of_version("unknown").to_string(), "stable");
 }

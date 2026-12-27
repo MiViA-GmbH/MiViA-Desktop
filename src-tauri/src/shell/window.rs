@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -23,10 +24,6 @@ const STONE_1: Color = Color(0xf0, 0xf0, 0xf0, 0xff);
 pub(crate) const NO_PEER_CONNECTIONS: &str = "delete window.RTCPeerConnection;\
      delete window.webkitRTCPeerConnection;delete window.RTCDataChannel;";
 
-#[cfg(feature = "e2e")]
-pub(crate) const WRY_DEFAULT_ARGS: &str =
-    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
-
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 static PENDING: Mutex<Option<Route>> = Mutex::new(None);
 static PAINTED: AtomicBool = AtomicBool::new(false);
@@ -49,23 +46,12 @@ fn set_visible(window: &WebviewWindow, visible: bool) {
         if !mivia_os::set_webview_visible(&controller, visible) {
             tracing::debug!(visible, "window.memoryLevelFailed");
         }
-        if !visible && suspend_hidden() && !mivia_os::suspend_webview(&controller) {
+        if !visible && !super::e2e::no_suspend() && !mivia_os::suspend_webview(&controller) {
             tracing::debug!("window.suspendFailed");
         }
     });
     if let Err(error) = applied {
         tracing::debug!(%error, "window.memoryLevelFailed");
-    }
-}
-
-fn suspend_hidden() -> bool {
-    #[cfg(feature = "e2e")]
-    {
-        !super::e2e::no_suspend()
-    }
-    #[cfg(not(feature = "e2e"))]
-    {
-        true
     }
 }
 
@@ -79,14 +65,10 @@ fn build(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .cloned()
         .unwrap_or_default();
     let data = app.state::<Cx>().data_dir.join("EBWebView");
-    let builder = WebviewWindowBuilder::from_config(app, &config)?;
-    #[cfg(feature = "e2e")]
-    let builder = match super::e2e::cdp_port() {
-        Some(port) => builder.additional_browser_args(&format!(
-            "{WRY_DEFAULT_ARGS} --remote-debugging-port={port}"
-        )),
-        None => builder,
-    };
+    let mut builder = WebviewWindowBuilder::from_config(app, &config)?;
+    if let Some(args) = super::e2e::browser_args() {
+        builder = builder.additional_browser_args(&args);
+    }
     builder
         .data_directory(data)
         .background_color(STONE_1)
@@ -116,6 +98,13 @@ pub(crate) fn reveal(app: &AppHandle) {
 
 pub(crate) fn open(app: &AppHandle) {
     open_at(app, Route::Overview);
+}
+
+pub(super) fn open_from_task(app: &AppHandle) {
+    let handle = app.clone();
+    if let Err(error) = app.run_on_main_thread(move || open(&handle)) {
+        tracing::error!(%error, "window.openFailed");
+    }
 }
 
 pub(crate) fn open_at(app: &AppHandle, route: Route) {
@@ -190,25 +179,33 @@ pub(crate) fn on_event(window: &Window, event: &WindowEvent) {
 }
 
 fn on_main_event(window: &Window, event: &WindowEvent) {
+    let app = window.app_handle();
     if let WindowEvent::DragDrop(drop) = event {
-        dropped(window.app_handle(), drop);
+        dropped(app, drop);
     }
     if let WindowEvent::CloseRequested { api, .. } = event {
         api.prevent_close();
-        let app = window.app_handle();
-        if app.state::<Cx>().completed() {
-            hide(app);
-        } else if let Err(error) = QuitRequested.emit(app) {
-            tracing::warn!(%error, "ipc.emitFailed");
-        }
+        close_or_ask(app);
     }
     if matches!(event, WindowEvent::Destroyed) {
-        if let Some(ready) = window.app_handle().state::<Cx>().get() {
-            let store = std::sync::Arc::clone(&ready.store);
-            tauri::async_runtime::spawn(async move { store.close_readers().await });
-        }
-        tracing::info!("window.destroyed");
+        destroyed(app);
     }
+}
+
+fn close_or_ask(app: &AppHandle) {
+    if app.state::<Cx>().completed() {
+        hide(app);
+    } else if let Err(error) = QuitRequested.emit(app) {
+        tracing::warn!(%error, "ipc.emitFailed");
+    }
+}
+
+fn destroyed(app: &AppHandle) {
+    if let Some(ready) = app.state::<Cx>().get() {
+        let store = Arc::clone(&ready.store);
+        tauri::async_runtime::spawn(async move { store.close_readers().await });
+    }
+    tracing::info!("window.destroyed");
 }
 
 fn hide(app: &AppHandle) {

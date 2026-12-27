@@ -5,7 +5,7 @@ use mivia_ports::ipc::error::{AppError, AppErrorKind};
 use mivia_ports::ipc::plugins::{FieldChoice, FieldInput, FieldKindView, FieldValue, FieldView};
 use serde_json::Value as Json;
 
-use super::kept::{Sealed, Values};
+use super::kept::{Settings, Values};
 use super::manage::failed;
 use crate::shell::cx::Cx;
 
@@ -35,12 +35,7 @@ fn shown(value: &Json) -> Option<FieldValue> {
     }
 }
 
-pub(super) fn views(
-    fields: &[Field],
-    values: &Values,
-    secrets: &Sealed,
-    language: &str,
-) -> Vec<FieldView> {
+pub(super) fn views(fields: &[Field], settings: &Settings, language: &str) -> Vec<FieldView> {
     let view = |field: &Field| {
         let kind = match field.kind {
             FieldKind::Text => FieldKindView::Text,
@@ -51,7 +46,7 @@ pub(super) fn views(
             FieldKind::Folder => FieldKindView::Folder,
             FieldKind::Unknown => return None,
         };
-        let value = values.get(&field.name).or(field.default.as_ref());
+        let value = settings.values.get(&field.name).or(field.default.as_ref());
         Some(FieldView {
             name: field.name.clone(),
             kind,
@@ -67,7 +62,7 @@ pub(super) fn views(
                 })
                 .collect(),
             value: value.and_then(shown),
-            is_saved: secrets.has(&field.name),
+            is_saved: settings.secrets.has(&field.name),
         })
     };
     fields.iter().filter_map(view).collect()
@@ -105,11 +100,14 @@ fn is_cleared(field: &Field, value: &FieldValue) -> bool {
     may_be_empty && *value == FieldValue::Text(String::new())
 }
 
-fn is_filled(field: &Field, values: &Values, secrets: &Sealed) -> bool {
+fn is_filled(field: &Field, settings: &Settings) -> bool {
     if field.kind == FieldKind::Password {
-        return secrets.has(&field.name);
+        return settings.secrets.has(&field.name);
     }
-    values.get(&field.name).is_some_and(|value| *value != "")
+    settings
+        .values
+        .get(&field.name)
+        .is_some_and(|value| *value != "")
 }
 
 pub(super) fn add_defaults(fields: &[Field], values: &mut Values) {
@@ -120,30 +118,34 @@ pub(super) fn add_defaults(fields: &[Field], values: &mut Values) {
     }
 }
 
+fn set(field: &Field, value: FieldValue, settings: &mut Settings, cx: &Cx) -> Result<(), AppError> {
+    if let (FieldKind::Password, FieldValue::Text(text)) = (field.kind, &value) {
+        let sealed = settings.secrets.set(&field.name, text);
+        return sealed.map_err(|error| failed(PackageError::Io(error).into()));
+    }
+    if is_cleared(field, &value) {
+        settings.values.remove(&field.name);
+        return Ok(());
+    }
+    let value = accept(field, value, cx).ok_or_else(|| invalid(&field.name))?;
+    settings.values.insert(field.name.clone(), value);
+    Ok(())
+}
+
 pub(super) fn fill(
     fields: &[Field],
     inputs: Vec<FieldInput>,
-    (values, secrets): (&mut Values, &mut Sealed),
+    settings: &mut Settings,
     cx: &Cx,
 ) -> Result<(), AppError> {
     for input in inputs {
         let field = fields.iter().find(|field| field.name == input.name);
         let field = field.ok_or_else(|| invalid(&input.name))?;
-        if let (FieldKind::Password, FieldValue::Text(text)) = (field.kind, &input.value) {
-            let sealed = secrets.set(&field.name, text);
-            sealed.map_err(|error| failed(PackageError::Io(error).into()))?;
-            continue;
-        }
-        if is_cleared(field, &input.value) {
-            values.remove(&field.name);
-            continue;
-        }
-        let value = accept(field, input.value, cx).ok_or_else(|| invalid(&field.name))?;
-        values.insert(field.name.clone(), value);
+        set(field, input.value, settings, cx)?;
     }
-    add_defaults(fields, values);
+    add_defaults(fields, &mut settings.values);
     for field in fields {
-        if field.required && !is_filled(field, values, secrets) {
+        if field.required && !is_filled(field, settings) {
             return Err(invalid(&field.name));
         }
     }

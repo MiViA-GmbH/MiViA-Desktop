@@ -1,4 +1,5 @@
 mod form;
+mod prepare;
 mod sections;
 
 use std::path::PathBuf;
@@ -6,26 +7,20 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use mivia_application::policy::{IssueReporting, ReportPaths, report_paths};
-use mivia_diagnostics::{
-    Bundle, BundleSpec, Covered, Delivery, Outbox, Redactor, build, delete_local_logs,
-    pending_view, preview, read_entry, reference, report_key,
-};
-use mivia_domain::ids::HOUR_MS;
+use mivia_diagnostics::{Delivery, Outbox, delete_local_logs, pending_view, read_entry, reference};
 use mivia_ports::ipc::error::{AppError, AppErrorKind};
-use mivia_ports::ipc::support::{
-    PendingReportView, ProblemReportInput, ProblemReportPreview, ReportRange, SendOutcome,
-    SupportView,
-};
+use mivia_ports::ipc::support::{PendingReportView, SendOutcome, SupportView};
 use mivia_ports::server::{ProblemReportForm, ServerApi};
 use mivia_ports::store::StoreExt;
 use mivia_ports::telemetry::{
     ProblemReportOffered, ProblemReportSent, ReportOutcome, ReportTrigger,
 };
-use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use super::cx::{Cx, Ready, Services, now};
 use super::pipeline::server_api;
+
+pub(crate) use prepare::prepare;
 
 const DEFAULT_CONTACT: &str = "support@mivia.ai";
 const VIEW_LIMIT: u64 = 1024 * 1024;
@@ -115,71 +110,6 @@ fn record_sent(services: &Services, state: ReportOutcome, names: bool) {
         }
         .into(),
     );
-}
-
-fn since(range: ReportRange, to: i64) -> i64 {
-    match range {
-        ReportRange::Session => to - i64::try_from(mivia_os::process_age_ms()).unwrap_or_default(),
-        ReportRange::ThreeDays => to - 3 * 24 * HOUR_MS,
-        ReportRange::FourteenDays => to - 14 * 24 * HOUR_MS,
-    }
-}
-
-async fn bundle(
-    services: &Services,
-    redactor: Redactor,
-    manifest: Map<String, Value>,
-    (from, sections): (i64, Vec<(&'static str, Value)>),
-) -> Result<Bundle, AppError> {
-    const SITE: &str = "prepare_problem_report";
-    let tail = services.logging.tail();
-    let logs = services.data_dir.join("logs");
-    tokio::task::spawn_blocking(move || {
-        let spec = BundleSpec {
-            logs_dir: &logs,
-            since_ms: from,
-            manifest,
-            sections,
-            tail,
-        };
-        build(spec, &redactor)
-    })
-    .await
-    .map_err(|error| internal(&error, SITE))?
-    .map_err(|error| internal(&error, SITE))
-}
-
-pub(crate) async fn prepare(
-    cx: &Cx,
-    input: ProblemReportInput,
-) -> Result<ProblemReportPreview, AppError> {
-    const SITE: &str = "prepare_problem_report";
-    let ready = cx.ready().await;
-    let services = Arc::clone(&ready.services);
-    dialog(&ready, SITE)?;
-    let id = Uuid::now_v7().to_string();
-    let (to, include_names) = (now().0, input.include_names);
-    let from = since(input.range, to);
-    let redactor = Redactor::new(report_key(), &form::known(&ready).await, include_names)
-        .map_err(|error| internal(&error, SITE))?;
-    let form = form::form(&ready, input, &redactor, &id);
-    let sections = sections::collect(&ready, &redactor).await;
-    let manifest = sections::manifest(&form, (from, to), include_names);
-    let built = bundle(&services, redactor, manifest, (from, sections)).await?;
-    let covered = Covered {
-        report_id: &id,
-        install_id: &services.diagnostics.install_id,
-        from_ms: from,
-        to_ms: to,
-    };
-    let preview = preview(&built, &covered);
-    tracing::info!(report_id = %id, bytes = built.bytes.len(), truncated = built.truncated, "bundle.built");
-    *cx.report_draft.lock() = Some(Draft {
-        form,
-        bundle: built.bytes,
-        names: include_names,
-    });
-    Ok(preview)
 }
 
 pub(crate) fn read_file(cx: &Cx, id: &str, name: &str) -> Result<String, AppError> {

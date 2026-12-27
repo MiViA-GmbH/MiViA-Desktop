@@ -1,5 +1,7 @@
 use mivia_domain::computation::ComputationEvent;
+use mivia_domain::hold::Gate;
 use mivia_domain::ids::{BatchId, ComputationId, SourceFileId, Timestamp};
+use mivia_domain::path::WinPath;
 use mivia_domain::source_file::SourceFileEvent;
 use mivia_ports::store::pipeline::{
     AttemptRow, CatalogueRow, Clamp, JobRecord, Leftover, LeftoverKind, NewAttempt, PipelineRepo,
@@ -7,12 +9,12 @@ use mivia_ports::store::pipeline::{
 };
 use mivia_ports::store::{ComputationRepo, SourceFileRepo, TxError};
 use rusqlite::params;
+use serde_json::json;
 
-use super::claims::{poll_row, raw_upload, serde_like_list, submit_row, upload_row};
+use super::claims::{SubmitRecord, UploadRecord};
 use super::{SqlTx, id_list};
 use crate::codec::parse_path;
-use crate::sql::{CLAIM_LIMIT, pipeline as sql};
-use mivia_domain::path::WinPath;
+use crate::sql::CLAIM_LIMIT;
 
 impl PipelineRepo for SqlTx<'_> {
     fn upload_due(
@@ -21,6 +23,9 @@ impl PipelineRepo for SqlTx<'_> {
         exclude: &[SourceFileId],
         skip_batches: &[BatchId],
     ) -> Result<Vec<UploadRow>, TxError> {
+        if self.is_blocked(Gate::Upload)? {
+            return Ok(Vec::new());
+        }
         let values = params![
             self.account(),
             now.0,
@@ -28,14 +33,18 @@ impl PipelineRepo for SqlTx<'_> {
             CLAIM_LIMIT,
             id_list(skip_batches, |id| id.0)
         ];
-        let raws = self.rows(&sql::upload_due(true), values, raw_upload)?;
-        raws.into_iter().map(upload_row).collect()
+        self.records(sql!("pipeline/upload_due"), values)?
+            .into_iter()
+            .map(UploadRecord::into_row)
+            .collect()
     }
 
     fn upload_canary(&mut self, now: Timestamp) -> Result<Vec<UploadRow>, TxError> {
         let values = params![self.account(), now.0, "[]", CLAIM_LIMIT, "[]"];
-        let raws = self.rows(&sql::upload_due(false), values, raw_upload)?;
-        raws.into_iter().map(upload_row).collect()
+        self.records(sql!("pipeline/upload_due"), values)?
+            .into_iter()
+            .map(UploadRecord::into_row)
+            .collect()
     }
 
     fn uploaded(
@@ -48,11 +57,7 @@ impl PipelineRepo for SqlTx<'_> {
             return self.leftover(server, LeftoverKind::Image, image_id);
         }
         SourceFileRepo::apply(self, id, SourceFileEvent::UploadSucceeded, now)?;
-        self.run(
-            "UPDATE source_file SET server_image_id = ?2, attempts = 0, first_busy_at = NULL \
-             WHERE id = ?1",
-            params![id.0, image_id],
-        )
+        self.run(sql!("pipeline/store_uploaded"), params![id.0, image_id])
     }
 
     fn upload_retry(
@@ -88,8 +93,10 @@ impl PipelineRepo for SqlTx<'_> {
     }
 
     fn image_gone(&mut self, image_id: &str, now: Timestamp) -> Result<(), TxError> {
-        let ids: Vec<i64> =
-            self.column(sql::FILES_WITH_IMAGE, params![self.account(), image_id])?;
+        let ids: Vec<i64> = self.column(
+            sql!("pipeline/files_with_image"),
+            params![self.account(), image_id],
+        )?;
         for id in ids {
             SourceFileRepo::apply(self, SourceFileId(id), SourceFileEvent::ImageGone, now)?;
         }
@@ -102,6 +109,9 @@ impl PipelineRepo for SqlTx<'_> {
         exclude: &[ComputationId],
         skip_batches: &[BatchId],
     ) -> Result<Vec<SubmitRow>, TxError> {
+        if self.is_blocked(Gate::Submit)? {
+            return Ok(Vec::new());
+        }
         let values = params![
             self.account(),
             now.0,
@@ -109,17 +119,19 @@ impl PipelineRepo for SqlTx<'_> {
             CLAIM_LIMIT,
             id_list(skip_batches, |id| id.0)
         ];
-        self.rows(&sql::submit_due(true), values, submit_row)
+        let due: Vec<SubmitRecord> = self.records(sql!("pipeline/submit_due"), values)?;
+        Ok(due.into_iter().map(SubmitRow::from).collect())
     }
 
     fn submit_canary(&mut self, now: Timestamp) -> Result<Vec<SubmitRow>, TxError> {
         let values = params![self.account(), now.0, "[]", 1, "[]"];
-        self.rows(&sql::submit_due(false), values, submit_row)
+        let due: Vec<SubmitRecord> = self.records(sql!("pipeline/submit_due"), values)?;
+        Ok(due.into_iter().map(SubmitRow::from).collect())
     }
 
     fn next_poll(&mut self) -> Result<Option<Timestamp>, TxError> {
-        let next: Vec<Option<i64>> = self.column(sql::NEXT_POLL, [self.account()])?;
-        Ok(next.into_iter().flatten().next().map(Timestamp))
+        let next = self.value(sql!("pipeline/next_poll"), [self.account()])?;
+        Ok(next.flatten().map(Timestamp))
     }
 
     fn begin_attempt(&mut self, attempt: &NewAttempt, now: Timestamp) -> Result<(), TxError> {
@@ -128,9 +140,9 @@ impl PipelineRepo for SqlTx<'_> {
             .iter()
             .map(|(_, image)| image.as_str())
             .collect();
-        let image_ids = format!("[\"{}\"]", images.join("\",\""));
+        let image_ids = json!(images).to_string();
         self.run(
-            sql::INSERT_ATTEMPT,
+            sql!("pipeline/insert_attempt"),
             params![
                 attempt.key,
                 self.account(),
@@ -147,8 +159,7 @@ impl PipelineRepo for SqlTx<'_> {
                 Err(other) => return Err(other),
             }
             self.run(
-                "UPDATE computation SET submit_attempt_key = ?2, recovery_due = NULL \
-                 WHERE id = ?1",
+                sql!("pipeline/store_attempt_key"),
                 params![id.0, attempt.key],
             )?;
         }
@@ -166,9 +177,7 @@ impl PipelineRepo for SqlTx<'_> {
         }
         ComputationRepo::apply(self, id, ComputationEvent::Job(job.outcome), now)?;
         self.run(
-            "UPDATE computation SET server_job_id = ?2, result_id = ?3, \
-             submitted_at = COALESCE(submitted_at, ?4), next_poll_at = ?5, recovery_due = NULL \
-             WHERE id = ?1",
+            sql!("pipeline/record_job"),
             params![
                 id.0,
                 job.job_id,
@@ -216,9 +225,9 @@ impl PipelineRepo for SqlTx<'_> {
         now: Timestamp,
         exclude: &[String],
     ) -> Result<Vec<AttemptRow>, TxError> {
-        let excluded = serde_like_list(exclude);
+        let excluded = json!(exclude).to_string();
         let mut keys: Vec<String> = self.column(
-            sql::RECOVERY_KEYS,
+            sql!("pipeline/recovery_keys"),
             params![self.account(), now.0, excluded, CLAIM_LIMIT],
         )?;
         keys.sort();
@@ -227,22 +236,29 @@ impl PipelineRepo for SqlTx<'_> {
     }
 
     fn job_known(&mut self, job_id: &str) -> Result<bool, TxError> {
-        let found: Vec<i64> = self.column(sql::JOB_KNOWN, [job_id])?;
+        let found: Vec<i64> = self.column(sql!("pipeline/job_known"), [job_id])?;
         Ok(!found.is_empty())
     }
 
     fn preview_source(&mut self, id: SourceFileId) -> Result<Option<WinPath>, TxError> {
-        let found: Vec<String> = self.column(sql::PREVIEW_SOURCE, params![id.0, self.account()])?;
+        let found: Vec<String> = self.column(
+            sql!("pipeline/preview_source"),
+            params![id.0, self.account()],
+        )?;
         found.first().map(|path| parse_path(path)).transpose()
     }
 
     fn preview_job(&mut self, id: ComputationId) -> Result<Option<String>, TxError> {
-        let found: Vec<String> = self.column(sql::PREVIEW_JOB, params![id.0, self.account()])?;
+        let found: Vec<String> =
+            self.column(sql!("pipeline/preview_job"), params![id.0, self.account()])?;
         Ok(found.into_iter().next())
     }
 
     fn preview_model(&mut self, id: ComputationId) -> Result<Option<String>, TxError> {
-        let found: Vec<String> = self.column(sql::PREVIEW_MODEL, params![id.0, self.account()])?;
+        let found: Vec<String> = self.column(
+            sql!("pipeline/preview_model"),
+            params![id.0, self.account()],
+        )?;
         Ok(found.into_iter().next())
     }
 
@@ -252,8 +268,11 @@ impl PipelineRepo for SqlTx<'_> {
         exclude: &[ComputationId],
         limit: u32,
     ) -> Result<Vec<PollRow>, TxError> {
+        if self.is_blocked(Gate::StatusPoll)? {
+            return Ok(Vec::new());
+        }
         let values = params![self.account(), now.0, id_list(exclude, |id| id.0), limit];
-        self.rows(&sql::poll_due(), values, poll_row)
+        self.records(sql!("pipeline/poll_due"), values)
     }
 
     fn set_next_poll(&mut self, id: ComputationId, at: Timestamp) -> Result<(), TxError> {
@@ -264,7 +283,7 @@ impl PipelineRepo for SqlTx<'_> {
     }
 
     fn computing_count(&mut self) -> Result<u64, TxError> {
-        let counts: Vec<i64> = self.column(sql::COMPUTING_COUNT, [self.account()])?;
+        let counts: Vec<i64> = self.column(sql!("pipeline/computing_count"), [self.account()])?;
         Ok(counts
             .first()
             .map_or(0, |n| u64::try_from(*n).unwrap_or_default()))
@@ -291,8 +310,6 @@ impl PipelineRepo for SqlTx<'_> {
     }
 
     fn queued_choices(&mut self) -> Result<Vec<(ComputationId, String)>, TxError> {
-        self.rows(sql::QUEUED_CHOICES, [self.account()], |row| {
-            Ok((ComputationId(row.get(0)?), row.get(1)?))
-        })
+        self.records(sql!("pipeline/queued_choices"), [self.account()])
     }
 }

@@ -4,7 +4,7 @@ use std::time::Duration;
 use mivia_plugin_host::{PackageError, Place, PluginError, Running, start};
 use mivia_plugin_sdk::v1::{Event, Problem, ProblemKind, Target, Text};
 use tauri::{AppHandle, Manager};
-use tokio::sync::RwLockReadGuard;
+use tokio::sync::{RwLock, RwLockReadGuard};
 
 use super::app::PluginApp;
 use super::{UseError, blocking, language, window};
@@ -34,33 +34,42 @@ async fn launch(app: &AppHandle, id: &str) -> Result<Running, UseError> {
     Ok(running)
 }
 
+fn is_alive(running: Option<&Running>) -> bool {
+    running.is_some_and(|plugin| !plugin.has_ended())
+}
+
+async fn started<'a>(
+    app: &AppHandle,
+    id: &str,
+    slot: &'a RwLock<Option<Running>>,
+) -> Result<RwLockReadGuard<'a, Option<Running>>, UseError> {
+    let running = slot.read().await;
+    if is_alive(running.as_ref()) {
+        return Ok(running);
+    }
+    drop(running);
+    let mut slot = slot.write().await;
+    if !is_alive(slot.as_ref()) {
+        if let Some(ended) = slot.take() {
+            ended.stop().await;
+        }
+        if app.state::<Cx>().plugins.is_held(id) {
+            return Err(UseError::Held);
+        }
+        *slot = Some(launch(app, id).await?);
+    }
+    Ok(slot.downgrade())
+}
+
 pub(super) async fn using<T>(
     app: &AppHandle,
     id: &str,
     work: impl AsyncFnOnce(&Running) -> Result<T, PluginError>,
 ) -> Result<T, UseError> {
     let slot = app.state::<Cx>().plugins.slot(id);
-    let ready = |slot: &Option<Running>| slot.as_ref().is_some_and(|plugin| !plugin.has_ended());
-    let mut guard = slot.read().await;
-    if !ready(&guard) {
-        drop(guard);
-        let mut starting = slot.write().await;
-        if !ready(&starting) {
-            if let Some(ended) = starting.take() {
-                ended.stop().await;
-            }
-            if app.state::<Cx>().plugins.is_held(id) {
-                return Err(UseError::Held);
-            }
-            *starting = Some(launch(app, id).await?);
-        }
-        guard = tokio::sync::RwLockWriteGuard::downgrade(starting);
-    }
-    let running: RwLockReadGuard<'_, Option<Running>> = guard;
-    match running.as_ref() {
-        Some(running) => Ok(work(running).await?),
-        None => Err(PluginError::Gone.into()),
-    }
+    let running = started(app, id, &slot).await?;
+    let plugin = running.as_ref().ok_or(PluginError::Gone)?;
+    Ok(work(plugin).await?)
 }
 
 pub(super) async fn within<T>(

@@ -2,7 +2,6 @@ use mivia_application::settings::{global_settings, locale};
 use mivia_os::SystemClock;
 use mivia_ports::clock::Clock;
 use mivia_ports::ipc::screens::Language;
-use mivia_ports::time::{offset_minutes, utc_stamp};
 use serde_json::json;
 
 use crate::shell::cx::Services;
@@ -35,7 +34,7 @@ pub(super) async fn json(services: &Services) -> String {
         system.user_locale.as_deref(),
     );
     let now = SystemClock.now();
-    let offset = offset_minutes(SystemClock.local_stamp(now), utc_stamp(now));
+    let offset = SystemClock.offset_minutes(now);
     let os_language = system
         .display_language
         .as_deref()
@@ -48,7 +47,7 @@ pub(super) async fn json(services: &Services) -> String {
     let cores = std::thread::available_parallelism().map_or(0, std::num::NonZero::get);
     json!({
         "appVersion": services.version,
-        "channel": "stable",
+        "channel": settings.update.effective_channel(&services.version),
         "installScope": "user",
         "arch": arch(),
         "osLang": os_language,

@@ -51,7 +51,7 @@ pub(crate) struct World {
     pub(crate) intake: Intake,
     pub(crate) scope: AccountScope,
     pub(crate) telemetry: Arc<RecordingTelemetry>,
-    _dir: TempDir,
+    dir: TempDir,
 }
 
 impl World {
@@ -110,8 +110,14 @@ impl World {
             intake,
             scope,
             telemetry,
-            _dir: dir,
+            dir,
         }
+    }
+
+    pub(crate) fn change_database(&self, sql: &str) {
+        let path = self.dir.path().join("mivia.db");
+        let database = rusqlite::Connection::open(path).unwrap();
+        assert_eq!(database.execute(sql, []), Ok(1));
     }
 
     pub(crate) async fn add(&self, quiet_ms: i64, include_existing: bool) -> FolderId {

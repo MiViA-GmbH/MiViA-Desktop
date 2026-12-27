@@ -1,3 +1,5 @@
+use serde::{Deserialize, Serialize};
+use serde_plain::{derive_display_from_serialize, derive_fromstr_from_deserialize};
 use std::ops::Range;
 
 use crate::computation::ComputationState;
@@ -35,7 +37,8 @@ fn version_numbers(version: &str) -> Vec<u64> {
         .collect()
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum OmittedReason {
     Failed,
     Rejected,
@@ -44,27 +47,24 @@ pub enum OmittedReason {
     Cancelled,
 }
 
-impl OmittedReason {
-    pub const ALL: [Self; 5] = [
-        Self::Failed,
-        Self::Rejected,
-        Self::Unavailable,
-        Self::Lost,
-        Self::Cancelled,
-    ];
+derive_display_from_serialize!(OmittedReason);
+derive_fromstr_from_deserialize!(OmittedReason);
 
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::Failed => "FAILED",
-            Self::Rejected => "REJECTED",
-            Self::Unavailable => "UNAVAILABLE",
-            Self::Lost => "LOST",
-            Self::Cancelled => "CANCELLED",
-        }
-    }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OmittedImage {
+    pub label: String,
+    pub reason: OmittedReason,
+}
 
-    pub fn from_code(code: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|reason| reason.code() == code)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PartNumber {
+    pub number: u32,
+    pub count: u32,
+}
+
+impl PartNumber {
+    pub const fn is_one_of_many(self) -> bool {
+        self.count > 1
     }
 }
 
@@ -88,7 +88,8 @@ pub const fn membership(state: ComputationState, file_rejected: bool) -> Members
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SaveProblem {
     Unreachable,
     Denied,
@@ -97,17 +98,7 @@ pub enum SaveProblem {
     Moved,
 }
 
-impl SaveProblem {
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::Unreachable => "unreachable",
-            Self::Denied => "denied",
-            Self::DiskFull => "disk_full",
-            Self::Busy => "busy",
-            Self::Moved => "moved",
-        }
-    }
-}
+derive_display_from_serialize!(SaveProblem);
 
 pub fn split_parts(members: usize) -> Vec<Range<usize>> {
     (0..members.div_ceil(MAX_PART_MEMBERS))
@@ -185,7 +176,9 @@ impl PartState {
                 },
             )
             | (Self::Failed(_), E::TryAgain) => Ok(Self::Requested),
-            (Self::Requested, E::BadContent) => Ok(Self::Failed(PartFailure::Contract)),
+            (Self::Requested | Self::NotSaved, E::BadContent) => {
+                Ok(Self::Failed(PartFailure::Contract))
+            }
             (Self::Requested, E::NothingLeft) => Ok(Self::Failed(PartFailure::NothingLeft)),
             (Self::Requested | Self::NotSaved, E::SaveFailed(error)) => Ok(save_failed(error)),
             (Self::NotSaved, E::Discard) => Ok(Self::Failed(PartFailure::Discarded)),

@@ -1,8 +1,9 @@
 use mivia_domain::ids::{BatchId, ComputationId, Fingerprint, ReportId, ReportPartId, Timestamp};
 use mivia_domain::naming::Language;
-use mivia_domain::output::{Format, ProbeResult, ReportFolder};
+use mivia_domain::output::{Format, ProbeResult, ReportHome};
 use mivia_domain::path::WinPath;
-use mivia_domain::report::{OmittedReason, PartEvent, PartState, SaveError};
+use mivia_domain::report::{OmittedImage, PartEvent, PartNumber, PartState, SaveError};
+use serde::Deserialize;
 
 use super::TxError;
 use crate::fs::Staged;
@@ -18,7 +19,7 @@ pub struct NewReport {
     pub members: Vec<(ComputationId, String)>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct WaitingReport {
     pub id: ReportId,
     pub settings_json: String,
@@ -35,21 +36,27 @@ pub struct ReportSpec {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReportMember {
+    pub job_id: String,
+    pub label: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RequestRow {
     pub id: ReportPartId,
     pub format: Format,
-    pub part: (u32, u32),
+    pub part: PartNumber,
     pub language: Language,
     pub include_images: bool,
     pub decimal_comma: bool,
     pub timezone: String,
-    pub members: Vec<(String, String)>,
-    pub omitted: Vec<(String, OmittedReason)>,
+    pub members: Vec<ReportMember>,
+    pub omitted: Vec<OmittedImage>,
     pub attempts: u32,
     pub replaces: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct PollRow {
     pub id: ReportPartId,
     pub server_id: String,
@@ -63,14 +70,13 @@ pub struct PollRow {
 pub struct SaveRow {
     pub id: ReportPartId,
     pub format: Format,
-    pub part: (u32, u32),
+    pub part: PartNumber,
     pub language: Language,
     pub label: String,
     pub closed_at: Timestamp,
     pub analysis_json: String,
     pub variant_json: Option<String>,
-    pub root: Option<WinPath>,
-    pub report_folder: Option<ReportFolder>,
+    pub home: Option<ReportHome>,
     pub probe: Option<ProbeResult>,
     pub first_member: Option<WinPath>,
     pub staging: WinPath,
@@ -80,12 +86,20 @@ pub struct SaveRow {
     pub update: Option<u32>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct SavedFile {
     pub path: WinPath,
     pub size: u64,
     pub sha256: Fingerprint,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnreadablePart {
+    pub id: ReportPartId,
+    pub problem: String,
+}
+
+pub type Readable<T> = Result<T, UnreadablePart>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rerequest {
@@ -107,7 +121,7 @@ pub trait ReportRepo {
     fn waiting(&mut self) -> Result<Vec<WaitingReport>, TxError>;
     fn build(&mut self, id: ReportId, spec: &ReportSpec, now: Timestamp) -> Result<u32, TxError>;
     fn in_flight(&mut self) -> Result<bool, TxError>;
-    fn next_request(&mut self, now: Timestamp) -> Result<Option<RequestRow>, TxError>;
+    fn next_request(&mut self, now: Timestamp) -> Result<Option<Readable<RequestRow>>, TxError>;
     fn begin_request(&mut self, id: ReportPartId, now: Timestamp) -> Result<(), TxError>;
     fn requested(
         &mut self,
@@ -121,7 +135,7 @@ pub trait ReportRepo {
         at: Timestamp,
         attempts: u32,
     ) -> Result<(), TxError>;
-    fn poll_due(&mut self, now: Timestamp) -> Result<Vec<PollRow>, TxError>;
+    fn poll_due(&mut self, now: Timestamp) -> Result<Vec<Readable<PollRow>>, TxError>;
     fn next_poll(&mut self) -> Result<Option<Timestamp>, TxError>;
     fn set_poll(&mut self, id: ReportPartId, at: Timestamp) -> Result<(), TxError>;
     fn rerequest(
@@ -138,7 +152,7 @@ pub trait ReportRepo {
         staging: &WinPath,
         staged: &Staged,
     ) -> Result<(), TxError>;
-    fn save_due(&mut self, now: Timestamp) -> Result<Vec<SaveRow>, TxError>;
+    fn save_due(&mut self, now: Timestamp) -> Result<Vec<Readable<SaveRow>>, TxError>;
     fn save_row(&mut self, id: ReportPartId) -> Result<SaveRow, TxError>;
     fn next_save(&mut self) -> Result<Option<Timestamp>, TxError>;
     fn intend(&mut self, id: ReportPartId, path: &WinPath) -> Result<(), TxError>;

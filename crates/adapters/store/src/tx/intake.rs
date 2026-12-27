@@ -1,17 +1,17 @@
 use mivia_domain::computation::ComputationEvent;
 use mivia_domain::ids::{BatchId, ComputationId, FolderId, ModelChoice, SourceFileId, Timestamp};
+use mivia_domain::path::WinPath;
 use mivia_domain::source_file::{SourceFileEvent, SourceFileState};
 use mivia_ports::store::intake::{Detected, Detection, Member};
 use mivia_ports::store::{
     BatchModelChoice, BatchRepo, ComputationRepo, NewBatch, NewSourceFile, Origin, SourceFileRepo,
     TxError,
 };
-use rusqlite::{OptionalExtension, Row, params};
+use rusqlite::params;
+use serde::Deserialize;
 
 use super::SqlTx;
-use crate::codec::{SOURCE_STATES, decode, parse_path, source_state};
-use crate::errors::SqlResult;
-use crate::sql;
+use crate::codec::{SOURCE_STATES, decode, source_state};
 
 pub(super) struct Seed<'a> {
     pub(super) folder: FolderId,
@@ -21,116 +21,81 @@ pub(super) struct Seed<'a> {
     pub(super) app_version: &'a str,
 }
 
-type RawMember = (i64, i64, String, String, Option<String>, i64, i64);
-
-fn raw_member(row: &Row<'_>) -> rusqlite::Result<RawMember> {
-    Ok((
-        row.get(0)?,
-        row.get(1)?,
-        row.get(2)?,
-        row.get(3)?,
-        row.get(4)?,
-        row.get(5)?,
-        row.get(6)?,
-    ))
+#[derive(Deserialize)]
+struct MemberRecord {
+    id: SourceFileId,
+    series: BatchId,
+    path: WinPath,
+    state: String,
+    reason: Option<String>,
+    size: u64,
+    mtime: Timestamp,
 }
 
-fn member(raw: RawMember) -> Result<Member, TxError> {
-    let (id, batch, path, state, reason, size, mtime) = raw;
-    Ok(Member {
-        id: SourceFileId(id),
-        batch_id: BatchId(batch),
-        path: parse_path(&path)?,
-        state: decode(
-            "source file",
-            &SOURCE_STATES,
-            source_state,
-            (&state, reason.as_deref()),
-        )?,
-        size: u64::try_from(size).unwrap_or_default(),
-        mtime: Timestamp(mtime),
-    })
+impl MemberRecord {
+    fn into_member(self) -> Result<Member, TxError> {
+        let stored = (self.state.as_str(), self.reason.as_deref());
+        Ok(Member {
+            id: self.id,
+            batch_id: self.series,
+            path: self.path,
+            state: decode("source file", &SOURCE_STATES, source_state, stored)?,
+            size: self.size,
+            mtime: self.mtime,
+        })
+    }
 }
 
 impl SqlTx<'_> {
     pub(super) fn live_members_of(&self, folder: FolderId) -> Result<Vec<Member>, TxError> {
-        let raws = self
-            .tx
-            .prepare_cached(sql::LIVE_MEMBERS)
-            .and_then(|mut statement| {
-                statement
-                    .query_map(params![self.account(), folder.0], raw_member)?
-                    .collect::<rusqlite::Result<Vec<_>>>()
-            })
-            .tx()?;
-        raws.into_iter().map(member).collect()
+        self.records(sql!("intake/live_members"), [self.account(), folder.0])?
+            .into_iter()
+            .map(MemberRecord::into_member)
+            .collect()
     }
 
     pub(super) fn touch_batch(&self, batch: i64, at: Timestamp) -> Result<(), TxError> {
-        self.tx
-            .prepare_cached(
-                "UPDATE batch SET last_member_at = max(ifnull(last_member_at, 0), ?2) \
-                 WHERE id = ?1 AND open = 1",
-            )
-            .and_then(|mut statement| statement.execute(params![batch, at.0]))
-            .tx()
-            .map(drop)
+        self.run(sql!("intake/touch_series"), params![batch, at.0])
     }
 
     pub(super) fn batch_of(&self, id: SourceFileId) -> Result<i64, TxError> {
-        self.tx
-            .query_row(
-                "SELECT batch_id FROM source_file WHERE id = ?1 AND account_id = ?2",
-                [id.0, self.account()],
-                |row| row.get(0),
-            )
-            .tx()
+        self.value(
+            "SELECT batch_id FROM source_file WHERE id = ?1 AND account_id = ?2",
+            [id.0, self.account()],
+        )?
+        .ok_or(TxError::NotFound)
     }
 
     fn folder_choices(&self, folder: FolderId) -> Result<Vec<BatchModelChoice>, TxError> {
-        let mut statement = self.tx.prepare_cached(sql::FOLDER_CHOICES).tx()?;
-        statement
-            .query_map([folder.0], |row| {
-                Ok(BatchModelChoice {
-                    choice: ModelChoice {
-                        model_id: row.get(0)?,
-                        customization_id: row.get(1)?,
-                    },
-                    names_json: "{}".to_owned(),
-                    model_version: None,
-                })
+        let choices: Vec<ModelChoice> = self.records(sql!("intake/folder_choices"), [folder.0])?;
+        Ok(choices
+            .into_iter()
+            .map(|choice| BatchModelChoice {
+                choice,
+                names_json: "{}".to_owned(),
+                model_version: None,
             })
-            .and_then(Iterator::collect)
-            .tx()
+            .collect())
     }
 
     pub(super) fn open_series(&mut self, seed: &Seed<'_>) -> Result<BatchId, TxError> {
-        let found: Option<i64> = self
-            .tx
-            .prepare_cached(sql::OPEN_BATCH_BY_KEY)
-            .and_then(|mut statement| {
-                statement
-                    .query_row(params![self.account(), seed.key], |row| row.get(0))
-                    .optional()
-            })
-            .tx()?;
+        let found: Option<i64> = self.value(
+            sql!("intake/open_batch_by_key"),
+            params![self.account(), seed.key],
+        )?;
         if let Some(id) = found {
             return Ok(BatchId(id));
         }
-        let report_settings: String = self
-            .tx
-            .query_row(
-                "SELECT report_settings FROM watched_folder WHERE id = ?1",
-                [seed.folder.0],
-                |row| row.get(0),
-            )
-            .tx()?;
+        let report_settings: Option<String> = self.value(
+            "SELECT report_settings FROM watched_folder WHERE id = ?1",
+            [seed.folder.0],
+        )?;
         let batch = NewBatch {
             origin: Origin::Folder(seed.folder),
             batch_key: seed.key.to_owned(),
             label: seed.label.to_owned(),
             opened_at: seed.opened_at,
-            report_settings_json: report_settings,
+            report_settings_json: report_settings.ok_or(TxError::NotFound)?,
             app_version: seed.app_version.to_owned(),
             model_choices: self.folder_choices(seed.folder)?,
         };
@@ -138,7 +103,7 @@ impl SqlTx<'_> {
     }
 
     pub(super) fn cancel_work(&mut self, id: SourceFileId, now: Timestamp) -> Result<(), TxError> {
-        let ids: Vec<i64> = self.column(sql::OPEN_COMPUTATIONS_OF_FILE, [id.0])?;
+        let ids: Vec<i64> = self.column(sql!("intake/open_computations_of_file"), [id.0])?;
         for computation in ids {
             ComputationRepo::apply(
                 self,
@@ -147,10 +112,7 @@ impl SqlTx<'_> {
                 now,
             )?;
         }
-        self.tx
-            .execute(sql::RELEASE_LEDGER_OF_FILE, [id.0])
-            .tx()
-            .map(drop)
+        self.run(sql!("intake/release_ledger_of_file"), [id.0])
     }
 
     pub(super) fn detect_file(&mut self, detection: &Detection) -> Result<Detected, TxError> {
@@ -173,18 +135,12 @@ impl SqlTx<'_> {
             },
         )?;
         self.touch_batch(batch_id.0, detection.activity)?;
-        let files: u32 = self
-            .tx
-            .query_row(
-                "SELECT files FROM batch WHERE id = ?1",
-                [batch_id.0],
-                |row| row.get(0),
-            )
-            .tx()?;
+        let files: Option<u32> =
+            self.value("SELECT files FROM batch WHERE id = ?1", [batch_id.0])?;
         Ok(Detected {
             id,
             batch: batch_id,
-            files,
+            files: files.ok_or(TxError::NotFound)?,
         })
     }
 

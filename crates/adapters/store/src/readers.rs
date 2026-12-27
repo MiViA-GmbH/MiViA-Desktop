@@ -7,6 +7,7 @@ use tokio::sync::Mutex;
 
 use crate::config::configure_reader;
 use crate::errors::{SqlResult, call_error};
+use crate::read::Read;
 
 type Slot = Mutex<Option<tokio_rusqlite::Connection>>;
 
@@ -46,7 +47,7 @@ impl Readers {
 
     pub(crate) async fn read<R: Send + 'static>(
         &self,
-        work: impl FnOnce(&Transaction<'_>, String) -> rusqlite::Result<R> + Send + 'static,
+        work: impl FnOnce(&Transaction<'_>, String) -> Read<R> + Send + 'static,
     ) -> Result<R, StoreError> {
         let (slot, conn) = self.connection().await?;
         let value = conn

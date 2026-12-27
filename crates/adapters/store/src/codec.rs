@@ -1,12 +1,14 @@
-use mivia_domain::batch::ClosureReason;
+use std::str::FromStr;
+
 use mivia_domain::computation::{ComputationState, FailReason};
 use mivia_domain::hold::{HoldReason, KeyProblem, LicenseScope, NetworkBlock};
-use mivia_domain::label::LabelRule;
 use mivia_domain::output::ReportFolder;
 use mivia_domain::path::WinPath;
 use mivia_domain::report::{PartFailure, PartState};
 use mivia_domain::source_file::{RejectReason, SourceFileState, UnreadableReason};
 use mivia_ports::store::TxError;
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer};
 
 pub(crate) type Coded = (&'static str, Option<&'static str>);
 
@@ -57,6 +59,11 @@ pub(crate) fn parse_hold_reason(text: &str) -> Result<HoldReason, TxError> {
         .into_iter()
         .find(|reason| hold_reason(*reason) == text)
         .ok_or_else(|| corrupt("hold", text, None))
+}
+
+pub(crate) fn stored_hold<'de, D: Deserializer<'de>>(source: D) -> Result<HoldReason, D::Error> {
+    let text = String::deserialize(source)?;
+    parse_hold_reason(&text).map_err(|_| D::Error::custom("unknown hold"))
 }
 
 pub(crate) const fn source_state(state: SourceFileState) -> Coded {
@@ -129,42 +136,23 @@ const fn part_failure(failure: PartFailure) -> &'static str {
     }
 }
 
+#[derive(Deserialize)]
+pub(crate) struct StoredState {
+    pub(crate) series: i64,
+    pub(crate) state: String,
+    pub(crate) reason: Option<String>,
+}
+
 pub(crate) fn decode<T: Copy>(
     what: &str,
     all: &[T],
     encode: fn(T) -> Coded,
-    stored: (&str, Option<&str>),
+    (state, reason): (&str, Option<&str>),
 ) -> Result<T, TxError> {
     all.iter()
         .copied()
-        .find(|candidate| encode(*candidate) == stored)
-        .ok_or_else(|| corrupt(what, stored.0, stored.1))
-}
-
-pub(crate) const fn closure_reason(reason: ClosureReason) -> &'static str {
-    match reason {
-        ClosureReason::QuietPeriod => "quiet_period",
-        ClosureReason::Cap => "cap",
-        ClosureReason::Manual => "manual",
-        ClosureReason::Restart => "restart",
-        ClosureReason::AccountSwitch => "account_switch",
-        ClosureReason::OneOff => "one_off",
-    }
-}
-
-pub(crate) const fn label_rule(rule: LabelRule) -> &'static str {
-    match rule {
-        LabelRule::Auto => "auto",
-        LabelRule::Range => "range",
-        LabelRule::Folder => "folder",
-    }
-}
-
-pub(crate) fn parse_label_rule(text: &str) -> Result<LabelRule, TxError> {
-    [LabelRule::Auto, LabelRule::Range, LabelRule::Folder]
-        .into_iter()
-        .find(|rule| label_rule(*rule) == text)
-        .ok_or_else(|| corrupt("label rule", text, None))
+        .find(|candidate| encode(*candidate) == (state, reason))
+        .ok_or_else(|| corrupt(what, state, reason))
 }
 
 pub(crate) fn report_folder_columns(
@@ -194,13 +182,19 @@ pub(crate) fn parse_path(text: &str) -> Result<WinPath, TxError> {
     WinPath::parse(text).map_err(|_| corrupt("path", text, None))
 }
 
-pub(crate) fn root_of(folder: Option<&str>, file: &WinPath) -> Result<WinPath, TxError> {
-    match folder {
-        Some(text) => parse_path(text),
-        None => file
-            .parent()
-            .ok_or_else(|| corrupt("path", &file.to_string(), None)),
-    }
+pub(crate) fn known_code<'de, D, T>(source: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: FromStr,
+{
+    let code = Option::<String>::deserialize(source)?;
+    Ok(code.and_then(|code| code.parse().ok()))
+}
+
+pub(crate) fn root_of(folder: Option<WinPath>, file: &WinPath) -> Result<WinPath, TxError> {
+    folder
+        .or_else(|| file.parent())
+        .ok_or_else(|| corrupt("path", &file.to_string(), None))
 }
 
 pub(crate) const SOURCE_STATES: [SourceFileState; 15] = [

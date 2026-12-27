@@ -6,12 +6,12 @@ use mivia_ports::ipc::history::HistoryFilter;
 use mivia_ports::queries::Queries;
 use mivia_ports::store::{AccountScope, StoreError, StoreExt, TxError};
 use mivia_store::{
-    OpenError, RestoreError, SqliteStore, StoreConfig, quarantine_corrupt, restore_backup,
+    Health, OpenError, RestoreError, SqliteStore, StoreConfig, quarantine_corrupt, restore_backup,
     verify_backup,
 };
 use rusqlite::Connection;
 
-use crate::common::{Recorder, account, closed_batch, db_path, fixture};
+use crate::common::{Recorder, account, closed_batch, db_path, fixture, seed};
 
 fn pragma(conn: &Connection, name: &str) -> String {
     conn.query_row(&format!("PRAGMA {name}"), [], |row| {
@@ -178,7 +178,7 @@ async fn backups_verify_restore_and_quarantine() {
         .write(move |tx| Ok(closed_batch(tx, scope, "Probe 1")))
         .await
         .unwrap();
-    assert_eq!(fx.store.quick_check().await.unwrap(), Vec::<String>::new());
+    assert_eq!(fx.store.check().await.unwrap(), Health::Good);
     let backups = fx.dir.path().join("backups");
     std::fs::create_dir(&backups).unwrap();
     fx.store
@@ -266,4 +266,93 @@ fn daily_retention_keeps_seven_days_and_six_months() {
             "2026-09-30",
         ]
     );
+}
+
+#[tokio::test]
+async fn a_damaged_file_is_told_apart_from_other_failures() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = db_path(dir.path());
+    std::fs::write(&path, vec![7; 8192]).unwrap();
+    let opened = SqliteStore::open(
+        &path,
+        StoreConfig::for_tests(),
+        Arc::new(Recorder::default()),
+    )
+    .await;
+    assert!(matches!(opened.err(), Some(OpenError::Corrupt(_))));
+}
+
+async fn fresh(path: &std::path::Path) -> Result<SqliteStore, OpenError> {
+    let observer = Arc::new(Recorder::default());
+    SqliteStore::open(path, StoreConfig::for_tests(), observer).await
+}
+
+#[tokio::test]
+async fn an_interrupted_restore_is_finished_by_the_next_start() {
+    let fx = fixture(StoreConfig::for_tests()).await;
+    seed(&fx.store, |tx| {
+        account(tx, "a");
+    })
+    .await;
+    let path = db_path(fx.dir.path());
+    let staged = fx.dir.path().join("mivia.db.restore-tmp");
+    fx.store.backup_into(staged).await.unwrap();
+    fx.store.close().await.unwrap();
+    std::fs::remove_file(&path).unwrap();
+    let store = fresh(&path).await.unwrap();
+    let active = store.write(|tx| tx.accounts().find("https://app.mivia.ai", "a"));
+    assert!(active.await.unwrap().is_some());
+}
+
+#[tokio::test]
+async fn a_backup_from_before_an_update_is_accepted_and_migrated() {
+    let dir = tempfile::tempdir().unwrap();
+    let old = dir.path().join("old.db");
+    let conn = Connection::open(&old).unwrap();
+    conn.execute_batch(include_str!("../migrations/0001_init.sql"))
+        .unwrap();
+    conn.pragma_update(None, "user_version", 1).unwrap();
+    drop(conn);
+    assert_eq!(verify_backup(&old), Ok(1));
+    let path = db_path(dir.path());
+    std::fs::write(&path, b"damaged").unwrap();
+    restore_backup(&old, &path, Timestamp(1)).unwrap();
+    assert_eq!(
+        fresh(&path).await.unwrap().check().await.unwrap(),
+        Health::Good
+    );
+}
+
+#[tokio::test]
+async fn a_backup_from_before_an_update_can_be_restored_in_the_running_app() {
+    let fx = fixture(StoreConfig::for_tests()).await;
+    let old = fx.dir.path().join("old.db");
+    let conn = Connection::open(&old).unwrap();
+    conn.execute_batch(include_str!("../migrations/0001_init.sql"))
+        .unwrap();
+    conn.pragma_update(None, "user_version", 1).unwrap();
+    drop(conn);
+    fx.store.restore_from(old, Timestamp(1)).await.unwrap();
+    seed(&fx.store, |tx| {
+        account(tx, "a");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn damage_is_recognised_while_an_update_of_the_data_is_pending() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = db_path(dir.path());
+    let conn = Connection::open(&path).unwrap();
+    conn.execute_batch(include_str!("../migrations/0001_init.sql"))
+        .unwrap();
+    conn.pragma_update(None, "user_version", 1).unwrap();
+    drop(conn);
+    let mut bytes = std::fs::read(&path).unwrap();
+    for page in 2..20 {
+        bytes[page * 4096..page * 4096 + 64].fill(0xFF);
+    }
+    std::fs::write(&path, bytes).unwrap();
+    let opened = fresh(&path).await.err();
+    assert!(matches!(opened, Some(OpenError::Corrupt(_))), "{opened:?}");
 }

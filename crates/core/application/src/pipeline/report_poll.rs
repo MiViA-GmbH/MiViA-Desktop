@@ -23,7 +23,15 @@ impl Pipeline {
         let rows = self
             .write(move |tx, scope| tx.reports(scope).poll_due(now))
             .await?;
-        for row in &rows {
+        let any = !rows.is_empty();
+        for row in rows {
+            let row = &match row {
+                Ok(row) => row,
+                Err(part) => {
+                    self.set_aside(part).await?;
+                    continue;
+                }
+            };
             let next = match self.ports.server.report_status(&row.server_id).await {
                 Ok(progress) => progressed(row, progress, self.now()),
                 Err(error) => self.status_failed(row, &error).await?,
@@ -35,7 +43,7 @@ impl Pipeline {
             };
             self.settle_part(row, next).await?;
         }
-        Ok(!rows.is_empty())
+        Ok(any)
     }
 
     async fn status_failed(

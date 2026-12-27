@@ -1,91 +1,69 @@
 use mivia_domain::history::{SearchTerm, matches};
 use mivia_domain::path::WinPath;
 use mivia_ports::ipc::history::{HistoryMatch, HistoryRow, MatchKind};
-use mivia_ports::ipc::views::{BatchSummary, OriginView};
+use mivia_ports::ipc::screens::AnalysisView;
 use mivia_ports::store::AccountScope;
-use mivia_ports::time::parse_iso_utc;
 use rusqlite::Transaction;
 
-use crate::history::status_ok;
-use crate::queries::summaries;
+use crate::history::{Problems, status_ok};
+use crate::read::{self, Read};
 use crate::screens;
-use crate::sql::history::{self as sql, Plan};
-use crate::sql::{self as base, screens as screen_sql};
+use crate::series::{self, Series};
+use crate::sql::history::Plan;
 
-fn head_accepts(
-    plan: &Plan<'_>,
-    row: &HistoryRow,
-    term: Option<&SearchTerm>,
-    labels: &[String],
-) -> bool {
-    let summary = &row.summary;
-    let counts = &summary.counts;
-    let folder = match &summary.origin {
-        OriginView::Folder { folder_id } => folder_id.parse().ok(),
-        OriginView::OneOff => None,
+fn head_accepts(plan: &Plan<'_>, series: &Series, analyses: &[AnalysisView], found: bool) -> bool {
+    let problems = Problems {
+        images: series.problems.into(),
+        reports: series.reports_problem.into(),
+        stale_reports: series.reports_stale.into(),
     };
-    let problems = (
-        i64::from(counts.problems),
-        i64::from(counts.reports_problem),
-        i64::from(counts.reports_stale),
-    );
-    let opened = summary_time(&summary.opened_at);
+    let model = plan.filter.analysis.as_ref();
     let checks = [
-        plan.folder.is_none_or(|wanted| folder == Some(wanted)),
-        !plan.filter.manual || folder.is_none(),
-        plan.filter
-            .analysis
-            .as_ref()
-            .is_none_or(|model| row.analyses.iter().any(|a| &a.model_id == model)),
+        plan.folder
+            .is_none_or(|wanted| series.folder_id == Some(wanted)),
+        !plan.filter.manual || series.folder_id.is_none(),
+        model.is_none_or(|model| analyses.iter().any(|a| &a.model_id == model)),
         status_ok(plan.filter.status, problems, 1),
-        plan.range.is_none_or(|(_, to)| opened <= to),
-        term.is_none_or(|term| {
-            matches(term, &summary.label) || labels.iter().any(|l| matches(term, l))
-        }),
+        plan.range.is_none_or(|(_, to)| series.opened_at.0 <= to),
+        found,
     ];
     checks.into_iter().all(|check| check)
 }
 
-fn summary_time(iso: &str) -> i64 {
-    parse_iso_utc(iso).map_or(0, |at| at.0)
-}
-
-pub(crate) fn row(
+pub(crate) fn rows(
     tx: &Transaction<'_>,
-    summary: BatchSummary,
+    series: Vec<Series>,
     term: Option<&SearchTerm>,
-) -> rusqlite::Result<HistoryRow> {
-    let id: i64 = summary.id.parse().unwrap_or_default();
-    let saved: Option<i64> = tx
-        .prepare_cached(screen_sql::LATEST_SAVED_PART)?
-        .query_row([id], |row| row.get(0))?;
-    Ok(HistoryRow {
-        analyses: screens::analyses(tx, id)?,
-        matched: term
-            .map(|term| matched(tx, id, &summary.label, term))
-            .transpose()?
-            .flatten(),
-        saved_part: saved.map(|part| part.to_string()),
-        summary,
-    })
-}
-
-fn texts(tx: &Transaction<'_>, query: &str, batch: i64) -> rusqlite::Result<Vec<String>> {
-    tx.prepare_cached(query)?
-        .query_map([batch], |row| row.get(0))?
+) -> Read<Vec<HistoryRow>> {
+    let ids: Vec<i64> = series.iter().map(|series| series.id).collect();
+    let mut analyses = screens::analyses(tx, &ids)?;
+    let mut saved_parts = screens::latest_saved_parts(tx, &ids)?;
+    series
+        .into_iter()
+        .map(|series| {
+            let matched = match term {
+                Some(term) => matched(tx, &series, term)?,
+                None => None,
+            };
+            Ok(HistoryRow {
+                analyses: analyses.remove(&series.id).unwrap_or_default(),
+                matched,
+                saved_part: saved_parts.remove(&series.id),
+                summary: series.into(),
+            })
+        })
         .collect()
 }
 
-fn matched(
-    tx: &Transaction<'_>,
-    batch: i64,
-    label: &str,
-    term: &SearchTerm,
-) -> rusqlite::Result<Option<HistoryMatch>> {
-    if matches(term, label) {
+fn image_names(tx: &Transaction<'_>, series: i64) -> Read<Vec<String>> {
+    read::column(tx, sql!("history/member_labels"), [series])
+}
+
+fn matched(tx: &Transaction<'_>, series: &Series, term: &SearchTerm) -> Read<Option<HistoryMatch>> {
+    if matches(term, &series.label) {
         return Ok(None);
     }
-    let image = texts(tx, sql::MEMBER_LABELS, batch)?
+    let image = image_names(tx, series.id)?
         .into_iter()
         .find(|name| matches(term, name))
         .map(|name| HistoryMatch {
@@ -95,7 +73,8 @@ fn matched(
     if image.is_some() {
         return Ok(image);
     }
-    Ok(texts(tx, sql::SAVED_FILES, batch)?
+    let files: Vec<String> = read::column(tx, sql!("history/saved_files"), [series.id])?;
+    Ok(files
         .into_iter()
         .filter_map(|path| WinPath::parse(&path).ok()?.file_name().map(str::to_owned))
         .find(|name| matches(term, name))
@@ -105,47 +84,41 @@ fn matched(
         }))
 }
 
-pub(crate) fn by_id(
-    tx: &Transaction<'_>,
-    scope: AccountScope,
-    id: i64,
-) -> rusqlite::Result<Option<BatchSummary>> {
-    Ok(summaries(tx, &base::batch_by_id(), [scope.0.0, id])?
-        .into_iter()
-        .next()
-        .map(|(summary, _)| summary))
-}
-
 pub(crate) fn head(
     tx: &Transaction<'_>,
     plan: &Plan<'_>,
     term: Option<&SearchTerm>,
-) -> rusqlite::Result<Vec<HistoryRow>> {
-    let open = summaries(tx, &base::history_head(), [plan.account])?;
-    let mut rows = Vec::new();
-    for (summary, _) in open {
-        let id: i64 = summary.id.parse().unwrap_or_default();
-        let labels = match term {
-            Some(_) => texts(tx, sql::MEMBER_LABELS, id)?,
-            None => Vec::new(),
+) -> Read<Vec<HistoryRow>> {
+    let mut accepted = Vec::new();
+    for series in series::list(tx, sql!("history/history_head"), [plan.account])? {
+        let found = match term {
+            Some(term) => {
+                matches(term, &series.label)
+                    || image_names(tx, series.id)?
+                        .iter()
+                        .any(|name| matches(term, name))
+            }
+            None => true,
         };
-        let row = row(tx, summary, None)?;
-        if head_accepts(plan, &row, term, &labels) {
-            rows.push(row);
+        let analyses = screens::analyses_of(tx, series.id)?;
+        if head_accepts(plan, &series, &analyses, found) {
+            accepted.push(series);
         }
     }
-    Ok(rows)
+    rows(tx, accepted, None)
 }
 
 pub(crate) fn report_id_matches(
     tx: &Transaction<'_>,
     scope: AccountScope,
     term: Option<&SearchTerm>,
-) -> rusqlite::Result<Vec<i64>> {
+) -> Read<Vec<i64>> {
     let Some(prefix) = term.and_then(|term| term.report_id_prefix.clone()) else {
         return Ok(Vec::new());
     };
-    tx.prepare_cached(sql::REPORT_ID_MATCHES)?
-        .query_map(rusqlite::params![scope.0.0, prefix], |row| row.get(0))?
-        .collect()
+    read::column(
+        tx,
+        sql!("history/report_id_matches"),
+        rusqlite::params![scope.0.0, prefix],
+    )
 }

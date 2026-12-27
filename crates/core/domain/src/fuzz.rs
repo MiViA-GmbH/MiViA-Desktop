@@ -9,6 +9,7 @@ use crate::naming::{
     ReportName, Stamp, ZIP_PATH_MAX, report_name as build_name, stamp,
 };
 use crate::natural::compare;
+use crate::report::PartNumber;
 use crate::sanitise::{is_hidden_format, is_reserved, sanitise_field};
 
 const FORBIDDEN: &[char] = &['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
@@ -20,7 +21,7 @@ const STAMP: Stamp = Stamp {
     minute: 32,
 };
 
-pub fn report_name(data: &[u8]) -> Result<(), String> {
+pub fn report_name(data: &[u8]) -> Result<String, String> {
     let flags = data.first().copied().unwrap_or_default();
     let text = String::from_utf8_lossy(data.get(1..).unwrap_or_default());
     let mut fields = text.split('\0');
@@ -34,7 +35,10 @@ pub fn report_name(data: &[u8]) -> Result<(), String> {
         label,
         analysis,
         variant,
-        part: (flags & 2 == 2).then_some((u32::from(flags % 7) + 1, 12)),
+        part: (flags & 2 == 2).then_some(PartNumber {
+            number: u32::from(flags % 7) + 1,
+            count: 12,
+        }),
         update: (flags & 4 == 4).then_some(u32::from(flags % 3) + 1),
         data: flags & 8 == 8,
         language: if flags & 16 == 16 {
@@ -43,14 +47,20 @@ pub fn report_name(data: &[u8]) -> Result<(), String> {
             Language::En
         },
     };
-    check_report_name(&parts, usize::from(flags))
+    let folder_utf16 = usize::from(flags);
+    let name = build_name(&parts, folder_utf16);
+    check_report_name(&parts, folder_utf16, &name)?;
+    Ok(name.file_name(None))
 }
 
-pub fn check_report_name(parts: &NameParts<'_>, folder_utf16: usize) -> Result<(), String> {
-    let name = build_name(parts, folder_utf16);
+pub fn check_report_name(
+    parts: &NameParts<'_>,
+    folder_utf16: usize,
+    name: &ReportName,
+) -> Result<(), String> {
     let plain = name.file_name(None);
-    let mut checks = text_checks(&name, &plain).to_vec();
-    checks.extend(shape_checks(parts, folder_utf16, &name, &plain));
+    let mut checks = text_checks(name, &plain).to_vec();
+    checks.extend(shape_checks(parts, folder_utf16, name, &plain));
     first_failure(&checks, &plain)
 }
 
@@ -92,7 +102,7 @@ fn shape_checks(
     };
     let part_shown = parts
         .part
-        .is_none_or(|(_, count)| count < 2 || plain.contains(part_word));
+        .is_none_or(|part| !part.is_one_of_many() || plain.contains(part_word));
     let analysis = sanitise_field(parts.analysis);
     [
         (

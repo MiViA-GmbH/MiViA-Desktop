@@ -4,12 +4,18 @@ use async_trait::async_trait;
 use mivia_domain::ids::Timestamp;
 use mivia_domain::naming::Stamp;
 use mivia_ports::clock::Clock;
-use mivia_ports::time::utc_stamp;
+use mivia_ports::time::{offset_minutes, utc_stamp};
 
 use crate::ffi;
 
 #[derive(Default)]
 pub struct SystemClock;
+
+impl SystemClock {
+    pub fn offset_minutes(&self, at: Timestamp) -> i64 {
+        offset_minutes(self.local_stamp(at), utc_stamp(at))
+    }
+}
 
 #[async_trait]
 impl Clock for SystemClock {

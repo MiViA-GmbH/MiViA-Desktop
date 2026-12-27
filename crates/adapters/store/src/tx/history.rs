@@ -10,70 +10,53 @@ use mivia_ports::store::history::{
     DeleteRequest, Deletion, HistoryRepo, MemberCandidate, MoveSet, Moved, NewCustomReport,
     NewEvent, Trigger,
 };
-use rusqlite::{OptionalExtension, Row, params};
+use rusqlite::params;
+use serde::Deserialize;
 
 use super::SqlTx;
 use super::batches::write_search_doc;
 use crate::codec::{COMPUTATION_STATES, computation_state, decode};
 use crate::errors::SqlResult;
-use crate::sql::history as sql;
 
-const INSERT_EVENT: &str = "INSERT INTO history_event (at, tz, windows_user, account_id, \
-     batch_id, report_id, action, trigger, before_json, after_json) \
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)";
-
-const SAVED_PART: &str = "SELECT r.batch_id, r.id, json_object('part', p.part_no, \
-     'parts', p.part_count, 'format', p.format, 'sha256', lower(hex(p.sha256)), 'size', p.size, \
-     'appVersion', p.app_version, 'serverVersion', p.server_version, \
-     'serverReportId', p.server_report_id) FROM report_part p \
-     JOIN report r ON r.id = p.report_id WHERE p.id = ?1";
-
-const CANDIDATES: &str = "SELECT c.id, c.batch_id, c.model_choice_key, s.label, s.arrival_seq, \
-     c.state, c.reason, s.state = 'rejected', c.done_at FROM computation c \
-     INDEXED BY computation_by_batch JOIN source_file s ON s.id = c.source_file_id \
-     WHERE c.batch_id = ?1 AND c.account_id = ?2";
-
-type RawCandidate = (
-    i64,
-    i64,
-    String,
-    String,
-    i64,
-    (String, Option<String>),
-    bool,
-    Option<i64>,
-);
-
-fn raw_candidate(row: &Row<'_>) -> rusqlite::Result<RawCandidate> {
-    Ok((
-        row.get(0)?,
-        row.get(1)?,
-        row.get(2)?,
-        row.get(3)?,
-        row.get(4)?,
-        (row.get(5)?, row.get(6)?),
-        row.get(7)?,
-        row.get(8)?,
-    ))
+#[derive(Deserialize)]
+struct SavedPart {
+    series: Option<BatchId>,
+    report: ReportId,
+    details: String,
 }
 
-fn candidate(raw: RawCandidate) -> Result<MemberCandidate, TxError> {
-    let (computation, batch, choice_key, label, arrival, (state, reason), rejected, done) = raw;
-    Ok(MemberCandidate {
-        computation: ComputationId(computation),
-        batch: BatchId(batch),
-        choice_key,
-        label,
-        arrival,
-        state: decode(
-            "computation",
-            &COMPUTATION_STATES,
-            computation_state,
-            (&state, reason.as_deref()),
-        )?,
-        file_rejected: rejected,
-        done_at: done.map(Timestamp),
-    })
+#[derive(Deserialize)]
+struct CandidateRecord {
+    computation: ComputationId,
+    series: BatchId,
+    choice_key: String,
+    label: String,
+    arrival: i64,
+    state: String,
+    reason: Option<String>,
+    file_rejected: bool,
+    done_at: Option<Timestamp>,
+}
+
+impl CandidateRecord {
+    fn into_candidate(self) -> Result<MemberCandidate, TxError> {
+        let stored = (self.state.as_str(), self.reason.as_deref());
+        Ok(MemberCandidate {
+            computation: self.computation,
+            batch: self.series,
+            choice_key: self.choice_key,
+            label: self.label,
+            arrival: self.arrival,
+            state: decode(
+                "computation",
+                &COMPUTATION_STATES,
+                computation_state,
+                stored,
+            )?,
+            file_rejected: self.file_rejected,
+            done_at: self.done_at,
+        })
+    }
 }
 
 pub(super) fn json(pairs: &[(&str, String)]) -> String {
@@ -105,11 +88,11 @@ impl SqlTx<'_> {
             event.batch.map(|batch| batch.0),
             event.report.map(|report| report.0),
             event.action,
-            event.trigger.code(),
+            event.trigger.to_string(),
             event.before,
             event.after
         ];
-        self.run(INSERT_EVENT, values)?;
+        self.run(sql!("history/insert_event"), values)?;
         if let Some(batch) = event.batch {
             self.record(Change::BatchItems {
                 batch_id: batch.0.to_string(),
@@ -124,39 +107,25 @@ impl SqlTx<'_> {
         path: &WinPath,
         now: Timestamp,
     ) -> Result<Option<i64>, TxError> {
-        let (batch, report, details): (Option<i64>, i64, String) = self
-            .tx
-            .query_row(SAVED_PART, [part.0], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-            })
-            .tx()?;
+        let saved: SavedPart = self.first_record(sql!("history/saved_part"), [part.0])?;
         let mut event = NewEvent::new("report_saved", Trigger::Automatic, now);
-        event.batch = batch.map(BatchId);
-        event.report = Some(ReportId(report));
+        event.batch = saved.series;
+        event.report = Some(saved.report);
         let mut after: serde_json::Map<String, serde_json::Value> =
-            serde_json::from_str(&details).unwrap_or_default();
+            serde_json::from_str(&saved.details).unwrap_or_default();
         after.insert("path".to_owned(), path.to_string().into());
         event.after = Some(serde_json::Value::Object(after).to_string());
         self.log_event(&event)?;
-        Ok(batch)
+        Ok(saved.series.map(|series| series.0))
     }
 
     fn rename_series(&mut self, id: BatchId, label: &str, now: Timestamp) -> Result<(), TxError> {
         let label = series_label(label);
-        let before: Option<String> = self
-            .tx
-            .query_row(
-                "SELECT label FROM batch WHERE id = ?1 AND account_id = ?2 AND deleted_at IS NULL",
-                [id.0, self.account()],
-                |row| row.get(0),
-            )
-            .optional()
-            .tx()?;
-        let before = before.ok_or(TxError::NotFound)?;
-        let allowed: bool = self
-            .tx
-            .query_row(sql::RENAMABLE, [id.0], |row| row.get(0))
-            .tx()?;
+        let before: String = self.required(
+            "SELECT label FROM batch WHERE id = ?1 AND account_id = ?2 AND deleted_at IS NULL",
+            [id.0, self.account()],
+        )?;
+        let allowed: bool = self.required(sql!("history/renamable"), [id.0])?;
         if !allowed || label.is_empty() {
             return Err(TxError::Illegal(IllegalTransition("rename")));
         }
@@ -177,9 +146,10 @@ impl SqlTx<'_> {
     fn report_candidates(&self, batches: &[BatchId]) -> Result<Vec<MemberCandidate>, TxError> {
         let mut out = Vec::new();
         for batch in batches {
-            let raws = self.rows(CANDIDATES, [batch.0, self.account()], raw_candidate)?;
-            for raw in raws {
-                out.push(candidate(raw)?);
+            let query = sql!("history/candidates");
+            let found: Vec<CandidateRecord> = self.records(query, [batch.0, self.account()])?;
+            for record in found {
+                out.push(record.into_candidate()?);
             }
         }
         Ok(out)

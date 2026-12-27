@@ -13,6 +13,13 @@ const KEEP_DAILY: usize = 7;
 const KEEP_MONTHLY: usize = 6;
 const DAILY_PREFIX: &str = "mivia-";
 const DAILY_SUFFIX: &str = ".db";
+const STAGED: &str = ".restore-tmp";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DailyBackup {
+    pub date: String,
+    pub path: PathBuf,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RestoreError {
@@ -44,7 +51,7 @@ pub(crate) fn before_migration(
     if target.exists() {
         fs::remove_file(&target).map_err(|error| backup_error(error.to_string()))?;
     }
-    vacuum_into(conn, &target).map_err(|error| backup_error(error.to_string()))?;
+    vacuum_into(conn, &target)?;
     prune_before_migration(db_path).map_err(|error| backup_error(error.to_string()))
 }
 
@@ -118,6 +125,26 @@ pub fn prune_daily(dir: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+pub fn newest_backup(dir: &Path) -> Option<DailyBackup> {
+    let mut backups: Vec<DailyBackup> = list_names(dir)
+        .ok()?
+        .iter()
+        .filter_map(|name| {
+            let date = name
+                .strip_prefix(DAILY_PREFIX)?
+                .strip_suffix(DAILY_SUFFIX)?;
+            Some(DailyBackup {
+                date: date.to_owned(),
+                path: dir.join(name),
+            })
+        })
+        .collect();
+    backups.sort_by(|a, b| b.date.cmp(&a.date));
+    backups
+        .into_iter()
+        .find(|backup| verify_backup(&backup.path).is_ok())
+}
+
 pub fn verify_backup(candidate: &Path) -> Result<i64, RestoreError> {
     let unreadable = |error: rusqlite::Error| RestoreError::Unreadable(error.to_string());
     let conn = Connection::open_with_flags(candidate, OpenFlags::SQLITE_OPEN_READ_ONLY)
@@ -133,7 +160,11 @@ pub fn verify_backup(candidate: &Path) -> Result<i64, RestoreError> {
     if major != open::SCHEMA_MAJOR {
         return Err(RestoreError::UnknownSchema(major));
     }
-    let reference = open::migrate_in_memory().map_err(RestoreError::Unreadable)?;
+    let version: i64 = conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(unreadable)?;
+    let version = usize::try_from(version).map_err(|_| RestoreError::SchemaMismatch)?;
+    let reference = open::schema_in_memory(version).map_err(|_| RestoreError::SchemaMismatch)?;
     let expected = schema_rows(&reference).map_err(unreadable)?;
     if schema_rows(&conn).map_err(unreadable)? != expected {
         return Err(RestoreError::SchemaMismatch);
@@ -148,10 +179,20 @@ pub fn restore_backup(
 ) -> Result<(), RestoreError> {
     verify_backup(candidate)?;
     let io = |error: std::io::Error| RestoreError::Io(error.to_string());
-    let staged = sibling(db_path, ".restore-tmp");
+    let staged = sibling(db_path, STAGED);
     fs::copy(candidate, &staged).map_err(io)?;
+    let copied = fs::File::options().write(true).open(&staged);
+    copied.and_then(|file| file.sync_all()).map_err(io)?;
     set_aside(db_path, &format!(".before-restore-{}", now.0)).map_err(io)?;
     fs::rename(&staged, db_path).map_err(io)
+}
+
+pub(crate) fn finish_interrupted_restore(db_path: &Path) -> std::io::Result<()> {
+    let staged = sibling(db_path, STAGED);
+    if db_path.exists() || !staged.exists() {
+        return Ok(());
+    }
+    fs::rename(staged, db_path)
 }
 
 pub fn backup_series(candidate: &Path) -> Option<u32> {
@@ -179,7 +220,8 @@ pub(crate) fn restore_in_place(
         candidate,
         None::<fn(rusqlite::backup::Progress)>,
     )
-    .map_err(failed)
+    .map_err(failed)?;
+    open::prepare(conn, db_path).map_err(|error| RestoreError::Io(format!("{error:?}")))
 }
 
 pub fn quarantine_corrupt(db_path: &Path, now: Timestamp) -> std::io::Result<PathBuf> {
@@ -189,7 +231,7 @@ pub fn quarantine_corrupt(db_path: &Path, now: Timestamp) -> std::io::Result<Pat
 }
 
 fn set_aside(db_path: &Path, suffix: &str) -> std::io::Result<()> {
-    for companion in ["", "-wal", "-shm"] {
+    for companion in ["-wal", "-shm", ""] {
         let from = sibling(db_path, companion);
         if from.exists() {
             fs::rename(&from, sibling(db_path, &format!("{suffix}{companion}")))?;

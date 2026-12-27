@@ -1,26 +1,19 @@
 use crate::naming::{MAX_CLASH, ReportName};
 use crate::path::{PathError, WinPath, fold};
+use serde::{Deserialize, Serialize};
+use serde_plain::{derive_display_from_serialize, derive_fromstr_from_deserialize};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Format {
     Pdf,
     Csv,
 }
 
+derive_display_from_serialize!(Format);
+derive_fromstr_from_deserialize!(Format);
+
 impl Format {
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::Pdf => "pdf",
-            Self::Csv => "csv",
-        }
-    }
-
-    pub fn from_code(code: &str) -> Option<Self> {
-        [Self::Pdf, Self::Csv]
-            .into_iter()
-            .find(|format| format.code() == code)
-    }
-
     pub const fn extension(self) -> &'static str {
         match self {
             Self::Pdf => "pdf",
@@ -43,6 +36,12 @@ pub enum ReportFolder {
     Subfolder(String),
     BesideSeries,
     Custom(WinPath),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReportHome {
+    pub root: WinPath,
+    pub folder: ReportFolder,
 }
 
 impl ReportFolder {
@@ -87,28 +86,16 @@ pub fn is_inside(relative: &[String], prefix: &[String]) -> bool {
             .all(|(part, wanted)| fold(part) == fold(wanted))
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum ProbeResult {
     Ok,
     CreateOnly,
     Denied,
 }
 
-impl ProbeResult {
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::Ok => "ok",
-            Self::CreateOnly => "create-only",
-            Self::Denied => "denied",
-        }
-    }
-
-    pub fn from_code(code: &str) -> Option<Self> {
-        [Self::Ok, Self::CreateOnly, Self::Denied]
-            .into_iter()
-            .find(|result| result.code() == code)
-    }
-}
+derive_display_from_serialize!(ProbeResult);
+derive_fromstr_from_deserialize!(ProbeResult);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TooManyClashes;

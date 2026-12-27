@@ -5,17 +5,26 @@ use mivia_ports::ipc::history::{HistoryCursor, HistoryFilter, HistoryPage, Histo
 use mivia_ports::store::AccountScope;
 use mivia_ports::time::parse_iso_utc;
 use rusqlite::types::Value;
-use rusqlite::{OptionalExtension, Row, Transaction};
+use rusqlite::{Row, Transaction};
 
-use crate::history_rows::{by_id, head, report_id_matches, row};
+use crate::history_rows::{head, report_id_matches, rows};
+use crate::read::{self, Read};
+use crate::series;
 use crate::sql::PAGE_SIZE;
-use crate::sql::history::{self as sql, Plan, is_label, window};
+use crate::sql::history::{Plan, driver, is_label, window};
+
+#[derive(Clone, Copy)]
+pub(crate) struct Problems {
+    pub(crate) images: i64,
+    pub(crate) reports: i64,
+    pub(crate) stale_reports: i64,
+}
 
 struct Candidate {
     id: i64,
     folder: Option<i64>,
     one_off: bool,
-    problems: (i64, i64, i64),
+    problems: Problems,
     active: i64,
     sort_at: i64,
     account: i64,
@@ -28,7 +37,11 @@ fn candidate(row: &Row<'_>) -> rusqlite::Result<Candidate> {
         id: row.get(0)?,
         folder: row.get(1)?,
         one_off: row.get(2)?,
-        problems: (row.get(3)?, row.get(4)?, row.get(5)?),
+        problems: Problems {
+            images: row.get(3)?,
+            reports: row.get(4)?,
+            stale_reports: row.get(5)?,
+        },
         active: row.get(6)?,
         sort_at: row.get(7)?,
         account: row.get(8)?,
@@ -37,15 +50,11 @@ fn candidate(row: &Row<'_>) -> rusqlite::Result<Candidate> {
     })
 }
 
-pub(crate) fn status_ok(
-    status: Option<HistoryStatus>,
-    problems: (i64, i64, i64),
-    active: i64,
-) -> bool {
+pub(crate) fn status_ok(status: Option<HistoryStatus>, problems: Problems, active: i64) -> bool {
     match status {
         None => true,
-        Some(HistoryStatus::Problems) => problems.0 > 0 || problems.1 > 0,
-        Some(HistoryStatus::OutOfDate) => problems.2 > 0,
+        Some(HistoryStatus::Problems) => problems.images > 0 || problems.reports > 0,
+        Some(HistoryStatus::OutOfDate) => problems.stale_reports > 0,
         Some(HistoryStatus::Active) => active > 0,
     }
 }
@@ -105,8 +114,8 @@ fn body(
     tx: &Transaction<'_>,
     plan: &mut Plan<'_>,
     after: Option<&HistoryCursor>,
-) -> rusqlite::Result<(Vec<i64>, Option<HistoryCursor>)> {
-    let label = is_label(sql::driver(plan));
+) -> Read<(Vec<i64>, Option<HistoryCursor>)> {
+    let label = is_label(driver(plan));
     plan.after =
         after.and_then(|after| Some((key_value(&after.key, label)?, after.id.parse().ok()?)));
     let window = window(plan);
@@ -150,7 +159,7 @@ pub(crate) fn filtered_ids(
     tx: &Transaction<'_>,
     scope: AccountScope,
     filter: &HistoryFilter,
-) -> rusqlite::Result<Vec<i64>> {
+) -> Read<Vec<i64>> {
     let term = filter.q.as_deref().and_then(search_term);
     let mut plan = plan(scope, filter, term.as_ref());
     let mut ids: Vec<i64> = head(tx, &plan, term.as_ref())?
@@ -173,7 +182,7 @@ pub(crate) fn list(
     scope: AccountScope,
     filter: &HistoryFilter,
     after: Option<&HistoryCursor>,
-) -> rusqlite::Result<HistoryPage> {
+) -> Read<HistoryPage> {
     let term = filter.q.as_deref().and_then(search_term);
     let mut plan = plan(scope, filter, term.as_ref());
     let (ids, next) = body(tx, &mut plan, after)?;
@@ -185,12 +194,8 @@ pub(crate) fn list(
     };
     let mut seen: BTreeSet<i64> = ordered.iter().copied().collect();
     ordered.extend(ids.into_iter().filter(|id| seen.insert(*id)));
-    let mut rows = Vec::with_capacity(ordered.len());
-    for id in ordered {
-        if let Some(summary) = by_id(tx, scope, id)? {
-            rows.push(row(tx, summary, term.as_ref())?);
-        }
-    }
+    let mut found = series::by_id(tx, scope, &ordered)?;
+    let ordered = ordered.iter().filter_map(|id| found.remove(id)).collect();
     Ok(HistoryPage {
         revision: String::new(),
         head: if first {
@@ -198,15 +203,11 @@ pub(crate) fn list(
         } else {
             Vec::new()
         },
-        rows,
+        rows: rows(tx, ordered, term.as_ref())?,
         next,
     })
 }
 
-pub(crate) fn renamable(tx: &Transaction<'_>, batch: i64) -> rusqlite::Result<bool> {
-    Ok(tx
-        .prepare_cached(sql::RENAMABLE)?
-        .query_row([batch], |row| row.get(0))
-        .optional()?
-        .unwrap_or(false))
+pub(crate) fn renamable(tx: &Transaction<'_>, series: i64) -> Read<bool> {
+    Ok(read::value(tx, sql!("history/renamable"), [series])?.unwrap_or(false))
 }

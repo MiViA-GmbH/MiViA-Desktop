@@ -2,14 +2,22 @@ use mivia_diagnostics::{Redactor, reference};
 use mivia_domain::ids::Timestamp;
 use mivia_os::SystemClock;
 use mivia_ports::clock::Clock;
+use mivia_ports::ipc::update::UpdateChannel;
 use mivia_ports::queries::Queries;
 use mivia_ports::server::ProblemReportForm;
 use mivia_ports::time::iso_utc;
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde_json::{Map, Value, json};
 
 use super::DEFAULT_CONTACT;
 use crate::shell::cx::{Ready, Services};
 use crate::shell::setup::language;
+
+const UNRESERVED_ONLY: &AsciiSet = &NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'.')
+    .remove(b'_')
+    .remove(b'~');
 
 fn system(ready: &Ready) -> Value {
     json!({
@@ -21,7 +29,7 @@ fn system(ready: &Ready) -> Value {
     })
 }
 
-async fn settings(ready: &Ready, redactor: &Redactor) -> Value {
+async fn settings(ready: &Ready, redactor: &Redactor, channel: UpdateChannel) -> Value {
     let services = &ready.services;
     let host = services.origin.0.trim_start_matches("https://");
     let policies: Vec<Value> = services
@@ -37,8 +45,8 @@ async fn settings(ready: &Ready, redactor: &Redactor) -> Value {
         .collect();
     json!({
         "serverHost": redactor.text(host),
-        "language": language(ready).await.code(),
-        "updateChannel": "stable",
+        "language": language(ready).await,
+        "updateChannel": channel,
         "verbose": false,
         "policies": policies,
     })
@@ -67,17 +75,28 @@ async fn queue(ready: &Ready, redactor: &Redactor) -> Value {
     })
 }
 
-pub(super) async fn collect(ready: &Ready, redactor: &Redactor) -> Vec<(&'static str, Value)> {
+pub(super) struct Facts {
+    pub(super) from: Timestamp,
+    pub(super) to: Timestamp,
+    pub(super) channel: UpdateChannel,
+    pub(super) dropped_log_lines: usize,
+}
+
+pub(super) async fn collect(
+    ready: &Ready,
+    redactor: &Redactor,
+    channel: UpdateChannel,
+) -> Vec<(&'static str, Value)> {
     vec![
         ("system.json", system(ready)),
-        ("settings.json", settings(ready, redactor).await),
+        ("settings.json", settings(ready, redactor, channel).await),
         ("queue.json", queue(ready, redactor).await),
     ]
 }
 
 pub(super) fn manifest(
     form: &ProblemReportForm,
-    (from, to): (i64, i64),
+    facts: &Facts,
     names_included: bool,
 ) -> Map<String, Value> {
     let value = json!({
@@ -85,15 +104,15 @@ pub(super) fn manifest(
         "reportId": form.report_id,
         "machineId": form.machine_id,
         "installId": form.install_id,
-        "createdAt": iso_utc(Timestamp(to)),
+        "createdAt": iso_utc(facts.to),
         "trigger": form.trigger,
         "signature": form.signature,
         "appVersion": form.app_version,
-        "updateChannel": "stable",
+        "updateChannel": facts.channel,
         "installScope": "user",
-        "range": { "from": iso_utc(Timestamp(from)), "to": iso_utc(Timestamp(to)) },
+        "range": { "from": iso_utc(facts.from), "to": iso_utc(facts.to) },
         "namesIncluded": names_included,
-        "logDropped": 0,
+        "logDropped": facts.dropped_log_lines,
     });
     match value {
         Value::Object(map) => map,
@@ -103,15 +122,8 @@ pub(super) fn manifest(
     }
 }
 
-fn encode(text: &str) -> String {
-    text.bytes()
-        .map(|byte| match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
-                char::from(byte).to_string()
-            }
-            other => format!("%{other:02X}"),
-        })
-        .collect()
+fn encode(text: &str) -> impl std::fmt::Display {
+    utf8_percent_encode(text, UNRESERVED_ONLY)
 }
 
 pub(super) fn mailto(contact: &str, id: &str, services: &Services) -> String {

@@ -1,25 +1,17 @@
-use mivia_domain::hold::{Access, Gate, HoldReason, SERVICE_UNAVAILABLE_POLL_MS};
+use mivia_domain::hold::{Access, Gate, HoldReason, can_claim};
 use mivia_domain::ids::{AccountId, Timestamp};
 use mivia_ports::ipc::change::Change;
 use mivia_ports::store::{AccountRepo, HoldRepo, NewAccount, TxError};
 use rusqlite::params;
-use rusqlite::types::FromSql;
 
 use super::SqlTx;
 use crate::codec::{hold_reason, parse_hold_reason};
 use crate::errors::SqlResult;
-use crate::sql;
 
 impl AccountRepo for SqlTx<'_> {
     fn upsert(&mut self, account: &NewAccount) -> Result<AccountId, TxError> {
         self.tx
-            .prepare_cached(
-                "INSERT INTO account (server_url, server_account_id, display_name, email, issued_key_id) \
-                 VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (server_url, server_account_id) \
-                 DO UPDATE SET display_name = excluded.display_name, email = excluded.email, \
-                 issued_key_id = excluded.issued_key_id \
-                 RETURNING id",
-            )
+            .prepare_cached(sql!("accounts/upsert_account"))
             .and_then(|mut statement| {
                 statement.query_row(
                     params![
@@ -94,11 +86,7 @@ impl HoldRepo for SqlTx<'_> {
         next_probe_at: Option<Timestamp>,
     ) -> Result<(), TxError> {
         self.tx
-            .prepare_cached(
-                "INSERT INTO account_hold (account_id, reason, since, next_probe_at) \
-                 VALUES (?1, ?2, ?3, ?4) ON CONFLICT (account_id, reason) \
-                 DO UPDATE SET next_probe_at = excluded.next_probe_at",
-            )
+            .prepare_cached(sql!("accounts/raise_hold"))
             .and_then(|mut statement| {
                 statement.execute(params![
                     self.account(),
@@ -124,45 +112,34 @@ impl HoldRepo for SqlTx<'_> {
     }
 
     fn active(&mut self) -> Result<Vec<HoldReason>, TxError> {
-        let texts: Vec<String> = self.column(
-            "SELECT reason FROM account_hold WHERE account_id = ?1 ORDER BY reason",
-            params![self.account()],
-        )?;
+        let texts: Vec<String> = self.column(sql!("accounts/active_holds"), [self.account()])?;
         texts.iter().map(|text| parse_hold_reason(text)).collect()
     }
 
     fn access(&mut self, gate: Gate) -> Result<Access, TxError> {
-        let level: i64 = self
-            .tx
-            .prepare_cached(&sql::gate_access(gate))
-            .and_then(|mut statement| statement.query_row([self.account()], |row| row.get(0)))
-            .tx()?;
-        Ok(match level {
-            0 => Access::Allowed,
-            1 => Access::Throttled {
-                min_interval_ms: SERVICE_UNAVAILABLE_POLL_MS,
-            },
-            _ => Access::Blocked,
-        })
+        self.gate_access(gate)
     }
 
     fn due_for_probe(&mut self, now: Timestamp) -> Result<Vec<HoldReason>, TxError> {
-        let texts: Vec<String> =
-            self.column(sql::HOLD_DUE_PROBE, params![self.account(), now.0])?;
+        let texts: Vec<String> = self.column(
+            sql!("accounts/hold_due_probe"),
+            params![self.account(), now.0],
+        )?;
         texts.iter().map(|text| parse_hold_reason(text)).collect()
     }
 }
 
 impl SqlTx<'_> {
-    pub(super) fn column<T: FromSql>(
-        &self,
-        query: &str,
-        values: impl rusqlite::Params,
-    ) -> Result<Vec<T>, TxError> {
-        let mut statement = self.tx.prepare_cached(query).tx()?;
-        statement
-            .query_map(values, |row| row.get(0))
-            .and_then(Iterator::collect)
-            .tx()
+    fn gate_access(&self, gate: Gate) -> Result<Access, TxError> {
+        let texts: Vec<String> = self.column(sql!("accounts/active_holds"), [self.account()])?;
+        let known: Option<Vec<HoldReason>> = texts
+            .iter()
+            .map(|text| parse_hold_reason(text).ok())
+            .collect();
+        Ok(known.map_or(Access::Blocked, |holds| can_claim(gate, &holds)))
+    }
+
+    pub(super) fn is_blocked(&self, gate: Gate) -> Result<bool, TxError> {
+        Ok(self.gate_access(gate)? == Access::Blocked)
     }
 }

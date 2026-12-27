@@ -1,3 +1,4 @@
+use std::io;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -8,15 +9,15 @@ use mivia_application::network::{
 use mivia_application::policy::Policies;
 use mivia_application::settings::{global_settings, update_global};
 use mivia_os::{SystemClock, SystemSignal};
-use mivia_ports::clock::Clock;
 use mivia_ports::ipc::error::{AppError, AppErrorKind};
 use mivia_ports::ipc::network::{NetworkView, ProxySetting};
-use mivia_ports::time::{iso_with_offset, offset_minutes, utc_stamp};
+use mivia_ports::time::iso_with_offset;
 
 use tauri::{AppHandle, Manager};
-use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 use super::cx::{Cx, Ready, Services, now};
+use super::shutdown::Shutdown;
 use super::start::agent;
 
 const REFRESH: Duration = Duration::from_mins(30);
@@ -55,6 +56,22 @@ pub(super) async fn begin(services: &Arc<Services>) -> Route {
         }
     });
     route
+}
+
+pub(super) fn watch_system(
+    shutdown: &Arc<Shutdown>,
+) -> io::Result<UnboundedReceiver<SystemSignal>> {
+    let shutdown = Arc::clone(shutdown);
+    let (sender, signals) = unbounded_channel();
+    mivia_os::spawn_session_watcher(move |signal| match signal {
+        SystemSignal::SessionEnding => shutdown.session_ending(),
+        SystemSignal::Resumed | SystemSignal::NetworkChanged | SystemSignal::ThemeChanged => {
+            if sender.send(signal).is_err() {
+                tracing::debug!("system.signalDropped");
+            }
+        }
+    })?;
+    Ok(signals)
 }
 
 pub(super) async fn follow(app: AppHandle, mut signals: UnboundedReceiver<SystemSignal>) {
@@ -123,10 +140,7 @@ pub(crate) async fn details(ready: &Ready) -> String {
     let services = &ready.services;
     let network = &services.network;
     let at = now();
-    let local_time = iso_with_offset(
-        at,
-        offset_minutes(SystemClock.local_stamp(at), utc_stamp(at)),
-    );
+    let local_time = iso_with_offset(at, SystemClock.offset_minutes(at));
     let route = network.current();
     let active = network.active();
     let issuer = issuer(services);

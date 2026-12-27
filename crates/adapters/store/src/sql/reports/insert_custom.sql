@@ -1,0 +1,34 @@
+INSERT INTO
+	report (
+		account_id,
+		kind,
+		model_choice_key,
+		custom_name,
+		formats,
+		language,
+		decimal_separator,
+		include_images,
+		timezone,
+		state,
+		created_at,
+		app_version,
+		folder
+	)
+VALUES
+	(
+		?1,
+		'custom',
+		?2,
+		?3,
+		?4,
+		?5,
+		?6,
+		?7,
+		?8,
+		'creating',
+		?9,
+		?10,
+		?11
+	)
+RETURNING
+	id

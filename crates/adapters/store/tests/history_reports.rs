@@ -11,7 +11,9 @@ use mivia_ports::export::{
 use mivia_ports::fs::{FsError, Staged};
 use mivia_ports::ipc::history::{HistoryFilter, MatchKind};
 use mivia_ports::queries::Queries;
-use mivia_ports::store::history::{CustomMember, Moved, NewCustomReport, NewEvent, Trigger};
+use mivia_ports::store::history::{
+    CustomMember, DeleteRequest, DeleteTarget, Moved, NewCustomReport, NewEvent, Trigger,
+};
 use mivia_ports::store::{NewComputation, StoreExt, TxError, WriteTx};
 use mivia_store::StoreConfig;
 
@@ -172,8 +174,61 @@ async fn custom_reports_list_search_and_log_their_creation() {
         .await
         .unwrap();
     assert_eq!(save.label, "Kunde Müller");
-    assert_eq!(save.root, Some(WinPath::parse(r"D:\Out").unwrap()));
+    assert_eq!(save.home.unwrap().root, WinPath::parse(r"D:\Out").unwrap());
     assert_eq!(save.update, None);
+    fx.store.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_custom_report_is_still_saved_after_its_first_image_is_deleted() {
+    let fx = fixture(StoreConfig::for_tests()).await;
+    let part = seed(&fx.store, |tx| {
+        account(tx, "a");
+        let (batch, done) = report_with_saved_part(tx, "Run");
+        let report = NewCustomReport {
+            name: "Customer".to_owned(),
+            choice_key: "grain:".to_owned(),
+            spec: spec(vec![Format::Pdf]),
+            folder: WinPath::parse(r"D:\Out").unwrap(),
+            created_at: NOW,
+            app_version: "2.0.0".to_owned(),
+            members: vec![CustomMember {
+                computation: done,
+                label: "a.tif".to_owned(),
+                omitted: None,
+            }],
+        };
+        let id = tx.history(SCOPE).create_custom(&report).unwrap();
+        let part = tx.reports(SCOPE).parts(id).unwrap()[0];
+        tx.reports(SCOPE).requested(part, "srv-2", NOW).unwrap();
+        let staged = Staged {
+            size: 4,
+            sha256: Fingerprint([1; 32]),
+            head: b"%PDF-".to_vec(),
+        };
+        let staging = WinPath::parse(r"C:\s\2.pdf").unwrap();
+        tx.reports(SCOPE)
+            .downloaded(part, &staging, &staged)
+            .unwrap();
+        let request = DeleteRequest {
+            target: DeleteTarget::Image(batch, SourceFileId(1)),
+            report_files: false,
+            server: false,
+        };
+        tx.history(SCOPE).delete(request, NOW).unwrap();
+        part
+    })
+    .await;
+    let due = fx
+        .store
+        .write(|tx| tx.reports(SCOPE).save_due(NOW))
+        .await
+        .unwrap();
+    let [Ok(row)] = &due[..] else {
+        panic!("one readable report expected: {due:?}");
+    };
+    assert_eq!(row.id, part);
+    assert_eq!(row.analysis_json, r#"{"en":"grain","de":"grain"}"#);
     fx.store.close().await.unwrap();
 }
 
@@ -203,7 +258,12 @@ async fn updating_a_stale_report_replaces_it_and_moves_need_a_saved_replacement(
         let waiting = tx.history(SCOPE).update_stale(ReportId(1), NOW);
         finish(tx, SCOPE, again, DONE);
         let new = tx.history(SCOPE).update_stale(ReportId(1), NOW).unwrap();
-        let request = tx.reports(SCOPE).next_request(NOW).unwrap().unwrap();
+        let request = tx
+            .reports(SCOPE)
+            .next_request(NOW)
+            .unwrap()
+            .unwrap()
+            .unwrap();
         assert_eq!(
             request.replaces.as_deref(),
             Some("0190f3a1-7c2e-7d4b-9a10-1234567890ab")

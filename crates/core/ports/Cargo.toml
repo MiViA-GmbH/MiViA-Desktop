@@ -13,9 +13,11 @@ specta = ["dep:specta"]
 
 [dependencies]
 async-trait = "=0.1.92"
+jiff = { version = "=1.1.1", default-features = false, features = ["std"] }
 mivia-domain.workspace = true
 secrecy = "=0.10.3"
 serde = { version = "=1.0.230", features = ["derive"] }
+serde_plain = "=1.0.2"
 specta = { version = "=2.0.0-rc.25", features = ["derive"], optional = true }
 uuid = { version = "=1.26.1", default-features = false }
 

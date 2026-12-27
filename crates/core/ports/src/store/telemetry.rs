@@ -17,7 +17,7 @@ pub struct NewTelemetryRow {
     pub payload: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
 pub struct TelemetryRow {
     pub seq: i64,
     pub session_id: String,
@@ -51,7 +51,7 @@ impl Dropped {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
 pub struct Unsent {
     pub events: u64,
     pub bytes: u64,

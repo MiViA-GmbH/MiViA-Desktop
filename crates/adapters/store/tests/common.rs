@@ -3,11 +3,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 use mivia_domain::batch::ClosureReason;
-use mivia_domain::ids::{AccountId, BatchId, ModelChoice, Timestamp};
+use mivia_domain::ids::{AccountId, BatchId, ComputationId, ModelChoice, Timestamp};
 use mivia_domain::path::WinPath;
+use mivia_domain::source_file::SourceFileEvent;
 use mivia_ports::store::{
-    AccountScope, BatchModelChoice, CommitObserver, Committed, NewAccount, NewBatch, NewSourceFile,
-    Origin, StoreExt, WriteTx,
+    AccountScope, BatchModelChoice, CommitObserver, Committed, NewAccount, NewBatch,
+    NewComputation, NewSourceFile, Origin, StoreExt, WriteTx,
 };
 use mivia_store::{SqliteStore, StoreConfig};
 use tempfile::TempDir;
@@ -104,6 +105,35 @@ pub(crate) fn closed_batch(tx: &mut dyn WriteTx, scope: AccountScope, label: &st
         .close(id, ClosureReason::Manual, Timestamp(5_000))
         .unwrap();
     id
+}
+
+pub(crate) fn uploaded_computation(
+    tx: &mut dyn WriteTx,
+    scope: AccountScope,
+    batch: BatchId,
+) -> ComputationId {
+    let files = tx.source_files(scope);
+    let file = files.add(&new_file(batch, "a.tif")).unwrap();
+    for event in [
+        SourceFileEvent::ReadinessPassed,
+        SourceFileEvent::UploadClaimed,
+    ] {
+        files.apply(file, event, Timestamp(1_000)).unwrap();
+    }
+    tx.pipeline(scope)
+        .uploaded(file, "image-1", Timestamp(1_000))
+        .unwrap();
+    tx.computations(scope)
+        .add(&NewComputation {
+            batch_id: batch,
+            source_file_id: file,
+            model_choice_key: "grain:".to_owned(),
+            model_version: None,
+            app_version: "2.0.0".to_owned(),
+            next_attempt_at: Timestamp(1_000),
+            reused_from: None,
+        })
+        .unwrap()
 }
 
 pub(crate) async fn seed<R: Send + 'static>(

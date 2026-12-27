@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
-use std::io;
+use std::io::{self, Write};
 use std::path::Path;
 
+use mivia_plugin_host::PackageError;
 use mivia_plugin_sdk::v1::setting::Value as Set;
 use mivia_plugin_sdk::v1::{Secret, Setting};
 use serde::{Deserialize, Serialize};
@@ -20,10 +21,17 @@ pub(super) type Values = BTreeMap<String, Json>;
 pub(super) struct Sealed(BTreeMap<String, Vec<u8>>);
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub(super) struct Kept {
+#[serde(default)]
+pub(super) struct Settings {
     pub(super) values: Values,
     pub(super) secrets: Sealed,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub(super) struct Kept {
+    #[serde(flatten)]
+    pub(super) settings: Settings,
     pub(super) sources: BTreeMap<String, KeptSource>,
 }
 
@@ -31,8 +39,8 @@ pub(super) struct Kept {
 #[serde(rename_all = "camelCase")]
 pub(super) struct KeptSource {
     pub(super) provider: String,
-    pub(super) values: Values,
-    pub(super) secrets: Sealed,
+    #[serde(flatten)]
+    pub(super) settings: Settings,
 }
 
 impl Sealed {
@@ -122,7 +130,10 @@ impl Plugins {
         let folder = self.data_dir(id);
         std::fs::create_dir_all(&folder)?;
         let next = folder.join("settings.next");
-        std::fs::write(&next, bytes)?;
+        let mut file = std::fs::File::create(&next)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        drop(file);
         std::fs::rename(next, folder.join(FILE))
     }
 
@@ -133,10 +144,20 @@ impl Plugins {
     }
 }
 
+pub(super) fn is_broken(error: &UseError) -> bool {
+    let UseError::Package(PackageError::Io(error)) = error else {
+        return false;
+    };
+    matches!(
+        error.kind(),
+        io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof
+    )
+}
+
 pub(super) async fn read(app: &AppHandle, id: &str) -> Result<Kept, UseError> {
     let id = id.to_owned();
     let kept = blocking(app, move |plugins| plugins.kept(&id)).await?;
-    Ok(kept.map_err(mivia_plugin_host::PackageError::Io)?)
+    Ok(kept.map_err(PackageError::Io)?)
 }
 
 pub(super) async fn change(
@@ -146,12 +167,12 @@ pub(super) async fn change(
 ) -> Result<(), UseError> {
     let id = id.to_owned();
     let changed = blocking(app, move |plugins| plugins.change(&id, change)).await?;
-    Ok(changed.map_err(mivia_plugin_host::PackageError::Io)?)
+    Ok(changed.map_err(PackageError::Io)?)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{KeptSource, Plugins, Sealed, Values};
+    use super::{Kept, KeptSource, PackageError, Plugins, Settings, is_broken};
 
     #[test]
     fn a_plugin_is_held_until_its_files_are_in_place() {
@@ -165,51 +186,69 @@ mod tests {
     }
 
     #[test]
+    fn files_of_earlier_versions_are_still_read() {
+        let file = r#"{"values":{"port":80},"secrets":{"token":[1]},
+            "sources":{"7":{"provider":"camera","values":{"a":true},"secrets":{}}}}"#;
+        let kept: Kept = serde_json::from_str(file).unwrap();
+        assert_eq!(kept.settings.values["port"], 80);
+        assert!(kept.settings.secrets.has("token"));
+        assert_eq!(kept.sources["7"].settings.values["a"], true);
+        let again = serde_json::to_value(&kept).unwrap();
+        let before: serde_json::Value = serde_json::from_str(file).unwrap();
+        assert_eq!(again, before);
+    }
+
+    #[test]
     fn values_and_secrets_are_kept_together() {
         let dir = tempfile::tempdir().unwrap();
         let plugins = Plugins::new(dir.path());
-        assert_eq!(plugins.kept("a").unwrap(), super::Kept::default());
+        assert_eq!(plugins.kept("a").unwrap(), Kept::default());
         plugins
             .change("a", |kept| {
-                kept.values.insert("port".to_owned(), 80.into());
-                kept.secrets.set("token", "hunter2")?;
+                kept.settings.values.insert("port".to_owned(), 80.into());
+                kept.settings.secrets.set("token", "hunter2")?;
                 let source = KeptSource {
                     provider: "camera".to_owned(),
-                    values: Values::new(),
-                    secrets: Sealed::default(),
+                    settings: Settings::default(),
                 };
                 kept.sources.insert("7".to_owned(), source);
                 Ok(())
             })
             .unwrap();
         let kept = plugins.kept("a").unwrap();
-        assert_eq!(kept.secrets.open("token").unwrap().text, "hunter2");
-        assert_eq!(kept.secrets.open_all().len(), 1);
-        assert_eq!(super::settings(&kept.values).len(), 1);
+        assert_eq!(kept.settings.secrets.open("token").unwrap().text, "hunter2");
+        assert_eq!(kept.settings.secrets.open_all().len(), 1);
+        assert_eq!(super::settings(&kept.settings.values).len(), 1);
         let file = plugins.data_dir("a").join(super::FILE);
         assert!(!std::fs::read_to_string(&file).unwrap().contains("hunter2"));
-        assert_eq!(plugins.kept("b").unwrap(), super::Kept::default());
+        assert_eq!(plugins.kept("b").unwrap(), Kept::default());
 
         let failed = plugins.change("a", |kept| {
-            kept.values.clear();
+            kept.settings.values.clear();
             Err(std::io::Error::other("no"))
         });
         assert!(failed.is_err());
         let large = "x".repeat(super::MAX_BYTES);
         let failed = plugins.change("a", |kept| {
-            kept.values.insert("large".to_owned(), large.into());
+            kept.settings
+                .values
+                .insert("large".to_owned(), large.into());
             Ok(())
         });
         assert!(failed.is_err());
         assert_eq!(plugins.kept("a").unwrap(), kept);
 
         std::fs::write(&file, "broken").unwrap();
+        let broken = PackageError::Io(plugins.kept("a").unwrap_err());
+        assert!(is_broken(&broken.into()));
+        let locked = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        assert!(!is_broken(&PackageError::Io(locked).into()));
         let delivered = plugins.data_dir("a").join(super::DELIVERED);
         std::fs::write(&delivered, "{}").unwrap();
         assert!(plugins.change("a", |_| Ok(())).is_err());
         plugins.forget("a").unwrap();
         assert!(!delivered.exists());
         plugins.forget("a").unwrap();
-        assert_eq!(plugins.kept("a").unwrap(), super::Kept::default());
+        assert_eq!(plugins.kept("a").unwrap(), Kept::default());
     }
 }

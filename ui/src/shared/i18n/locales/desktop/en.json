@@ -310,6 +310,18 @@
 			"updateRequired": "Update required."
 		},
 		"native": {
+			"data": {
+				"close": "Close MiViA Desktop",
+				"damaged": "The data of MiViA Desktop is damaged. Restore the backup from {{date}}? Later work is not in it.",
+				"empty": "Start empty",
+				"failed": "The data could not be repaired. Contact MiViA support.",
+				"fullDisk": "The disk is full. Free some space and start MiViA Desktop again.",
+				"newer": "A newer MiViA Desktop wrote this data. Install the latest version.",
+				"restore": "Restore backup",
+				"skip": "Do not restore",
+				"unavailable": "MiViA Desktop cannot open its data. Restart the computer and try again.",
+				"withoutData": "Start without the history and the settings? The damaged file is kept."
+			},
 			"tray": {
 				"open": "Open MiViA Desktop",
 				"quit": "Quit",

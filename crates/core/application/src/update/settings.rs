@@ -1,3 +1,4 @@
+use mivia_domain::update::Channel;
 use mivia_domain::update::parse;
 use mivia_ports::ipc::update::UpdateChannel;
 use mivia_ports::store::{SettingsScope, Store, StoreError, StoreExt};
@@ -16,6 +17,15 @@ pub struct UpdateSettings {
     pub failed: Option<String>,
     pub applied: Option<String>,
     pub notified: Option<String>,
+}
+
+impl UpdateSettings {
+    pub fn effective_channel(&self, version: &str) -> UpdateChannel {
+        match Channel::of_version(version) {
+            Channel::Beta => UpdateChannel::Beta,
+            Channel::Stable => self.channel,
+        }
+    }
 }
 
 impl Default for UpdateSettings {

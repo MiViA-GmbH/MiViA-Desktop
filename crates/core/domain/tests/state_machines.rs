@@ -328,6 +328,7 @@ fn part_table() -> Vec<Row<PartState, PartEvent>> {
             E::BadContent,
             S::Failed(PartFailure::Contract),
         ),
+        (S::NotSaved, E::BadContent, S::Failed(PartFailure::Contract)),
         (S::NotSaved, E::Discard, S::Failed(PartFailure::Discarded)),
         (
             S::Requested,

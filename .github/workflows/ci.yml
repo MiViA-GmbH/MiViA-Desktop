@@ -90,7 +90,7 @@ jobs:
       - name: Install node packages
         run: pnpm install --frozen-lockfile
       - name: Checks
-        run: node scripts/check.mjs source-rules arch command-size telemetry-fields canary machete notices jscpd deny deny-fuzz deny-perf ci-integrity actionlint zizmor
+        run: node scripts/check.mjs source-rules arch command-size sql telemetry-fields canary machete notices jscpd deny deny-fuzz deny-perf ci-integrity actionlint zizmor
 
   ui:
     name: UI

@@ -40,12 +40,21 @@ fn tx_failure(error: TxError) -> StoreError {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Health {
+    Good,
+    SearchDamaged(String),
+    Damaged(Vec<String>),
+}
+
 impl SqliteStore {
     pub async fn open(
         path: &Path,
         config: StoreConfig,
         observer: Arc<dyn CommitObserver>,
     ) -> Result<Self, OpenError> {
+        backup::finish_interrupted_restore(path)
+            .map_err(|error| OpenError::Backup(error.to_string()))?;
         let writer = tokio_rusqlite::Connection::open(path).await?;
         let db_path = path.to_path_buf();
         writer
@@ -122,17 +131,20 @@ impl SqliteStore {
             })
     }
 
-    pub async fn quick_check(&self) -> Result<Vec<String>, StoreError> {
+    pub async fn check(&self) -> Result<Health, StoreError> {
         self.call(|conn| {
-            let mut problems = backup::integrity_problems(conn, "quick_check").store()?;
+            let problems = backup::integrity_problems(conn, "quick_check").store()?;
+            if !problems.is_empty() {
+                return Ok(Health::Damaged(problems));
+            }
             let search = conn.execute(
                 "INSERT INTO batch_search (batch_search, rank) VALUES ('integrity-check', 0)",
                 [],
             );
-            if let Err(error) = search {
-                problems.push(format!("batch_search: {error}"));
-            }
-            Ok(problems)
+            Ok(match search {
+                Ok(_) => Health::Good,
+                Err(error) => Health::SearchDamaged(error.to_string()),
+            })
         })
         .await
     }

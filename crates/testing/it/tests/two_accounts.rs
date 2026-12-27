@@ -8,6 +8,7 @@ use mivia_domain::ids::{BatchId, ComputationId, ModelChoice, Timestamp};
 use mivia_domain::label::LabelRule;
 use mivia_domain::output::ReportFolder;
 use mivia_domain::path::WinPath;
+use mivia_domain::source_file::SourceFileEvent;
 use mivia_ports::ipc::history::HistoryFilter;
 use mivia_ports::queries::Queries;
 use mivia_ports::store::{
@@ -72,6 +73,15 @@ fn seed_account(tx: &mut dyn WriteTx, name: &str) -> Result<Seeded, TxError> {
         mtime: Timestamp(1_000),
         next_attempt_at: Timestamp(1_000),
     })?;
+    for event in [
+        SourceFileEvent::ReadinessPassed,
+        SourceFileEvent::UploadClaimed,
+    ] {
+        tx.source_files(scope)
+            .apply(file, event, Timestamp(1_000))?;
+    }
+    tx.pipeline(scope)
+        .uploaded(file, "image-1", Timestamp(1_000))?;
     let computation = tx.computations(scope).add(&NewComputation {
         batch_id: closed,
         source_file_id: file,
@@ -136,14 +146,15 @@ async fn two_accounts_share_one_file_but_never_see_each_other() {
     let (due_a, access_a, access_b) = store
         .write(move |tx| {
             let due = tx
-                .computations(a.scope)
-                .due_for_submit(Timestamp(9_000), &[])?;
+                .pipeline(a.scope)
+                .submit_due(Timestamp(9_000), &[], &[])?;
             let access_a = tx.holds(a.scope).access(Gate::Upload)?;
             let access_b = tx.holds(b.scope).access(Gate::Upload)?;
             Ok((due, access_a, access_b))
         })
         .await
         .unwrap();
+    let due_a: Vec<_> = due_a.iter().map(|row| row.id).collect();
     assert_eq!(due_a, [a.computation]);
     assert_eq!((access_a, access_b), (Access::Allowed, Access::Blocked));
 

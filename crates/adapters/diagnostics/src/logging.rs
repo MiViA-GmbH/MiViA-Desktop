@@ -12,7 +12,7 @@ use mivia_domain::ids::Timestamp;
 use mivia_ports::time::iso_utc;
 use parking_lot::Mutex;
 use tracing::Level;
-use tracing_appender::non_blocking::{NonBlocking, WorkerGuard};
+use tracing_appender::non_blocking::{ErrorCounter, NonBlocking, WorkerGuard};
 use tracing_subscriber::Layer;
 use tracing_subscriber::filter::Targets;
 use tracing_subscriber::fmt::MakeWriter;
@@ -30,12 +30,17 @@ const RETENTION: Duration = Duration::from_hours(30 * 24);
 pub struct Logging {
     guard: Mutex<Option<WorkerGuard>>,
     tail: Arc<Tail>,
+    errors: ErrorCounter,
     _lock: Option<File>,
 }
 
 impl Logging {
     pub fn flush(&self) {
         drop(self.guard.lock().take());
+    }
+
+    pub fn dropped_lines(&self) -> usize {
+        self.errors.dropped_lines()
     }
 
     pub fn tail(&self) -> Vec<String> {
@@ -115,6 +120,7 @@ pub fn start_logging(logs_dir: &Path) -> io::Result<Logging> {
     let (file, guard) = tracing_appender::non_blocking::NonBlockingBuilder::default()
         .lossy(true)
         .finish(sink(logs_dir, primary)?);
+    let errors = file.error_counter();
     let tail = Arc::new(Tail::default());
     let writer = TeeWriter {
         file,
@@ -137,6 +143,7 @@ pub fn start_logging(logs_dir: &Path) -> io::Result<Logging> {
     Ok(Logging {
         guard: Mutex::new(Some(guard)),
         tail,
+        errors,
         _lock: primary.then_some(lock),
     })
 }

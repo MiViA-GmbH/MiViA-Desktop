@@ -2,302 +2,633 @@
 source: crates/adapters/store/src/internal_tests.rs
 expression: report
 ---
-claim source probe:
-  SEARCH source_file USING COVERING INDEX source_file_due (account_id=? AND state=? AND next_attempt_at<?)
-  LIST SUBQUERY 1
-  SCAN json_each VIRTUAL TABLE INDEX 1:
-  CREATE BLOOM FILTER
-claim source upload:
-  SEARCH source_file USING COVERING INDEX source_file_due (account_id=? AND state=? AND next_attempt_at<?)
-  LIST SUBQUERY 1
-  SCAN json_each VIRTUAL TABLE INDEX 1:
-  CREATE BLOOM FILTER
-  SCALAR SUBQUERY 2
-  SEARCH h USING PRIMARY KEY (account_id=?)
-claim computation submit:
-  SEARCH computation USING INDEX computation_claim (state=? AND next_attempt_at<?)
-  LIST SUBQUERY 1
-  SCAN json_each VIRTUAL TABLE INDEX 1:
-  CREATE BLOOM FILTER
-  SCALAR SUBQUERY 2
-  SEARCH h USING PRIMARY KEY (account_id=?)
-claim computation poll:
-  SEARCH computation USING COVERING INDEX computation_poll (account_id=? AND next_poll_at<?)
-  LIST SUBQUERY 1
-  SCAN json_each VIRTUAL TABLE INDEX 1:
-  CREATE BLOOM FILTER
-  SCALAR SUBQUERY 2
-  SEARCH h USING PRIMARY KEY (account_id=?)
-claim hold probe:
+accounts/active_holds:
+  SEARCH account_hold USING PRIMARY KEY (account_id=?)
+accounts/hold_due_probe:
   SEARCH account_hold USING COVERING INDEX account_hold_probe (account_id=? AND next_probe_at<?)
-claim open batches:
-  SEARCH batch USING COVERING INDEX batch_open (account_id=?)
-list history head:
-  SEARCH batch USING INDEX batch_open (account_id=?)
-list attention series:
-  SEARCH batch USING INDEX batch_attention (account_id=?)
-count attention series:
-  SEARCH batch USING COVERING INDEX batch_attention (account_id=?)
-get batch:
-  SEARCH batch USING INTEGER PRIMARY KEY (rowid=?)
-list batch items:
-  SEARCH source_file USING INDEX source_file_by_batch (batch_id=? AND arrival_seq>?)
-list item computations:
-  SEARCH computation USING INDEX computation_by_source (source_file_id=?)
-list folder rows:
-  SEARCH watched_folder USING INDEX watched_folder_by_account (account_id=?)
-list live members:
-  COMPOUND QUERY
-  LEFT-MOST SUBQUERY
-  SEARCH b USING INDEX batch_open (account_id=?)
-  SEARCH s USING INDEX source_file_by_batch (batch_id=?)
-  UNION ALL
-  SEARCH s USING INDEX source_file_due (account_id=? AND state=?)
+accounts/raise_hold:
+accounts/upsert_account:
+delete/batch_reports:
+  SEARCH report USING INDEX report_by_batch (batch_id=?)
+delete/files:
+  SEARCH source_file USING COVERING INDEX source_file_by_batch (batch_id=?)
+delete/hide_reports:
+  SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
+  LIST SUBQUERY 1
+  SCAN json_each VIRTUAL TABLE INDEX 1:
+delete/image_label:
+  SEARCH source_file USING INTEGER PRIMARY KEY (rowid=?)
+delete/images:
+  SEARCH s USING INTEGER PRIMARY KEY (rowid=?)
+  LIST SUBQUERY 1
+  SCAN json_each VIRTUAL TABLE INDEX 1:
+  CORRELATED SCALAR SUBQUERY 3
+  SEARCH o USING INDEX source_file_server_image (account_id=? AND server_image_id=?)
+  LIST SUBQUERY 2
+  SCAN json_each VIRTUAL TABLE INDEX 1:
+  CREATE BLOOM FILTER
   SEARCH b USING INTEGER PRIMARY KEY (rowid=?)
-find open batch by key:
-  SEARCH batch USING COVERING INDEX batch_open_key (account_id=? AND batch_key=?)
-claim readiness probes:
-  SEARCH s USING INDEX source_file_due (account_id=? AND state=? AND next_attempt_at<?)
+  USE TEMP B-TREE FOR DISTINCT
+delete/jobs:
+  CO-ROUTINE x
+  MERGE (UNION)
+  LEFT
+  SEARCH c USING INDEX computation_by_source (source_file_id=?)
+  LIST SUBQUERY 1
+  SCAN json_each VIRTUAL TABLE INDEX 1:
+  USE TEMP B-TREE FOR ORDER BY
+  RIGHT
+  SEARCH c USING INDEX computation_by_source (source_file_id=?)
+  LIST SUBQUERY 3
+  SCAN json_each VIRTUAL TABLE INDEX 1:
+  SEARCH o USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH ob USING INTEGER PRIMARY KEY (rowid=?)
+  USE TEMP B-TREE FOR ORDER BY
+  SCAN x
+  CORRELATED SCALAR SUBQUERY 6
+  SEARCH u USING INDEX computation_reused (reused_from=?)
+  LIST SUBQUERY 5
+  SCAN json_each VIRTUAL TABLE INDEX 1:
+  CREATE BLOOM FILTER
+  SEARCH ub USING INTEGER PRIMARY KEY (rowid=?)
+  USE TEMP B-TREE FOR DISTINCT
+delete/live_batch:
+  SEARCH batch USING INTEGER PRIMARY KEY (rowid=?)
+delete/member_reports:
+  SEARCH c USING COVERING INDEX computation_by_source (source_file_id=?)
+  LIST SUBQUERY 1
+  SCAN json_each VIRTUAL TABLE INDEX 1:
+  SEARCH m USING COVERING INDEX report_member_by_comp (computation_id=?)
+  SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
+  USE TEMP B-TREE FOR DISTINCT
+delete/move_member:
+  SEARCH source_file USING INTEGER PRIMARY KEY (rowid=?)
+  SCALAR SUBQUERY 1
+  SEARCH source_file USING COVERING INDEX source_file_by_batch (batch_id=?)
+delete/recount:
+  SEARCH batch USING INTEGER PRIMARY KEY (rowid=?)
+  SCALAR SUBQUERY 1
+  SEARCH source_file USING COVERING INDEX source_file_by_batch (batch_id=?)
+  SCALAR SUBQUERY 2
+  SEARCH computation USING COVERING INDEX computation_by_batch (batch_id=?)
+  SCALAR SUBQUERY 3
+  SEARCH computation USING COVERING INDEX computation_by_batch (batch_id=?)
+  SCALAR SUBQUERY 4
+  SEARCH source_file USING INDEX source_file_by_batch (batch_id=?)
+  SCALAR SUBQUERY 5
+  SEARCH computation USING COVERING INDEX computation_by_batch (batch_id=?)
+  SCALAR SUBQUERY 6
+  SEARCH computation USING COVERING INDEX computation_by_batch (batch_id=?)
+  SCALAR SUBQUERY 8
+  SEARCH r USING INDEX report_by_batch (batch_id=?)
+  SEARCH p USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
+  SCALAR SUBQUERY 9
+  SEARCH p USING INDEX report_part_problem (state=?)
+  SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
+  SCALAR SUBQUERY 7
+  SEARCH r USING INDEX report_by_batch (batch_id=?)
+  SEARCH p USING COVERING INDEX sqlite_autoindex_report_part_1 (report_id=?)
+  SCALAR SUBQUERY 10
+  SEARCH r USING INDEX report_by_batch (batch_id=?)
+  SEARCH p USING COVERING INDEX sqlite_autoindex_report_part_1 (report_id=?)
+delete/release_ledger:
+  SCAN ledger_entry
+  LIST SUBQUERY 2
+  SEARCH computation USING COVERING INDEX computation_by_source (source_file_id=?)
   LIST SUBQUERY 1
   SCAN json_each VIRTUAL TABLE INDEX 1:
   CREATE BLOOM FILTER
+delete/saved_parts:
+  SEARCH report_part USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
+  LIST SUBQUERY 1
+  SCAN json_each VIRTUAL TABLE INDEX 1:
+  USE TEMP B-TREE FOR ORDER BY
+delete/stop_parts:
+  SEARCH report_part USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
+  LIST SUBQUERY 1
+  SCAN json_each VIRTUAL TABLE INDEX 1:
+delete/trash:
+  SEARCH batch USING INTEGER PRIMARY KEY (rowid=?)
+export/account_events:
+  SEARCH e USING INDEX history_event_time (account_id=?)
+export/all_series:
+  SEARCH batch USING INDEX batch_hist_time (account_id=?)
+export/custom_reports:
+  SEARCH r USING INDEX report_custom (account_id=?)
+  SEARCH p USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
+  CORRELATED SCALAR SUBQUERY 2
+  SEARCH x USING PRIMARY KEY (batch_id=? AND model_choice_key=?)
+  CORRELATED SCALAR SUBQUERY 1
+  SEARCH rm USING PRIMARY KEY (report_id=?)
+  SEARCH c USING INTEGER PRIMARY KEY (rowid=?)
+  CORRELATED SCALAR SUBQUERY 3
+  SEARCH o USING INDEX sqlite_autoindex_report_part_1 (report_id=? AND part_no=? AND format=?)
+  CORRELATED SCALAR SUBQUERY 4
+  SEARCH m USING PRIMARY KEY (report_id=?)
+  USE TEMP B-TREE FOR LAST 2 TERMS OF ORDER BY
+export/images:
+  SEARCH s USING INDEX source_file_by_batch (batch_id=?)
+  SEARCH c USING INDEX computation_by_source (source_file_id=?) LEFT-JOIN
+  SEARCH m USING PRIMARY KEY (batch_id=? AND model_choice_key=?) LEFT-JOIN
+  SEARCH o USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
+  CORRELATED SCALAR SUBQUERY 1
+  SEARCH k USING PRIMARY KEY (account_id=? AND model_id=? AND customization_id=?)
+  CORRELATED SCALAR SUBQUERY 2
+  SEARCH rm USING COVERING INDEX report_member_by_comp (computation_id=?)
+  USE TEMP B-TREE FOR LAST 2 TERMS OF ORDER BY
+export/series:
   SEARCH b USING INTEGER PRIMARY KEY (rowid=?)
   SEARCH f USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
-next readiness probe:
-  SEARCH source_file USING COVERING INDEX source_file_due (account_id=? AND state=?)
-find earlier copy in batch:
+export/series_events:
+  SEARCH e USING INDEX history_event_batch (batch_id=?)
+export/series_reports:
+  SEARCH r USING INDEX report_by_batch (batch_id=?)
+  SEARCH p USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
+  CORRELATED SCALAR SUBQUERY 2
+  SEARCH x USING PRIMARY KEY (batch_id=? AND model_choice_key=?)
+  CORRELATED SCALAR SUBQUERY 1
+  SEARCH rm USING PRIMARY KEY (report_id=?)
+  SEARCH c USING INTEGER PRIMARY KEY (rowid=?)
+  CORRELATED SCALAR SUBQUERY 3
+  SEARCH o USING INDEX sqlite_autoindex_report_part_1 (report_id=? AND part_no=? AND format=?)
+  CORRELATED SCALAR SUBQUERY 4
+  SEARCH m USING PRIMARY KEY (report_id=?)
+  USE TEMP B-TREE FOR LAST 2 TERMS OF ORDER BY
+folders/dismiss_marker:
+  SEARCH watched_folder USING INTEGER PRIMARY KEY (rowid=?)
+folders/folder_by_id:
+  SEARCH watched_folder USING INTEGER PRIMARY KEY (rowid=?)
+folders/folder_rows:
+  SEARCH watched_folder USING INDEX watched_folder_by_account (account_id=?)
+folders/insert_choice:
+folders/insert_folder:
+folders/move_folder:
+  SEARCH watched_folder USING INTEGER PRIMARY KEY (rowid=?)
+folders/rebase_images:
   SEARCH source_file USING INDEX source_file_by_batch (batch_id=?)
-find content in ledger:
-  SEARCH ledger_entry USING PRIMARY KEY (folder_id=? AND fingerprint=?)
-list paths with content:
+  LIST SUBQUERY 1
+  SCAN batch USING COVERING INDEX batch_hist_folder
+folders/remove:
+  SEARCH watched_folder USING INTEGER PRIMARY KEY (rowid=?)
+folders/set_missing:
+  SEARCH watched_folder USING INTEGER PRIMARY KEY (rowid=?)
+folders/set_waiting:
+  SEARCH watched_folder USING INTEGER PRIMARY KEY (rowid=?)
+history/batch_events:
+  SEARCH history_event USING INDEX history_event_batch (batch_id=? AND id<?)
+history/candidates:
+  SEARCH computation USING INDEX computation_by_batch (batch_id=?)
+  SEARCH image USING INTEGER PRIMARY KEY (rowid=?)
+history/custom_row:
+  SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
+  CORRELATED SCALAR SUBQUERY 1
+  SEARCH member USING PRIMARY KEY (report_id=?)
+  CORRELATED SCALAR SUBQUERY 2
+  SEARCH member USING PRIMARY KEY (report_id=?)
+  SEARCH computation USING INTEGER PRIMARY KEY (rowid=?)
+  CORRELATED SCALAR SUBQUERY 3
+  SEARCH part USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
+  CORRELATED SCALAR SUBQUERY 4
+  SEARCH part USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
+  CORRELATED SCALAR SUBQUERY 5
+  SEARCH part USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
+history/custom_window:
+  SEARCH report USING INDEX report_custom (account_id=? AND created_at<?)
+history/history_head:
+  SEARCH batch USING INDEX batch_open (account_id=?)
+history/insert_event:
+history/member_labels:
+  SEARCH source_file USING INDEX source_file_by_batch (batch_id=?)
+history/renamable:
+  SEARCH b USING INTEGER PRIMARY KEY (rowid=?)
+  CORRELATED SCALAR SUBQUERY 1
+  SEARCH r USING COVERING INDEX report_by_batch (batch_id=?)
+  SEARCH p USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
+history/report_id_matches:
+  SEARCH p USING INDEX report_part_server_id (server_report_id>? AND server_report_id<?)
+  SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
+history/saved_files:
+  SEARCH r USING COVERING INDEX report_by_batch (batch_id=?)
+  SEARCH p USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
+history/saved_part:
+  SEARCH part USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
+history/series_by_id:
+  SEARCH batch USING INTEGER PRIMARY KEY (rowid=?)
+  LIST SUBQUERY 1
+  SCAN json_each VIRTUAL TABLE INDEX 1:
+intake/baseline_paths:
   SEARCH ledger_path USING INDEX ledger_path_by_fingerprint (folder_id=? AND fingerprint=?)
-plan computations:
+intake/check_image_again:
+  SEARCH source_file USING INTEGER PRIMARY KEY (rowid=?)
+intake/claim_ledger:
   SEARCH s USING INTEGER PRIMARY KEY (rowid=?)
   SEARCH b USING INTEGER PRIMARY KEY (rowid=?)
-  SEARCH m USING PRIMARY KEY (batch_id=?)
-  SEARCH e USING PRIMARY KEY (folder_id=? AND fingerprint=? AND model_choice_key=?) LEFT-JOIN
-  SEARCH c USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
-list known paths:
+intake/claim_probes:
+  SEARCH image USING INDEX source_file_due (account_id=? AND state=? AND next_attempt_at<?)
+  LIST SUBQUERY 1
+  SCAN json_each VIRTUAL TABLE INDEX 1:
+  CREATE BLOOM FILTER
+  SEARCH series USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH folder USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
+intake/computation_plan:
+  SEARCH image USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH series USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH choice USING PRIMARY KEY (batch_id=?)
+  SEARCH known USING PRIMARY KEY (folder_id=? AND fingerprint=? AND model_choice_key=?) LEFT-JOIN
+  SEARCH computation USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
+intake/detected_in_batch:
+  SEARCH source_file USING INDEX source_file_by_batch (batch_id=?)
+intake/done_computations_of_file:
+  SEARCH computation USING INDEX computation_by_source (source_file_id=?)
+intake/drop_baseline_paths:
+  SEARCH ledger_path USING PRIMARY KEY (folder_id=?)
+intake/earlier_in_batch:
+  SEARCH source_file USING INDEX source_file_by_batch (batch_id=?)
+intake/folder_choices:
+  SEARCH folder_model_choice USING PRIMARY KEY (folder_id=?)
+  USE TEMP B-TREE FOR ORDER BY
+intake/in_ledger:
+  SEARCH ledger_entry USING PRIMARY KEY (folder_id=? AND fingerprint=?)
+intake/insert_file:
+  SEARCH b USING INTEGER PRIMARY KEY (rowid=?)
+  CORRELATED SCALAR SUBQUERY 1
+  SEARCH source_file USING COVERING INDEX source_file_by_batch (batch_id=?)
+intake/insert_pending_one_off:
+intake/known_paths:
   COMPOUND QUERY
   LEFT-MOST SUBQUERY
-  SEARCH s USING INDEX source_file_due (account_id=? AND state=?)
-  SEARCH b USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH image USING INDEX source_file_due (account_id=? AND state=?)
+  SEARCH series USING INTEGER PRIMARY KEY (rowid=?)
   UNION ALL
   SEARCH ledger_path USING PRIMARY KEY (folder_id=?)
-list baseline paths:
-  SEARCH ledger_path USING INDEX ledger_path_by_fingerprint (folder_id=? AND fingerprint=?)
-list open batch rows:
-  SEARCH b USING INDEX batch_open (account_id=?)
-  SEARCH f USING INTEGER PRIMARY KEY (rowid=?)
+intake/live_members:
+  COMPOUND QUERY
+  LEFT-MOST SUBQUERY
+  SEARCH series USING INDEX batch_open (account_id=?)
+  SEARCH image USING INDEX source_file_by_batch (batch_id=?)
+  UNION ALL
+  SEARCH image USING INDEX source_file_due (account_id=? AND state=?)
+  SEARCH series USING INTEGER PRIMARY KEY (rowid=?)
+intake/member_paths:
+  SEARCH source_file USING INDEX source_file_by_batch (batch_id=?)
+intake/next_probe:
+  SEARCH source_file USING COVERING INDEX source_file_due (account_id=? AND state=?)
+intake/open_batch_by_key:
+  SEARCH batch USING COVERING INDEX batch_open_key (account_id=? AND batch_key=?)
+intake/open_batch_rows:
+  SEARCH series USING INDEX batch_open (account_id=?)
+  SEARCH folder USING INTEGER PRIMARY KEY (rowid=?)
   CORRELATED SCALAR SUBQUERY 1
-  SEARCH s USING INDEX source_file_by_batch (batch_id=?)
-list member paths:
-  SEARCH source_file USING INDEX source_file_by_batch (batch_id=?)
-list detected members:
-  SEARCH source_file USING INDEX source_file_by_batch (batch_id=?)
-claim pipeline upload:
-  SEARCH s USING INDEX source_file_due (account_id=? AND state=? AND next_attempt_at<?)
-  LIST SUBQUERY 1
-  SCAN json_each VIRTUAL TABLE INDEX 1:
-  CREATE BLOOM FILTER
-  SCALAR SUBQUERY 4
-  SEARCH h USING PRIMARY KEY (account_id=?)
-  LIST SUBQUERY 2
-  SCAN json_each VIRTUAL TABLE INDEX 1:
-  CREATE BLOOM FILTER
-  SEARCH b USING INTEGER PRIMARY KEY (rowid=?)
-  SEARCH c EXISTS USING INDEX computation_by_source (source_file_id=?)
-  SEARCH f USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
-claim upload canary:
-  SEARCH s USING INDEX source_file_due (account_id=? AND state=? AND next_attempt_at<?)
-  LIST SUBQUERY 1
-  SCAN json_each VIRTUAL TABLE INDEX 1:
-  CREATE BLOOM FILTER
-  LIST SUBQUERY 2
-  SCAN json_each VIRTUAL TABLE INDEX 1:
-  CREATE BLOOM FILTER
-  SEARCH b USING INTEGER PRIMARY KEY (rowid=?)
-  SEARCH c EXISTS USING INDEX computation_by_source (source_file_id=?)
-  SEARCH f USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
-claim pipeline submit:
-  SEARCH c USING INDEX computation_claim (state=? AND next_attempt_at<?)
-  LIST SUBQUERY 1
-  SCAN json_each VIRTUAL TABLE INDEX 1:
-  CREATE BLOOM FILTER
-  SCALAR SUBQUERY 3
-  SEARCH h USING PRIMARY KEY (account_id=?)
-  LIST SUBQUERY 2
-  SCAN json_each VIRTUAL TABLE INDEX 1:
-  CREATE BLOOM FILTER
+  SEARCH image USING INDEX source_file_by_batch (batch_id=?)
+intake/open_computations_of_file:
+  SEARCH computation USING INDEX computation_by_source (source_file_id=?)
+intake/paths_with_content:
+  SEARCH ledger_path USING INDEX ledger_path_by_fingerprint (folder_id=? AND fingerprint=?)
+intake/ready_row:
+  SEARCH image USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH series USING INTEGER PRIMARY KEY (rowid=?)
+intake/release_ledger_of_file:
+  SEARCH ledger_entry USING PRIMARY KEY (folder_id=? AND fingerprint=?)
+  LIST SUBQUERY 3
   SEARCH s USING INTEGER PRIMARY KEY (rowid=?)
   SEARCH b USING INTEGER PRIMARY KEY (rowid=?)
-claim submit canary:
-  SEARCH c USING INDEX computation_claim (state=? AND next_attempt_at<?)
-  LIST SUBQUERY 1
-  SCAN json_each VIRTUAL TABLE INDEX 1:
-  CREATE BLOOM FILTER
   LIST SUBQUERY 2
-  SCAN json_each VIRTUAL TABLE INDEX 1:
+  SEARCH computation USING INDEX computation_by_source (source_file_id=?)
   CREATE BLOOM FILTER
-  SEARCH s USING INTEGER PRIMARY KEY (rowid=?)
-  SEARCH b USING INTEGER PRIMARY KEY (rowid=?)
-next poll:
+intake/retry_probe:
+  SEARCH source_file USING INTEGER PRIMARY KEY (rowid=?)
+intake/series_to_carry:
+  SEARCH batch USING INTEGER PRIMARY KEY (rowid=?)
+intake/set_series_label:
+  SEARCH batch USING INTEGER PRIMARY KEY (rowid=?)
+intake/store_read:
+  SEARCH source_file USING INTEGER PRIMARY KEY (rowid=?)
+intake/stored_state:
+  SEARCH source_file USING INTEGER PRIMARY KEY (rowid=?)
+intake/touch_series:
+  SEARCH batch USING INTEGER PRIMARY KEY (rowid=?)
+intake/update_state:
+  SEARCH source_file USING INTEGER PRIMARY KEY (rowid=?)
+intake/upsert_ledger_path:
+pipeline/attempt:
+  SEARCH submit_attempt USING PRIMARY KEY (key=?)
+pipeline/attempt_members:
+  SEARCH computation USING INDEX computation_by_attempt (submit_attempt_key=?)
+  SEARCH image USING INTEGER PRIMARY KEY (rowid=?)
+pipeline/catalogue_seen:
+pipeline/catalogue_unseen:
+  SEARCH model_catalogue USING PRIMARY KEY (account_id=?)
+pipeline/clamp_computations:
+  SCAN computation
+pipeline/clamp_files:
+  SEARCH source_file USING INDEX source_file_due (account_id=? AND state=? AND next_attempt_at>?)
+pipeline/clamp_polls:
+  SEARCH computation USING INDEX computation_poll (account_id=? AND next_poll_at>?)
+pipeline/clamp_probes:
+  SEARCH account_hold USING INDEX account_hold_probe (account_id=? AND next_probe_at>?)
+pipeline/computing_count:
   SEARCH computation USING COVERING INDEX computation_poll (account_id=?)
-claim pipeline poll:
+pipeline/deleted_computation:
+  SEARCH c USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH b USING INTEGER PRIMARY KEY (rowid=?)
+pipeline/deleted_file:
+  SEARCH s USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH b USING INTEGER PRIMARY KEY (rowid=?)
+pipeline/files_with_image:
+  SEARCH source_file USING COVERING INDEX source_file_server_image (account_id=? AND server_image_id=?)
+pipeline/insert_attempt:
+pipeline/insert_computation:
+  SEARCH s USING INTEGER PRIMARY KEY (rowid=?)
+pipeline/job_known:
+  SEARCH computation USING COVERING INDEX computation_server_job (server_job_id=?)
+pipeline/leftover:
+  SCAN CONSTANT ROW
+  SCALAR SUBQUERY 1
+  SEARCH o USING INDEX source_file_server_image (account_id=? AND server_image_id=?)
+  SEARCH b USING INTEGER PRIMARY KEY (rowid=?)
+pipeline/leftovers:
+  SEARCH server_cleanup USING COVERING INDEX sqlite_autoindex_server_cleanup_1 (account_id=?)
+  USE TEMP B-TREE FOR ORDER BY
+pipeline/link_successor:
+  SEARCH computation USING INDEX computation_by_source (source_file_id=? AND model_choice_key=?)
+pipeline/next_poll:
+  SEARCH computation USING COVERING INDEX computation_poll (account_id=?)
+pipeline/poll_due:
   SEARCH computation USING INDEX computation_poll (account_id=? AND next_poll_at<?)
   LIST SUBQUERY 1
   SCAN json_each VIRTUAL TABLE INDEX 1:
   CREATE BLOOM FILTER
-  SCALAR SUBQUERY 2
-  SEARCH h USING PRIMARY KEY (account_id=?)
-claim recovery attempts:
+pipeline/preview_job:
+  SEARCH computation USING INTEGER PRIMARY KEY (rowid=?)
+pipeline/preview_model:
+  SEARCH c USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH m USING PRIMARY KEY (batch_id=? AND model_choice_key=?)
+pipeline/preview_source:
+  SEARCH source_file USING INTEGER PRIMARY KEY (rowid=?)
+pipeline/queued_choices:
+  SEARCH computation USING INDEX computation_claim (state=?)
+pipeline/record_job:
+  SEARCH computation USING INTEGER PRIMARY KEY (rowid=?)
+pipeline/recover_submits:
+  SCAN computation
+pipeline/recovery_keys:
   SEARCH computation USING INDEX computation_claim (state=? AND next_attempt_at<?)
   LIST SUBQUERY 1
   SCAN json_each VIRTUAL TABLE INDEX 1:
   CREATE BLOOM FILTER
-get submit attempt:
-  SEARCH submit_attempt USING PRIMARY KEY (key=?)
-list attempt members:
-  SEARCH c USING INDEX computation_by_attempt (submit_attempt_key=?)
-  SEARCH s USING INTEGER PRIMARY KEY (rowid=?)
-find job reference:
-  SEARCH computation USING COVERING INDEX computation_server_job (server_job_id=?)
-find files of image:
-  SEARCH source_file USING COVERING INDEX source_file_server_image (account_id=? AND server_image_id=?)
-count computing:
-  SEARCH computation USING COVERING INDEX computation_poll (account_id=?)
-list uploading files:
-  SEARCH source_file USING COVERING INDEX source_file_due (account_id=? AND state=?)
-list queued choices:
-  SEARCH computation USING INDEX computation_claim (state=?)
-get preview source path:
-  SEARCH source_file USING INTEGER PRIMARY KEY (rowid=?)
-get preview job:
+pipeline/store_attempt_key:
   SEARCH computation USING INTEGER PRIMARY KEY (rowid=?)
-get preview model:
-  SEARCH c USING INTEGER PRIMARY KEY (rowid=?)
-  SEARCH m USING PRIMARY KEY (batch_id=? AND model_choice_key=?)
-list waiting reports:
-  SEARCH r USING INDEX report_waiting (account_id=?)
-  SEARCH b USING INTEGER PRIMARY KEY (rowid=?)
-  CORRELATED SCALAR SUBQUERY 1
-  SEARCH s USING INDEX source_file_by_batch (batch_id=?)
-  CORRELATED SCALAR SUBQUERY 2
-  SEARCH c USING COVERING INDEX computation_by_batch (batch_id=? AND model_choice_key=? AND state=?)
-list build members:
-  SEARCH c USING INDEX computation_by_batch (batch_id=? AND model_choice_key=?)
-  SEARCH s USING INTEGER PRIMARY KEY (rowid=?)
-find report in flight:
+pipeline/store_uploaded:
+  SEARCH source_file USING INTEGER PRIMARY KEY (rowid=?)
+pipeline/stored_state:
+  SEARCH computation USING INTEGER PRIMARY KEY (rowid=?)
+pipeline/submit_due:
+  SEARCH computation USING INDEX computation_claim (state=? AND next_attempt_at<?)
+  LIST SUBQUERY 1
+  SCAN json_each VIRTUAL TABLE INDEX 1:
+  CREATE BLOOM FILTER
+  LIST SUBQUERY 2
+  SCAN json_each VIRTUAL TABLE INDEX 1:
+  CREATE BLOOM FILTER
+  SEARCH image USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH series USING INTEGER PRIMARY KEY (rowid=?)
+pipeline/update_state:
+  SEARCH computation USING INTEGER PRIMARY KEY (rowid=?)
+pipeline/upload_due:
+  SEARCH image USING INDEX source_file_due (account_id=? AND state=? AND next_attempt_at<?)
+  LIST SUBQUERY 1
+  SCAN json_each VIRTUAL TABLE INDEX 1:
+  CREATE BLOOM FILTER
+  LIST SUBQUERY 2
+  SCAN json_each VIRTUAL TABLE INDEX 1:
+  CREATE BLOOM FILTER
+  SEARCH series USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH computation EXISTS USING INDEX computation_by_source (source_file_id=?)
+  SEARCH folder USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
+pipeline/uploading_files:
+  SEARCH source_file USING COVERING INDEX source_file_due (account_id=? AND state=?)
+reports/ask_again:
+  SEARCH report_part USING INTEGER PRIMARY KEY (rowid=?)
+reports/build_members:
+  SEARCH computation USING INDEX computation_by_batch (batch_id=? AND model_choice_key=?)
+  SEARCH image USING INTEGER PRIMARY KEY (rowid=?)
+reports/copy_report:
+  SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
+reports/count_one_more_part:
+  SEARCH report_part USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
+reports/free_next_numbers:
+  SEARCH report_part USING INDEX sqlite_autoindex_report_part_1 (report_id=? AND part_no>?)
+reports/in_flight:
   SEARCH report_part USING INDEX report_part_due (state=?)
-claim report part request:
-  SEARCH p USING INDEX report_part_queue (state=?)
-  SCALAR SUBQUERY 1
-  SEARCH h USING PRIMARY KEY (account_id=?)
-  SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
-list part members:
-  SEARCH m USING PRIMARY KEY (report_id=? AND seq>? AND seq<?)
+reports/insert_custom:
+reports/insert_member:
   SEARCH c USING INTEGER PRIMARY KEY (rowid=?)
-  SEARCH o USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
-list omitted members:
-  SEARCH report_member USING PRIMARY KEY (report_id=?)
-claim report part poll:
-  SEARCH p USING INDEX report_part_due (state=? AND next_poll_at<?)
-  SCALAR SUBQUERY 1
-  SEARCH h USING PRIMARY KEY (account_id=?)
-  SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
-next report part poll:
+reports/insert_part:
+  SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
+reports/insert_report:
+  SEARCH b USING INTEGER PRIMARY KEY (rowid=?)
+reports/insert_second_half:
+  SEARCH report_part USING INTEGER PRIMARY KEY (rowid=?)
+reports/insert_waiting:
+  SEARCH b USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH m USING PRIMARY KEY (batch_id=?)
+reports/keep_first_half:
+  SEARCH report_part USING INTEGER PRIMARY KEY (rowid=?)
+reports/keep_report:
+  SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
+reports/members_to_update:
+  SEARCH member USING PRIMARY KEY (report_id=?)
+  SEARCH computation USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH series USING INTEGER PRIMARY KEY (rowid=?)
+reports/move_head:
+  SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
+  CORRELATED SCALAR SUBQUERY 1
+  SEARCH part USING COVERING INDEX sqlite_autoindex_report_part_1 (report_id=?)
+  CORRELATED SCALAR SUBQUERY 2
+  SEARCH part USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
+  CORRELATED SCALAR SUBQUERY 3
+  SEARCH part USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
+  CORRELATED SCALAR SUBQUERY 4
+  SEARCH part USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
+reports/move_parts:
+  SEARCH report_part USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
+reports/next_poll:
   SEARCH p USING INDEX report_part_due (state=?)
   SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
-claim report part save:
-  SEARCH p USING INDEX report_part_save (next_attempt_at<?)
+reports/next_request:
+  SEARCH p USING INDEX report_part_queue (state=?)
   SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
-next report part save:
+reports/next_save:
   SEARCH p USING INDEX report_part_save
   SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
-get save row:
-  SEARCH p USING INTEGER PRIMARY KEY (rowid=?)
+reports/omitted:
+  SEARCH report_member USING PRIMARY KEY (report_id=?)
+reports/part_head:
+  SEARCH part USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
+reports/part_ids:
   SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
-  SEARCH b USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
-  SEARCH m USING PRIMARY KEY (batch_id=? AND model_choice_key=?)
-  CORRELATED SCALAR SUBQUERY 5
-  SEARCH rm USING PRIMARY KEY (report_id=?)
-  SEARCH c USING INTEGER PRIMARY KEY (rowid=?)
-  SEARCH f USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
-  CORRELATED SCALAR SUBQUERY 1
-  SEARCH k USING PRIMARY KEY (account_id=? AND model_id=? AND customization_id=?)
-  CORRELATED SCALAR SUBQUERY 2
-  SEARCH k USING PRIMARY KEY (account_id=? AND model_id=? AND customization_id=?)
-  CORRELATED SCALAR SUBQUERY 3
-  SEARCH x USING PRIMARY KEY (batch_id=?)
-  CORRELATED SCALAR SUBQUERY 4
-  SEARCH s USING INDEX source_file_by_batch (batch_id=?)
-find replaced report id:
+  SEARCH p USING COVERING INDEX sqlite_autoindex_report_part_1 (report_id=?)
+  USE TEMP B-TREE FOR ORDER BY
+reports/part_members:
+  SEARCH member USING PRIMARY KEY (report_id=? AND seq>? AND seq<?)
+  SEARCH computation USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH reused USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
+reports/part_row:
+  SEARCH part USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
+reports/part_to_move:
+  SEARCH part USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
+reports/poll_due:
+  SEARCH p USING INDEX report_part_due (state=? AND next_poll_at<?)
+  SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
+reports/record_download:
+  SEARCH report_part USING INTEGER PRIMARY KEY (rowid=?)
+reports/record_move:
+  SEARCH report_part USING INTEGER PRIMARY KEY (rowid=?)
+reports/record_saved:
+  SEARCH report_part USING INTEGER PRIMARY KEY (rowid=?)
+reports/recover_polls:
+  SEARCH report_part USING INDEX report_part_due (state=? AND next_poll_at>?)
+  LIST SUBQUERY 1
+  SCAN report
+  CREATE BLOOM FILTER
+reports/recover_saves:
+  SEARCH report_part USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
+  LIST SUBQUERY 1
+  SCAN report
+reports/replaces:
   SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
   SEARCH o USING INDEX sqlite_autoindex_report_part_1 (report_id=? AND part_no=? AND format=?)
-find stale candidates:
+reports/report_to_update:
+  SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
+reports/requested:
+  SEARCH report_part USING INTEGER PRIMARY KEY (rowid=?)
+reports/save_due:
+  SEARCH p USING INDEX report_part_save (next_attempt_at<?)
+  SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
+reports/save_row:
+  SEARCH part USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH series USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
+  SEARCH folder USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
+  SEARCH model USING PRIMARY KEY (account_id=? AND model_id=? AND customization_id=?) LEFT-JOIN
+  SEARCH variant USING PRIMARY KEY (account_id=? AND model_id=? AND customization_id=?) LEFT-JOIN
+  CORRELATED SCALAR SUBQUERY 1
+  SEARCH choice USING PRIMARY KEY (batch_id=?)
+  CORRELATED SCALAR SUBQUERY 2
+  SEARCH image USING INDEX source_file_by_batch (batch_id=?)
+reports/saved_file:
+  SEARCH part USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
+reports/settle:
+  SEARCH batch USING INTEGER PRIMARY KEY (rowid=?)
+reports/settle_report:
+  SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
+reports/stale_candidates:
   SEARCH m USING COVERING INDEX report_member_by_comp (computation_id=?)
   SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
   SEARCH p EXISTS USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
-list folder views:
-  SEARCH watched_folder USING INDEX watched_folder_by_account (account_id=?)
-last closed series of folder:
-  SEARCH batch USING INDEX batch_hist_folder (account_id=? AND folder_id=?)
-list holds:
-  SEARCH account_hold USING PRIMARY KEY (account_id=?)
-find problem part of series:
-  SEARCH p USING INDEX report_part_problem (state=?)
-  SEARCH r USING INDEX report_by_batch (batch_id=? AND rowid=?)
-first problem image of series:
-  SEARCH f USING INDEX source_file_by_batch (batch_id=?)
+reports/stale_state:
+  SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
+  CORRELATED SCALAR SUBQUERY 1
+  SEARCH report_part USING COVERING INDEX sqlite_autoindex_report_part_1 (report_id=?)
+reports/successor:
+  SEARCH computation USING INTEGER PRIMARY KEY (rowid=?)
+  SEARCH image USING INTEGER PRIMARY KEY (rowid=?)
+reports/take_next_numbers:
+  SEARCH report_part USING INDEX sqlite_autoindex_report_part_1 (report_id=? AND part_no<?)
+reports/update_part:
+  SEARCH report_part USING INTEGER PRIMARY KEY (rowid=?)
+reports/waiting:
+  SEARCH report USING INDEX report_waiting (account_id=?)
+  SEARCH series USING INTEGER PRIMARY KEY (rowid=?)
+  CORRELATED SCALAR SUBQUERY 1
+  SEARCH image USING INDEX source_file_by_batch (batch_id=?)
+  CORRELATED SCALAR SUBQUERY 2
+  SEARCH computation USING COVERING INDEX computation_by_batch (batch_id=? AND model_choice_key=? AND state=?)
+reports/waiting_report:
+  SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
+screens/account:
+  SEARCH account USING INTEGER PRIMARY KEY (rowid=?)
+screens/attention_count:
+  SEARCH batch USING COVERING INDEX batch_attention (account_id=?)
+screens/attention_series:
+  SEARCH batch USING INDEX batch_attention (account_id=?)
+screens/batch_analyses:
+  SEARCH choice USING PRIMARY KEY (batch_id=?)
   LIST SUBQUERY 2
-  SEARCH c USING INDEX computation_by_batch (batch_id=?)
+  SCAN json_each VIRTUAL TABLE INDEX 1:
+  CORRELATED SCALAR SUBQUERY 1
+  SEARCH model USING PRIMARY KEY (account_id=? AND model_id=? AND customization_id=?)
+screens/batch_items:
+  SEARCH source_file USING INDEX source_file_by_batch (batch_id=? AND arrival_seq>?)
+screens/first_problem_image:
+  SEARCH image USING INDEX source_file_by_batch (batch_id=?)
+  LIST SUBQUERY 2
+  SEARCH computation USING INDEX computation_by_batch (batch_id=?)
   CREATE BLOOM FILTER
   CORRELATED SCALAR SUBQUERY 1
-  SEARCH c USING INDEX computation_by_source (source_file_id=?)
-latest saved part of series:
-  SEARCH r USING INDEX report_by_batch (batch_id=?)
-  SEARCH p USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
-list series reports:
-  SEARCH r USING INDEX report_by_batch (batch_id=?)
-  CORRELATED SCALAR SUBQUERY 1
-  SEARCH p USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
-list report parts:
+  SEARCH computation USING INDEX computation_by_source (source_file_id=?)
+screens/folder_views:
+  SEARCH watched_folder USING INDEX watched_folder_by_account (account_id=?)
+screens/holds:
+  SEARCH account_hold USING PRIMARY KEY (account_id=?)
+screens/item_computations:
+  SEARCH computation USING INDEX computation_by_source (source_file_id=?)
+  LIST SUBQUERY 1
+  SCAN json_each VIRTUAL TABLE INDEX 1:
+screens/last_closed_of_folder:
+  SEARCH batch USING INDEX batch_hist_folder (account_id=? AND folder_id=?)
+screens/latest_saved_part:
+  SEARCH report USING INDEX report_by_batch (batch_id=?)
+  LIST SUBQUERY 1
+  SCAN json_each VIRTUAL TABLE INDEX 1:
+  SEARCH part USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
+screens/problem_part:
+  SEARCH part USING INDEX report_part_problem (state=?)
+  SEARCH report USING INDEX report_by_batch (batch_id=? AND rowid=?)
+screens/report_parts:
   SEARCH report_part USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
-list batch analyses:
-  SEARCH m USING PRIMARY KEY (batch_id=?)
+screens/series_reports:
+  SEARCH report USING INDEX report_by_batch (batch_id=?)
   CORRELATED SCALAR SUBQUERY 1
-  SEARCH k USING PRIMARY KEY (account_id=? AND model_id=? AND customization_id=?)
-get account:
-  SEARCH account USING INTEGER PRIMARY KEY (rowid=?)
-get settings:
+  SEARCH part USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
+screens/settings:
   SEARCH settings USING INDEX settings_scope (scope=? AND <expr>=?)
-find series by report id:
-  SEARCH p USING INDEX report_part_server_id (server_report_id>? AND server_report_id<?)
-  SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
-list member labels:
-  SEARCH source_file USING INDEX source_file_by_batch (batch_id=?)
-list saved report files:
-  SEARCH r USING COVERING INDEX report_by_batch (batch_id=?)
-  SEARCH p USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
-list custom report window:
-  SEARCH r USING INDEX report_custom (account_id=? AND created_at<?)
-get custom report row:
-  SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
-  CORRELATED SCALAR SUBQUERY 1
-  SEARCH rm USING PRIMARY KEY (report_id=?)
-  CORRELATED SCALAR SUBQUERY 2
-  SEARCH rm USING PRIMARY KEY (report_id=?)
-  SEARCH c USING INTEGER PRIMARY KEY (rowid=?)
-  CORRELATED SCALAR SUBQUERY 3
-  SEARCH p USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
-  CORRELATED SCALAR SUBQUERY 4
-  SEARCH p USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
-  CORRELATED SCALAR SUBQUERY 5
-  SEARCH p USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
-list series events:
-  SEARCH e USING INDEX history_event_batch (batch_id=? AND id<?)
-check series renamable:
-  SEARCH b USING INTEGER PRIMARY KEY (rowid=?)
-  CORRELATED SCALAR SUBQUERY 1
-  SEARCH r USING COVERING INDEX report_by_batch (batch_id=?)
-  SEARCH p USING INDEX sqlite_autoindex_report_part_1 (report_id=?)
+series/add:
+  SEARCH batch USING INTEGER PRIMARY KEY (rowid=?)
+series/batch_open:
+  SEARCH batch USING COVERING INDEX batch_open (account_id=?)
+series/clear_attention:
+  SEARCH batch USING INTEGER PRIMARY KEY (rowid=?)
+series/close_series:
+  SEARCH batch USING INTEGER PRIMARY KEY (rowid=?)
+series/insert_batch:
+series/insert_choice:
+settings/store_settings:
+telemetry/candidates:
+  SCAN telemetry_event USING INDEX telemetry_unsent_order
+telemetry/counter:
+  SEARCH telemetry_counter USING INTEGER PRIMARY KEY (rowid=?)
+telemetry/delete_oldest:
+  SEARCH telemetry_event USING INTEGER PRIMARY KEY (rowid=?)
+  LIST SUBQUERY 1
+  SEARCH telemetry_event USING INDEX telemetry_unsent_order (priority=?)
+telemetry/insert_event:
+telemetry/oldest_unsent:
+  SCAN telemetry_event USING INDEX telemetry_unsent
+telemetry/pending_batch:
+  SCAN telemetry_event USING INDEX telemetry_unsent_order
+  SCALAR SUBQUERY 1
+  SCAN telemetry_event USING INDEX telemetry_unsent
+telemetry/release_batch:
+  SCAN telemetry_event USING INDEX telemetry_unsent
+telemetry/save_session:
+telemetry/sent_since:
+  SEARCH telemetry_event USING INDEX telemetry_sent (sent_at>?)
+  USE TEMP B-TREE FOR LAST 2 TERMS OF ORDER BY
+telemetry/unsent:
+  SCAN telemetry_event USING INDEX telemetry_unsent

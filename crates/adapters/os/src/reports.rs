@@ -20,7 +20,7 @@ const SPARE_BYTES: u64 = 1024 * 1024;
 const STALE_TEMP: Duration = Duration::from_secs(3600);
 const RETRY_FIRST: Duration = Duration::from_millis(100);
 const RETRY_BUDGET: Duration = Duration::from_secs(10);
-const TEMP_PREFIX: &str = "~mivia-";
+pub(crate) const TEMP_PREFIX: &str = "~mivia-";
 const OUTPUT_TIMEOUT: Duration = Duration::from_secs(60);
 
 pub(crate) async fn bounded<T: Send + 'static>(

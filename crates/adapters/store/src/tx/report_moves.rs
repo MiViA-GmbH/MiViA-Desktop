@@ -1,34 +1,31 @@
-use mivia_domain::ids::{BatchId, Fingerprint, ReportId, ReportPartId, Timestamp};
+use mivia_domain::ids::{BatchId, ReportId, ReportPartId, Timestamp};
+use mivia_domain::naming::Language;
 use mivia_domain::path::WinPath;
 use mivia_ports::ipc::change::Change;
 use mivia_ports::store::TxError;
-use mivia_ports::store::history::{MovablePart, MoveSet, Moved, NewEvent, Trigger};
-use rusqlite::{OptionalExtension, params};
+use mivia_ports::store::history::{MoveSet, Moved, NewEvent, Trigger};
+use rusqlite::params;
+use serde::Deserialize;
 
 use super::SqlTx;
-use super::counters::Counts;
+use super::counters::{Counts, Shift};
 use super::history::json;
-use super::report_parts::language_of;
-use crate::codec::parse_path;
-use crate::errors::SqlResult;
 
-const MOVE_HEAD: &str = "SELECT r.batch_id, r.language, r.replaced_by, \
-     (SELECT count(*) FROM report_part x WHERE x.report_id = r.replaced_by AND x.state <> 'saved'), \
-     (SELECT count(*) FROM report_part x WHERE x.report_id = r.replaced_by), \
-     EXISTS (SELECT 1 FROM report_part x WHERE x.report_id = r.id \
-     AND x.moved_to_replaced_at IS NOT NULL), \
-     (SELECT count(*) FROM report_part x WHERE x.report_id = r.id AND x.state <> 'saved') \
-     FROM report r WHERE r.id = ?1 AND r.account_id = ?2 AND r.deleted_at IS NULL";
+#[derive(Deserialize)]
+struct MoveHead {
+    batch: Option<BatchId>,
+    language: Language,
+    replacement_saved: bool,
+    moved: bool,
+    unsaved: u32,
+}
 
-const MOVE_PARTS: &str = "SELECT id, file_path, size, sha256 FROM report_part \
-     WHERE report_id = ?1 AND state = 'saved' AND file_path IS NOT NULL \
-     ORDER BY format DESC, part_no";
-
-const SETTLE: &str = "UPDATE batch SET needs_attention = 0, attention_cleared_at = ?2, \
-     attention_cleared_how = ?3 WHERE id = ?1 AND needs_attention = 1 \
-     AND problems = 0 AND reports_problem = 0 AND (?4 OR reports_stale = 0)";
-
-type MoveHead = (Option<i64>, String, Option<i64>, i64, i64, bool, i64);
+#[derive(Deserialize)]
+struct PartToMove {
+    series: Option<BatchId>,
+    report: ReportId,
+    path: Option<String>,
+}
 
 impl SqlTx<'_> {
     pub(super) fn settle(
@@ -41,10 +38,10 @@ impl SqlTx<'_> {
             return Ok(());
         };
         let how = if keep_stale { "dismissed" } else { "opened" };
-        let changed = self
-            .tx
-            .execute(SETTLE, params![batch, now.0, how, keep_stale])
-            .tx()?;
+        let changed = self.changed_rows(
+            sql!("reports/settle"),
+            params![batch, now.0, how, keep_stale],
+        )?;
         if changed > 0 {
             self.record(Change::NeedsAttention);
         }
@@ -56,17 +53,10 @@ impl SqlTx<'_> {
         id: ReportId,
         now: Timestamp,
     ) -> Result<Option<BatchId>, TxError> {
-        let batch: Option<Option<i64>> = self
-            .tx
-            .query_row(
-                "UPDATE report SET attention_cleared_at = ?3 WHERE id = ?1 AND account_id = ?2 \
-                 AND stale = 1 AND deleted_at IS NULL RETURNING batch_id",
-                params![id.0, self.account(), now.0],
-                |row| row.get(0),
-            )
-            .optional()
-            .tx()?;
-        let batch = batch.ok_or(TxError::NotFound)?;
+        let batch: Option<i64> = self.required(
+            sql!("reports/keep_report"),
+            params![id.0, self.account(), now.0],
+        )?;
         self.settle(batch, now, true)?;
         let mut event = NewEvent::new("attention_cleared", Trigger::User, now);
         event.batch = batch.map(BatchId);
@@ -79,44 +69,16 @@ impl SqlTx<'_> {
 
     pub(super) fn read_move_set(&self, id: ReportId) -> Result<MoveSet, TxError> {
         let head: MoveHead = self
-            .tx
-            .query_row(MOVE_HEAD, [id.0, self.account()], |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                    row.get(5)?,
-                    row.get(6)?,
-                ))
-            })
-            .tx()?;
-        let (batch, language, replaced_by, unsaved_new, total_new, moved, unsaved) = head;
-        let raws: Vec<(i64, String, i64, Vec<u8>)> = self.rows(MOVE_PARTS, [id.0], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-        })?;
-        let parts = raws
-            .into_iter()
-            .map(|(part, path, size, sha)| {
-                let sha: [u8; 32] = sha
-                    .try_into()
-                    .map_err(|_| TxError::Corrupt("part hash".to_owned()))?;
-                Ok(MovablePart {
-                    id: ReportPartId(part),
-                    path: parse_path(&path)?,
-                    size: u64::try_from(size).unwrap_or_default(),
-                    sha256: Fingerprint(sha),
-                })
-            })
-            .collect::<Result<Vec<_>, TxError>>()?;
+            .records(sql!("reports/move_head"), [id.0, self.account()])?
+            .pop()
+            .ok_or(TxError::NotFound)?;
         Ok(MoveSet {
-            batch: batch.map(BatchId),
-            language: language_of(&language)?,
-            replacement_saved: replaced_by.is_some() && unsaved_new == 0 && total_new > 0,
-            moved,
-            parts,
-            unsaved: u32::try_from(unsaved).unwrap_or(u32::MAX),
+            batch: head.batch,
+            language: head.language,
+            replacement_saved: head.replacement_saved,
+            moved: head.moved,
+            parts: self.records(sql!("reports/move_parts"), [id.0])?,
+            unsaved: head.unsaved,
         })
     }
 
@@ -126,18 +88,10 @@ impl SqlTx<'_> {
         path: &WinPath,
         how: Moved,
     ) -> Result<(), TxError> {
-        let (batch, report, before): (Option<i64>, i64, Option<String>) = self
-            .tx
-            .query_row(
-                "SELECT r.batch_id, r.id, p.file_path FROM report_part p \
-                 JOIN report r ON r.id = p.report_id WHERE p.id = ?1 AND r.account_id = ?2 AND r.deleted_at IS NULL",
-                [part.0, self.account()],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .tx()?;
+        let moved: PartToMove =
+            self.first_record(sql!("reports/part_to_move"), [part.0, self.account()])?;
         self.run(
-            "UPDATE report_part SET saved_path = COALESCE(saved_path, file_path), file_path = ?2, \
-             moved_to_replaced_at = ?3 WHERE id = ?1",
+            sql!("reports/record_move"),
             params![part.0, path.to_string(), moved_at(how)],
         )?;
         let (action, at) = match how {
@@ -145,13 +99,13 @@ impl SqlTx<'_> {
             Moved::Restored(at) => ("restored_from_replaced", at),
         };
         let mut event = NewEvent::new(action, Trigger::User, at);
-        event.batch = batch.map(BatchId);
-        event.report = Some(ReportId(report));
-        event.before = Some(json(&[("path", before.unwrap_or_default())]));
+        event.batch = moved.series;
+        event.report = Some(moved.report);
+        event.before = Some(json(&[("path", moved.path.unwrap_or_default())]));
         event.after = Some(json(&[("path", path.to_string())]));
         self.log_event(&event)?;
-        self.reports_changed(batch, (Counts::default(), Counts::default()), at)?;
-        Ok(())
+        let series = moved.series.map(|series| series.0);
+        self.reports_changed(series, Shift::added(Counts::default()), at)
     }
 }
 

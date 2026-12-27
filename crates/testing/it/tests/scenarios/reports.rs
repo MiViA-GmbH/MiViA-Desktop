@@ -1,9 +1,10 @@
 use mivia_application::errors::report_file_error;
-use mivia_application::pipeline::SavedCheck;
+use mivia_application::pipeline::{SavedCheck, Tick};
 use mivia_application::report_settings::ReportSettings;
+use mivia_domain::hold::HoldReason;
 use mivia_domain::ids::{HOUR_MS, MINUTE_MS, SECOND_MS, Timestamp};
 use mivia_domain::output::Format;
-use mivia_ports::fs::FileSystem;
+use mivia_ports::fs::{FileSystem, FsError};
 use mivia_ports::server::ServerError;
 use mivia_ports::store::StoreExt;
 use mivia_ports::store::reports::SaveRow;
@@ -50,6 +51,9 @@ async fn kept_parts(line: &Line) -> Vec<SaveRow> {
         .write(move |tx| tx.reports(scope).save_due(far))
         .await
         .unwrap()
+        .into_iter()
+        .map(Result::unwrap)
+        .collect()
 }
 
 #[tokio::test]
@@ -221,9 +225,7 @@ async fn a_report_pending_for_two_hours_gives_up() {
 #[tokio::test]
 async fn a_save_error_keeps_the_report_and_retries_later() {
     let line = Line::new().await;
-    line.world
-        .fs
-        .fail_next(FsOp::Save, mivia_ports::fs::FsError::AccessDenied);
+    line.world.fs.fail_next(FsOp::Save, FsError::AccessDenied);
     closed_series(&line, 1).await;
     assert_eq!(counts(&line).await, (2, 1, 1));
     assert_eq!(kept_parts(&line).await.len(), 1);
@@ -237,9 +239,7 @@ async fn a_save_error_keeps_the_report_and_retries_later() {
 async fn save_elsewhere_writes_into_the_picked_folder() {
     let line = Line::new().await;
     for _ in 0..2 {
-        line.world
-            .fs
-            .fail_next(FsOp::Save, mivia_ports::fs::FsError::DiskFull);
+        line.world.fs.fail_next(FsOp::Save, FsError::DiskFull);
     }
     closed_series(&line, 1).await;
     assert_eq!(counts(&line).await, (2, 0, 2));
@@ -260,12 +260,8 @@ async fn save_elsewhere_writes_into_the_picked_folder() {
 #[tokio::test]
 async fn a_file_saved_before_a_crash_is_adopted_by_its_hash() {
     let line = Line::new().await;
-    line.world
-        .fs
-        .fail_next(FsOp::Save, mivia_ports::fs::FsError::Io);
-    line.world
-        .fs
-        .fail_next(FsOp::Save, mivia_ports::fs::FsError::Io);
+    line.world.fs.fail_next(FsOp::Save, FsError::Io);
+    line.world.fs.fail_next(FsOp::Save, FsError::Io);
     closed_series(&line, 1).await;
     for row in kept_parts(&line).await {
         let bytes = line.world.fs.contents(&row.staging).unwrap();
@@ -333,9 +329,7 @@ async fn a_job_deleted_on_the_server_is_left_out_of_the_report() {
 #[tokio::test]
 async fn opening_a_saved_report_checks_its_hash() {
     let line = Line::new().await;
-    line.world
-        .fs
-        .fail_next(FsOp::Save, mivia_ports::fs::FsError::Io);
+    line.world.fs.fail_next(FsOp::Save, FsError::Io);
     closed_series(&line, 1).await;
     let part = kept_parts(&line).await.remove(0).id;
     line.run_for(6 * MINUTE_MS, 30 * SECOND_MS).await;
@@ -373,5 +367,74 @@ async fn opening_a_saved_report_checks_its_hash() {
             .iter()
             .any(|name| Some(name.as_str()) == gone.file_name())
     );
+    line.finish().await;
+}
+
+#[tokio::test]
+async fn the_report_worker_sleeps_while_the_connection_is_down() {
+    let line = Line::new().await;
+    let network = [Op::ReportStatus, Op::Version];
+    line.server
+        .set_down(&network, Some(&ServerError::Unreachable));
+    closed_series(&line, 1).await;
+    line.run_for(5 * MINUTE_MS, SECOND_MS).await;
+    assert_eq!(line.holds().await, [HoldReason::Offline]);
+    let [.., report, _] = line.tick().await;
+    assert_eq!(report, Tick::Idle);
+
+    line.server.set_down(&network, None);
+    line.run_for(6 * MINUTE_MS, SECOND_MS).await;
+    assert_eq!(counts(&line).await, (2, 2, 0));
+    line.finish().await;
+}
+
+const DAMAGE_ONE_FORMAT: &str =
+    "UPDATE report_part SET format = 'exe' WHERE id = (SELECT min(id) FROM report_part)";
+
+#[tokio::test]
+async fn an_unreadable_report_does_not_stop_the_next_one_from_being_fetched() {
+    let line = Line::new().await;
+    let network = [Op::ReportStatus, Op::Version];
+    line.server
+        .set_down(&network, Some(&ServerError::Unreachable));
+    closed_series(&line, 1).await;
+    line.world.change_database(DAMAGE_ONE_FORMAT);
+    line.server.set_down(&network, None);
+    line.run_for(6 * MINUTE_MS, SECOND_MS).await;
+    assert_eq!(counts(&line).await, (2, 1, 1));
+    line.finish().await;
+}
+
+#[tokio::test]
+async fn an_unreadable_report_does_not_stop_the_next_one_from_being_saved() {
+    let line = Line::new().await;
+    for _ in 0..2 {
+        line.world.fs.fail_next(FsOp::Save, FsError::DiskFull);
+    }
+    closed_series(&line, 1).await;
+    assert_eq!(counts(&line).await, (2, 0, 2));
+    line.world.change_database(DAMAGE_ONE_FORMAT);
+    line.run_for(6 * MINUTE_MS, 30 * SECOND_MS).await;
+    assert_eq!(counts(&line).await, (2, 1, 1));
+    let [.., save] = line.tick().await;
+    assert_eq!(save, Tick::Idle);
+    line.finish().await;
+}
+
+#[tokio::test]
+async fn a_report_with_a_result_that_lost_its_job_does_not_stop_the_next_one() {
+    let line = Line::new().await;
+    let network = [Op::ReportRequest, Op::Version];
+    line.server
+        .set_down(&network, Some(&ServerError::Unreachable));
+    closed_series(&line, 1).await;
+    line.world.change_database(
+        "UPDATE computation SET server_job_id = NULL WHERE id = (SELECT min(id) FROM computation)",
+    );
+    line.server.set_down(&network, None);
+    let before = line.server.count(Op::ReportRequest);
+    line.run_for(6 * MINUTE_MS, SECOND_MS).await;
+    assert_eq!(line.server.count(Op::ReportRequest), before + 1);
+    assert_eq!(counts(&line).await, (2, 1, 1));
     line.finish().await;
 }

@@ -29,22 +29,20 @@ fn scope(ready: &Ready) -> Option<AccountScope> {
 }
 
 pub(crate) async fn stage(app: &AppHandle, spool: Option<String>, paths: Vec<WinPath>) -> bool {
+    try_stage(app, spool, paths).await.unwrap_or(false)
+}
+
+async fn try_stage(app: &AppHandle, spool: Option<String>, paths: Vec<WinPath>) -> Option<bool> {
     let ready = app.state::<Cx>().ready().await;
     let scope = scope(&ready);
     let staged = ready
         .store
         .write(move |tx| one_off::stage(tx, scope, (spool.as_deref(), &paths), now()))
-        .await;
-    match staged {
-        Ok(staged) => {
-            reveal(app);
-            staged
-        }
-        Err(error) => {
-            tracing::error!(?error, "oneOff.stageFailed");
-            false
-        }
-    }
+        .await
+        .inspect_err(|error| tracing::error!(?error, "oneOff.stageFailed"))
+        .ok()?;
+    reveal(app);
+    Some(staged)
 }
 
 fn reveal(app: &AppHandle) {
@@ -71,7 +69,7 @@ fn read_spool(path: &Path) -> Option<Spool> {
     }
 }
 
-pub(crate) async fn ingest(app: &AppHandle, path: &Path) {
+async fn ingest(app: &AppHandle, path: &Path) {
     let Some(id) = path.file_stem().and_then(|stem| stem.to_str()) else {
         return;
     };
@@ -83,7 +81,10 @@ pub(crate) async fn ingest(app: &AppHandle, path: &Path) {
             non_unicode = parsed.non_unicode,
             "instance.handoff"
         );
-        stage(app, Some(id.to_owned()), parsed.paths).await;
+        let staged = try_stage(app, Some(id.to_owned()), parsed.paths).await;
+        if staged.is_none() {
+            return;
+        }
     }
     if let Err(error) = std::fs::remove_file(path) {
         tracing::warn!(%error, "instance.spoolNotRemoved");
@@ -161,7 +162,7 @@ fn settings(input: &OneOffInput) -> ReportSettings {
     settings.formats = [(input.pdf, Format::Pdf), (input.csv, Format::Csv)]
         .into_iter()
         .filter(|(on, _)| *on)
-        .map(|(_, format)| format.code().to_owned())
+        .map(|(_, format)| format.to_string())
         .collect();
     settings
 }

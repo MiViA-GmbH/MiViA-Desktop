@@ -17,7 +17,7 @@ use mivia_store::SqliteStore;
 use secrecy::SecretString;
 use tauri::{AppHandle, Manager};
 
-use super::Launch;
+use super::launch::Launch;
 use super::setup::SessionCredentials;
 
 const SECOND_MS: i64 = 1000;
@@ -59,8 +59,18 @@ pub(crate) fn plugin_package() -> Option<String> {
     var("MIVIA_E2E_PLUGIN")
 }
 
-pub(crate) fn plugin_cdp_port() -> Option<u16> {
-    cdp_port().map(|port| port + 1)
+const WRY_DEFAULT_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
+
+fn debugging_args(port: u16) -> String {
+    format!("{WRY_DEFAULT_ARGS} --remote-debugging-port={port}")
+}
+
+pub(crate) fn browser_args() -> Option<String> {
+    cdp_port().map(debugging_args)
+}
+
+pub(crate) fn plugin_browser_args() -> Option<String> {
+    cdp_port().map(|port| debugging_args(port + 1))
 }
 
 pub(crate) fn cdp_port() -> Option<u16> {

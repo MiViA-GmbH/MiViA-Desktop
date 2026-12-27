@@ -2,6 +2,7 @@ use mivia_domain::computation::{ComputationEvent, JobOutcome};
 use mivia_domain::ids::{BatchId, ComputationId, Fingerprint, SourceFileId, Timestamp};
 use mivia_domain::path::WinPath;
 use mivia_domain::source_file::SourceFileEvent;
+use serde::Deserialize;
 
 use super::TxError;
 
@@ -33,7 +34,7 @@ pub struct SubmitRow {
     pub attempts: u32,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct PollRow {
     pub id: ComputationId,
     pub job_id: String,
