@@ -12,7 +12,7 @@
 		"floors:lower": "cargo xtask floors-lower",
 		"icons:tray": "node scripts/tray-icons.mjs",
 		"release:sign": "node scripts/release-sign.mjs",
-		"gen:telemetry-fields": "cargo xtask telemetry-fields",
+		"gen:telemetry-fields": "cargo xtask telemetry-fields && biome format --write ui/src/shared/telemetry",
 		"tauri": "tauri"
 	},
 	"devDependencies": {

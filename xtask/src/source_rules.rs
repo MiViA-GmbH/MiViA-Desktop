@@ -14,7 +14,7 @@ use crate::repo;
 use checks::Source;
 use syntax::Lang;
 
-pub(crate) use config::{Generated, glob_match};
+pub(crate) use config::Generated;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Suppressions {

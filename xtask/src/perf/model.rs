@@ -2,9 +2,10 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
+use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 
-use crate::quality_diff::custom::days_from_date;
+use crate::dates::date;
 use crate::repo;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -81,10 +82,10 @@ impl Budgets {
         })
     }
 
-    fn waived(&self, id: &str, today: i64) -> bool {
-        self.waived.iter().any(|(waived, expires)| {
-            waived == id && days_from_date(expires).is_some_and(|day| day >= today)
-        })
+    fn waived(&self, id: &str, today: Date) -> bool {
+        self.waived
+            .iter()
+            .any(|(waived, expires)| waived == id && date(expires).is_some_and(|day| day >= today))
     }
 }
 
@@ -161,7 +162,7 @@ fn breached(row: &Budget, value: f64) -> bool {
     }
 }
 
-pub(crate) fn judge(budgets: &Budgets, run: &Run, today: i64) -> Vec<Verdict> {
+pub(crate) fn judge(budgets: &Budgets, run: &Run, today: Date) -> Vec<Verdict> {
     run.metrics
         .iter()
         .filter_map(|metric| {
