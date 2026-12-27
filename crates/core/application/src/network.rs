@@ -75,11 +75,11 @@ pub fn valid_address(address: &str) -> bool {
         && host.len() <= 253
         && host
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '[' | ']' | ':'));
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '[' | ']' | ':'));
     host_ok && port.parse::<u16>().is_ok_and(|port| port > 0)
 }
 
-fn http_entry(value: &str) -> Option<ProxyEntry> {
+pub(crate) fn http_entry(value: &str) -> Option<ProxyEntry> {
     let value = value.trim().trim_end_matches('/');
     let address = value.strip_prefix("http://").unwrap_or(value);
     valid_address(address).then(|| ProxyEntry::Http(address.to_owned()))
@@ -119,18 +119,9 @@ fn from_env(env: &EnvProxy, host: &str) -> Option<Route> {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProxyInputs {
-    pub policy: Option<String>,
+    pub policy: Option<ProxyEntry>,
     pub setting: ProxySetting,
     pub env: EnvProxy,
-}
-
-fn from_policy(policy: &str) -> Option<Route> {
-    let entry = if policy.eq_ignore_ascii_case("direct") {
-        Some(ProxyEntry::Direct)
-    } else {
-        http_entry(policy)
-    };
-    entry.map(|entry| Route::fixed(ProxySource::Policy, entry))
 }
 
 fn from_setting(setting: &ProxySetting) -> Option<Route> {
@@ -147,8 +138,8 @@ fn from_setting(setting: &ProxySetting) -> Option<Route> {
 pub async fn choose(inputs: &ProxyInputs, url: &str, resolver: &dyn ProxyResolver) -> Route {
     let fixed = inputs
         .policy
-        .as_deref()
-        .and_then(from_policy)
+        .clone()
+        .map(|entry| Route::fixed(ProxySource::Policy, entry))
         .or_else(|| from_setting(&inputs.setting))
         .or_else(|| from_env(&inputs.env, host_of(url)));
     if let Some(route) = fixed {

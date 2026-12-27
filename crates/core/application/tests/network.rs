@@ -62,7 +62,7 @@ fn pac(entries: Vec<ProxyEntry>) -> SystemProxy {
 
 fn all_sources() -> ProxyInputs {
     ProxyInputs {
-        policy: Some("http://policy:8080".to_owned()),
+        policy: Some(http("policy:8080")),
         setting: ProxySetting::Manual {
             address: "setting:3128".to_owned(),
         },
@@ -117,7 +117,7 @@ async fn the_first_configured_source_wins() {
 #[tokio::test]
 async fn policy_direct_and_setting_off_mean_no_proxy() {
     let mut inputs = all_sources();
-    inputs.policy = Some("DIRECT".to_owned());
+    inputs.policy = Some(ProxyEntry::Direct);
     assert_eq!(chosen(&inputs, None).await.kind(), ProxyKind::Policy);
     assert_eq!(
         chosen(&inputs, None).await.entries,
@@ -135,7 +135,7 @@ async fn policy_direct_and_setting_off_mean_no_proxy() {
 #[tokio::test]
 async fn invalid_values_fall_through_to_the_next_source() {
     let inputs = ProxyInputs {
-        policy: Some("socks5://x:1".to_owned()),
+        policy: None,
         setting: ProxySetting::Manual {
             address: "no port".to_owned(),
         },

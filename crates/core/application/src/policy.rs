@@ -1,6 +1,9 @@
 use mivia_ports::ipc::screens::LanguageSetting;
 use mivia_ports::ipc::support::{PolicyRow, PolicySource};
+use mivia_ports::network::ProxyEntry;
 use mivia_ports::policy::{Hive, PolicyValue, RegistryValue};
+
+use crate::network::http_entry;
 
 pub use mivia_ports::ipc::support::IssueReporting;
 
@@ -42,7 +45,7 @@ pub struct Policies {
     pub default_input_folder: Option<String>,
     pub support_contact: Option<String>,
     pub auto_update: Option<AutoUpdate>,
-    pub proxy_url: Option<String>,
+    pub proxy_url: Option<ProxyEntry>,
     pub max_upload_concurrency: Option<u32>,
     pub max_upload_mbps: Option<u32>,
     pub disable_watch_marker: bool,
@@ -115,12 +118,12 @@ fn https_url(value: &RegistryValue) -> Option<String> {
     plain.then(|| url.to_ascii_lowercase())
 }
 
-fn proxy(value: &RegistryValue) -> Option<String> {
+fn proxy(value: &RegistryValue) -> Option<ProxyEntry> {
     let url = text(value)?;
-    let direct = url.eq_ignore_ascii_case("direct");
-    let host = url.strip_prefix("http://").unwrap_or_default();
-    let valid = direct || (host.contains(':') && !host.contains(['/', '@', ' ']));
-    valid.then(|| url.to_owned())
+    if url.eq_ignore_ascii_case("direct") {
+        return Some(ProxyEntry::Direct);
+    }
+    http_entry(url)
 }
 
 fn contact(value: &RegistryValue) -> Option<String> {

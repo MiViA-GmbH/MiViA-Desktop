@@ -2,6 +2,7 @@ use mivia_application::legacy::{LegacyConfig, LegacyError, blank_access_token, p
 use mivia_application::policy::{self, AutoUpdate, IssueReporting};
 use mivia_ports::ipc::screens::LanguageSetting;
 use mivia_ports::ipc::support::PolicySource;
+use mivia_ports::network::ProxyEntry;
 use mivia_ports::policy::{Hive, PolicyValue, RegistryValue};
 
 const CONFIG: &str = "\u{FEFF}<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n\
@@ -113,6 +114,31 @@ fn machine_policies_win_and_wrong_types_are_ignored() {
         names,
         ["ServerUrl", "MaxUploadConcurrency", "Unknown", "Autostart"]
     );
+}
+
+#[test]
+fn a_proxy_policy_is_applied_or_reported_as_ignored() {
+    let http = |address: &str| ProxyEntry::Http(address.to_owned());
+    let cases = [
+        ("http://proxy:8080", Some(http("proxy:8080"))),
+        ("http://proxy:8080/", Some(http("proxy:8080"))),
+        ("http://proxy_corp:8080", Some(http("proxy_corp:8080"))),
+        ("DIRECT", Some(ProxyEntry::Direct)),
+        ("http://proxy:99999", None),
+        ("http://proxy:0", None),
+        ("http://proxy", None),
+        ("socks5://proxy:1", None),
+        ("http://user@proxy:1", None),
+    ];
+    for (url, expected) in cases {
+        let values = [value(Hive::Machine, "ProxyUrl", text(url))];
+        let (policies, ignored) = policy::parse(&values);
+        assert_eq!(ignored.is_empty(), expected.is_some(), "{url}");
+        let rows = policy::rows(&values);
+        let row = rows.iter().find(|row| row.name == "ProxyUrl").unwrap();
+        assert_eq!(row.source.is_some(), expected.is_some(), "{url}");
+        assert_eq!(policies.proxy_url, expected, "{url}");
+    }
 }
 
 #[test]
