@@ -44,18 +44,17 @@ pub(crate) async fn compose(
     ready.intake = Some(intake);
     let account = store.get_account(scope).await.ok().flatten();
     if let Some(account) = account
-        && let Some(started) = pipeline::start(services, scope, &account, session_key).await
+        && let Some(connected) = pipeline::start(services, scope, &account, session_key).await
     {
-        ready.track(started.workers);
-        let api = Arc::new(pipeline::server_api(services, scope.0, &started.authorizer));
+        let workers = pipeline::work_all(Arc::clone(&connected.pipeline));
+        ready.track(tauri::async_runtime::spawn(workers));
         let outbox = super::support::outbox(services);
         ready.track(tauri::async_runtime::spawn(super::support::retry(
             outbox,
-            Arc::clone(&api) as _,
+            Arc::clone(&connected.api) as _,
         )));
-        telemetry::attach_pipeline(services, scope, api, &started.pipeline).await;
-        ready.pipeline = Some(started.pipeline);
-        ready.authorizer = Some(started.authorizer);
+        telemetry::attach_pipeline(services, scope, &connected).await;
+        ready.connected = Some(connected);
     }
     ready
 }
@@ -279,8 +278,8 @@ pub(crate) async fn enter_account(
 
 pub(crate) async fn sign_out(cx: &Cx) -> Result<(), AppError> {
     let ready = cx.ready().await;
-    if let Some(authorizer) = &ready.authorizer
-        && let Err(error) = authorizer.forget().await
+    if let Some(connected) = &ready.connected
+        && let Err(error) = connected.authorizer.forget().await
     {
         tracing::warn!(?error, "credentials.deleteFailed");
     }

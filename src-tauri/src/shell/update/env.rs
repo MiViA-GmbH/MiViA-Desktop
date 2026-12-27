@@ -6,7 +6,6 @@ use mivia_ports::update::{Activity, UpdateEnv};
 use tauri::{AppHandle, Manager};
 
 use crate::shell::cx::{Cx, Ready};
-use crate::shell::pipeline::server_api;
 
 pub(super) struct ShellEnv(pub(super) AppHandle);
 
@@ -14,9 +13,9 @@ pub(super) struct ShellEnv(pub(super) AppHandle);
 impl UpdateEnv for ShellEnv {
     async fn server_version(&self) -> Option<ServerVersion> {
         let ready = self.0.state::<Cx>().get()?;
-        let authorizer = ready.authorizer.as_ref()?;
-        let api = server_api(&ready.services, ready.scope.0, authorizer);
-        let version = api
+        let connected = ready.connected.as_ref()?;
+        let version = connected
+            .api
             .version()
             .await
             .inspect_err(|error| tracing::warn!(?error, "update.serverVersionFailed"))
@@ -45,8 +44,8 @@ impl UpdateEnv for ShellEnv {
         let Some(ready) = self.0.state::<Cx>().get() else {
             return;
         };
-        if let Some(pipeline) = &ready.pipeline
-            && let Err(error) = pipeline.client_too_old(held).await
+        if let Some(connected) = &ready.connected
+            && let Err(error) = connected.pipeline.client_too_old(held).await
         {
             tracing::warn!(?error, "update.holdFailed");
         }
@@ -55,8 +54,8 @@ impl UpdateEnv for ShellEnv {
 
 async fn busy_with(ready: &Ready) -> Vec<DeferReason> {
     let mut busy = Vec::new();
-    let pipeline = ready.pipeline.as_ref();
-    if pipeline.is_some_and(|pipeline| pipeline.busy()) {
+    let connected = ready.connected.as_ref();
+    if connected.is_some_and(|connected| connected.pipeline.busy()) {
         busy.push(DeferReason::Upload);
     }
     let scope = ready.scope;

@@ -169,8 +169,8 @@ pub(super) async fn refresh(app: &AppHandle) {
             .list_needs_attention(ready.scope)
             .await
             .is_ok_and(|view| view.total > 0);
-    let working = match &ready.pipeline {
-        Some(pipeline) => pipeline.working().await.unwrap_or(false),
+    let working = match &ready.connected {
+        Some(connected) => connected.pipeline.working().await.unwrap_or(false),
         None => false,
     };
     restyle(app, |look| {

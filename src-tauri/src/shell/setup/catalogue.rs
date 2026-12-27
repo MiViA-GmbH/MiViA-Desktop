@@ -69,11 +69,8 @@ fn legacy_choices(models: &[CatalogueModel], config: &LegacyConfig, view: &mut C
 
 async fn fetch(cx: &Cx, ready: &Ready, draft: &SetupDraft) -> Option<Vec<CatalogueModel>> {
     let services = &ready.services;
-    if let Some(authorizer) = &ready.authorizer {
-        return pipeline::server_api(services, ready.scope.0, authorizer)
-            .catalogue()
-            .await
-            .ok();
+    if let Some(connected) = &ready.connected {
+        return connected.api.catalogue().await.ok();
     }
     let connection = draft.connection.as_ref()?;
     let authorizer = pipeline::authorizer(services, AccountId(0), connection.account_id.clone());

@@ -4,7 +4,6 @@ use std::sync::Arc;
 use mivia_application::settings::global_settings;
 use mivia_domain::ids::FolderId;
 use mivia_ports::ipc::folders::NewFolderInput;
-use mivia_ports::server::ServerApi;
 use mivia_ports::store::AccountScope;
 use mivia_ports::telemetry::{
     AccountConnected, AccountDisconnected, AccountKind, AccountState, AccountSwitched,
@@ -13,7 +12,7 @@ use mivia_ports::telemetry::{
 };
 
 use super::Link;
-use crate::shell::cx::Services;
+use crate::shell::cx::{Connected, Services};
 
 pub(crate) fn folder_added(services: &Services, id: FolderId, input: &NewFolderInput) {
     services.telemetry.record(
@@ -93,16 +92,15 @@ pub(crate) fn exported(services: &Services, files: &[String]) {
 pub(crate) async fn attach_pipeline(
     services: &Services,
     scope: AccountScope,
-    api: Arc<dyn ServerApi>,
-    pipeline: &Arc<mivia_application::pipeline::Pipeline>,
+    connected: &Connected,
 ) {
     let completed = global_settings(services.store.as_ref())
         .await
         .is_ok_and(|settings| settings.setup_completed);
     services.telemetry.attach(Link {
-        api,
+        api: Arc::clone(&connected.api) as _,
         scope,
-        pipeline: Arc::clone(pipeline),
+        pipeline: Arc::clone(&connected.pipeline),
         completed,
     });
 }

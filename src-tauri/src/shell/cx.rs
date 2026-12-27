@@ -18,7 +18,7 @@ use mivia_ports::ipc::error::{AppError, AppErrorKind};
 use mivia_ports::ipc::support::PolicyRow;
 use mivia_ports::preview::PreviewRenderer;
 use mivia_ports::store::AccountScope;
-use mivia_server::{ConnectionAuthorizer, HttpClients};
+use mivia_server::{ConnectionAuthorizer, HttpClients, HttpServerApi};
 use mivia_store::SqliteStore;
 use parking_lot::{Mutex, RwLock};
 use tauri::async_runtime::JoinHandle;
@@ -44,13 +44,18 @@ pub(crate) struct Services {
     pub(crate) telemetry: Arc<Telemetry>,
 }
 
+pub(crate) struct Connected {
+    pub(crate) pipeline: Arc<Pipeline>,
+    pub(crate) authorizer: Arc<ConnectionAuthorizer>,
+    pub(crate) api: Arc<HttpServerApi>,
+}
+
 pub(crate) struct Ready {
     pub(crate) services: Arc<Services>,
     pub(crate) store: Arc<SqliteStore>,
     pub(crate) scope: AccountScope,
     pub(crate) intake: Option<Arc<Intake>>,
-    pub(crate) pipeline: Option<Arc<Pipeline>>,
-    pub(crate) authorizer: Option<Arc<ConnectionAuthorizer>>,
+    pub(crate) connected: Option<Connected>,
     pub(crate) tasks: Mutex<Vec<JoinHandle<()>>>,
 }
 
@@ -69,8 +74,7 @@ impl Ready {
             services,
             scope: AccountScope(AccountId(0)),
             intake: None,
-            pipeline: None,
-            authorizer: None,
+            connected: None,
             tasks: Mutex::new(Vec::new()),
         }
     }
@@ -80,14 +84,15 @@ impl Ready {
     }
 
     pub(crate) fn pipeline(&self) -> Result<&Pipeline, AppError> {
-        self.pipeline
-            .as_deref()
+        self.connected
+            .as_ref()
+            .map(|connected| &*connected.pipeline)
             .ok_or_else(|| no_account("pipeline"))
     }
 
     pub(crate) fn wake(&self) {
-        if let Some(pipeline) = &self.pipeline {
-            pipeline.wakers.all();
+        if let Some(connected) = &self.connected {
+            connected.pipeline.wakers.all();
         }
     }
 
@@ -142,7 +147,7 @@ impl Cx {
     }
 
     pub(crate) fn set(&self, ready: Ready) {
-        let connected = ready.authorizer.is_some();
+        let connected = ready.connected.is_some();
         let previous = self.ready.write().replace(Arc::new(ready));
         drop(previous);
         self.set.notify_waiters();
