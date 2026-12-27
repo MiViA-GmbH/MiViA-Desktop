@@ -12,7 +12,6 @@ pub(crate) struct Rule {
     pub(crate) id: String,
     pub(crate) why: String,
     pub(crate) instead: String,
-    pub(crate) adr: Option<String>,
     #[serde(default)]
     pub(crate) grep: Vec<String>,
     #[serde(default)]

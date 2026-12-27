@@ -21,7 +21,7 @@ const STRICT_ON: &[&str] = &[
     "forceConsistentCasingInFileNames",
 ];
 const STRICT_OFF: &[&str] = &["allowUnreachableCode", "allowUnusedLabels"];
-const MODES: &[&str] = &["report-only", "trend", "two-night", "block"];
+const MODES: &[&str] = &["report-only", "trend", "block"];
 
 pub(crate) fn frozen(ctx: &Ctx<'_>) -> Vec<String> {
     let changed = ctx.base_text.map(normalized) != ctx.head_text.map(normalized);

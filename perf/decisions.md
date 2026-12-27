@@ -40,7 +40,7 @@ One entry per budget breach, waiver or scenario that is not built yet. Each entr
 
 ## start.tray.median
 
-- Measured: median 211.5 ms, p90 229 ms, n=30 (start.db 11 ms). Budget median 150 ms (two-night), p90 300 ms. First-night breach.
+- Measured: median 211.5 ms, p90 229 ms, n=30 (start.db 11 ms). Budget median 150 ms, p90 300 ms. Median over the budget on this machine.
 - Machine: workstation, e2e profile without LTO, machine not CPU-quiet (about 7 % of all cores busy).
 - Why: about 15 ms pass between process creation and the first log line and about 185 ms between it and `tray_ready`; the Tauri builder (event loop, plugins, tray) runs in that span. The e2e build has no LTO and 16 codegen units; the release profile could not be built here (it requires the production updater keys and signer EKU, a compile-time assert).
 - Next: repeat on the VM with the nightly release build. If it stays above 150 ms, split the span with extra markers (builder start, plugins, tray build) before changing code.
@@ -81,7 +81,7 @@ Measured by the nightly. The update notice (#117) took the exe from 21.99 to 22.
 
 ## Scenarios and metrics not built yet
 
-Each row below has no measurement. They stay report-only (`tbc`) or pending until the named work lands; none of them can move a budget.
+Each row below has no measurement. A budget row is added to `budgets.toml` together with its measurement.
 
 | Metric | Why not measured | Next |
 |---|---|---|
@@ -103,6 +103,47 @@ Each row below has no measurement. They stay report-only (`tbc`) or pending unti
 | gpu.mem, frame.60hz | release tier, manual on the reference laptop | release checklist |
 | bench.instr | gungraun runs on Linux under valgrind; not run on this Windows machine | the `perf-instr` CI job |
 | size.installer, size.install | no local NSIS bundle (no Tauri CLI in the proto toolchain); the nightly workflow's `pnpm tauri build` step has no matching script either | nightly or release build job |
+
+### Planned limits
+
+Bundle sizes are enforced in `ui/.size-limit.json`, query plans by the store tests and instruction counts by the `perf-instr` job.
+
+| Metric | What | Limit |
+|---|---|---|
+| start.tray_cold | process creation to tray_ready, standby purged | p90 max 800 ms |
+| start.tray_logon | logon autostart to tray_ready | p90 max 800 ms |
+| start.armed | 10 folders x 10k files armed plus catch-up | median max 5000 ms |
+| idle.exercised | tray-only after 20 folders x 10k reconciled, 100 Computing polled, a history read and a window destroy: app commit | value max 40 MB |
+| idle.timer | timer resolution tray-only and 60 s after hide | value min 15.625 ms |
+| idle.log_io | log bytes per tray-only idle hour | value max 100 KB |
+| win.ui_stall | max UI-thread stall outside build | max max 100 ms |
+| win.ipc_payload | largest IPC response in the E2E run | max max 64 KB |
+| win.ipc_rate | IPC messages per active job | max max 10 per_s |
+| active.switches | window hidden, 500 Computing polled: app context switches | value max 20 per_s |
+| upload.cpu | loopback https stub, 2 x 300 MB: core-seconds per 100 MB | value max 1.0 s |
+| upload.rate | loopback https stub, 2 x 300 MB: aggregate rate | value min 200 MB_per_s |
+| upload.shaped | shaped link, files >= 10 MB: link use | value min 90 percent |
+| upload.mem | 500-file upload, window hidden: app commit peak | max max 150 MB |
+| db.commit | small write transaction, synchronous FULL | p95 max 10 ms |
+| db.catchup | chunked intake inserts | value min 5000 rows_per_s |
+| db.checkpoint | wal_checkpoint stall | p99 max 50 ms |
+| hist.page_cold | ListHistory page, standby purged | p95 max 20 ms |
+| hist.ipc | invoke to 100 rows in JS | p95 max 30 ms |
+| hist.plan | plan shape on history-10k: SCAN, temp B-tree, auto index | value max 0 count |
+| ui.scroll.dom | U2 10k scroll: DOM nodes | max max 1500 count |
+| ui.scroll.heap | U2 10k scroll: JS heap | max max 80 MB |
+| ui.scroll.loaf | U2 10k scroll: long animation frames over 50 ms | value max 2 count |
+| io.catchup | reconcile of 10k known files: file-body bytes read | value max 0 bytes |
+| size.js | startup JS, minified, no gzip | value max 560 KB |
+| size.css | startup CSS | value max 300 KB |
+| size.fonts | fonts | value max 120 KB |
+| size.chunk | any lazy chunk | max max 400 KB |
+| size.chunk_preview | preview chunk | value max 1000 KB |
+| bench.instr | gungraun instruction counts vs baseline | max max 3 percent |
+| bench.wall | criterion benches vs last release baseline, same CPU model | max max 10 percent |
+| ipc.bytes | generated bindings exposing number[] from Vec<u8> | value max 0 count |
+| gpu.mem | preview on iGPU: shared GPU memory of the tree | max max 300 MB |
+| frame.60hz | pan and zoom on a 4096 tier at 60 Hz: p95 frame interval | p95 max 17.5 ms |
 
 ## prev.render, prev.cached, prev.mem, prev.soak
 

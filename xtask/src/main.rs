@@ -25,15 +25,14 @@ mod structured;
 mod telemetry_fields;
 mod update_sig;
 
-use std::path::Path;
 use std::process::ExitCode;
 
 use anyhow::{Result, anyhow, bail};
 
-const USAGE: &str = "usage: cargo xtask <arch | command-size | source-rules [paths] | sql [--write] | canary | why <id> | \
+const USAGE: &str = "usage: cargo xtask <arch | command-size | source-rules [paths] | sql [--write] | canary | \
 quality-diff --base <rev> --head <rev> | ci-integrity [--base <rev>] [--head <rev>] | \
 commit-text (--file <path> | --title <text> [--body <text>]) | floors-lower | mutation-floor <crate> <outcomes.json> [--raise] | \
-telemetry-fields [--check] | quarantine-filter | fuzz (--shard <n>/<of> --seconds <total> | --cmin) | update-sig verify <asset> <sig> <version> | \
+telemetry-fields [--check] | quarantine-filter | fuzz --shard <n>/<of> --seconds <total> | update-sig verify <asset> <sig> <version> | \
 authenticode (verify <file>... | sign <file> | same-app <installed exe> <compiled exe>) | perf <scenario>>";
 
 fn main() -> ExitCode {
@@ -57,7 +56,6 @@ fn run(args: &[String]) -> Result<bool> {
         "source-rules" => source_rules::run(&root, rest),
         "sql" => sql_format::run(&root, rest),
         "canary" => canary::run(&root),
-        "why" => why(&root, rest),
         "quality-diff" => quality_diff::run(&root, rest),
         "ci-integrity" => ci_integrity::run(&root, rest),
         "commit-text" => commit_text::run(&root, rest),
@@ -71,21 +69,6 @@ fn run(args: &[String]) -> Result<bool> {
         "fuzz" => fuzz::run(&root, rest),
         other => bail!("unknown command {other}\n{USAGE}"),
     }
-}
-
-fn why(root: &Path, rest: &[String]) -> Result<bool> {
-    let id = rest
-        .first()
-        .ok_or_else(|| anyhow!("usage: cargo xtask why <id>"))?;
-    let registry = registry::Registry::load(root)?;
-    let rule = registry
-        .get(id)
-        .ok_or_else(|| anyhow!("no rule {id} in quality/rules.toml"))?;
-    println!("{}\nwhy: {}\ninstead: {}", rule.id, rule.why, rule.instead);
-    if let Some(adr) = &rule.adr {
-        println!("adr: docs/adr/{adr}");
-    }
-    Ok(true)
 }
 
 pub(crate) fn flag_value<'a>(args: &'a [String], name: &str) -> Option<&'a str> {

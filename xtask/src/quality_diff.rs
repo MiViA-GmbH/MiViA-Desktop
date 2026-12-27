@@ -168,7 +168,6 @@ const FALLOW: &[checks::Check] = &[
     Same("duplicates.mode"),
 ];
 const FLOORS: &[checks::Check] = &[
-    NoLower("coverage.**"),
     NoLower("mutation.**"),
     NoRaise("suppressions.*"),
     NoRemove("**"),

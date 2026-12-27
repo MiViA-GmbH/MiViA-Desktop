@@ -2,7 +2,7 @@
 
 No comments in code files (doc comments included), at most two boolean operators per expression, functions of at most 40 lines and 4 parameters, nesting depth 5, file length limits, and `#[expect(..., reason)]` as the only lint suppression are enforced by tools that fail the build: workspace clippy lints, Biome at error with a GritQL plugin, and `cargo xtask source-rules`, one tree-sitter scanner for Rust, TS, CSS, HTML and SQL.
 
-Simple ternaries are allowed. Nested ternaries and hard-to-read ones (a compound condition, a function or multi-line literal in a branch, more than three formatted lines unless each branch is one JSX element) are banned, and the same limits apply to a Rust `if` used as a value. Configuration and data files (TOML, YAML, JSON, Markdown) may keep comments. A rule's rationale lives in `quality/rules.toml` (`cargo xtask why <id>`), not in comments.
+Simple ternaries are allowed. Nested ternaries and hard-to-read ones (a compound condition, a function or multi-line literal in a branch, more than three formatted lines unless each branch is one JSX element) are banned, and the same limits apply to a Rust `if` used as a value. Configuration and data files (TOML, YAML, JSON, Markdown) may keep comments. The reason for an xtask rule is in `quality/rules.toml` and is printed with the finding; Clippy, Biome and fallow explain their own rules.
 
 ## Considered Options
 

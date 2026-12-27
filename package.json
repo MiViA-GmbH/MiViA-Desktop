@@ -13,8 +13,7 @@
 		"icons:tray": "node scripts/tray-icons.mjs",
 		"release:sign": "node scripts/release-sign.mjs",
 		"gen:telemetry-fields": "cargo xtask telemetry-fields",
-		"tauri": "tauri",
-		"why": "cargo xtask why"
+		"tauri": "tauri"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.5.15",

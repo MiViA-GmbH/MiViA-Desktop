@@ -136,30 +136,6 @@ jobs:
           TZ: Europe/Berlin
         run: pnpm --filter @mivia-desktop/ui exec stryker run
 
-  fuzz-cmin:
-    name: Fuzz corpus minimisation
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    permissions:
-      contents: read  # check out the repository
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up toolchains
-        uses: ./.github/actions/setup
-        with:
-          profile: fuzz
-          rust: "true"
-      - name: Install the fuzz toolchain
-        working-directory: fuzz
-        run: rustup toolchain install --no-self-update
-      - name: Install cargo-fuzz
-        run: cargo install cargo-fuzz --version =0.13.2 --locked
-      - name: Minimise
-        run: cargo xtask fuzz --cmin
-
   floors-raise:
     name: Raise floors
     needs: [mutants-floors]
@@ -207,7 +183,7 @@ jobs:
 
   report:
     name: Weekly report
-    needs: [mutants, mutants-floors, stryker, fuzz-cmin, floors-raise]
+    needs: [mutants, mutants-floors, stryker, floors-raise]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 15

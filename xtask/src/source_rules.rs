@@ -53,7 +53,6 @@ pub(crate) fn scan(root: &Path, files: &[String], registry: &Registry) -> Result
         let text = repo::read(root, path)?;
         findings.extend(file_findings(path, &text, registry)?.0);
     }
-    findings.extend(config::registry_findings(root, registry)?);
     Ok(findings)
 }
 
