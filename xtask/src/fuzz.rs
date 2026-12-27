@@ -8,35 +8,37 @@ use crate::flag_value;
 #[cfg(test)]
 mod tests;
 
-const USAGE: &str = "usage: cargo xtask fuzz (--shard <n>/<of> --seconds <total> | --cmin)";
+const USAGE: &str = "usage: cargo xtask fuzz --shard <n>/<of> --seconds <total>";
 
 pub(crate) fn run(root: &Path, args: &[String]) -> Result<bool> {
     let dir = root.join("fuzz");
     let targets = targets(&dir)?;
-    if args.iter().any(|arg| arg == "--cmin") {
-        return cargo_fuzz_each(&dir, &targets, |target| {
-            vec![
-                "cmin".to_owned(),
-                target.to_owned(),
-                format!("corpus/{target}"),
-            ]
-        });
-    }
     let (shard, of) = flag_value(args, "--shard")
         .and_then(|value| value.split_once('/'))
         .context(USAGE)?;
     let seconds: usize = flag_value(args, "--seconds").context(USAGE)?.parse()?;
     let mine = shard_of(&targets, shard.parse()?, of.parse()?);
     let each = seconds / mine.len().max(1);
-    cargo_fuzz_each(&dir, &mine, |target| {
-        vec![
-            "run".to_owned(),
-            target.to_owned(),
-            format!("corpus/{target}"),
-            "--".to_owned(),
-            format!("-max_total_time={each}"),
-        ]
-    })
+    let limit = format!("-max_total_time={each}");
+    let mut green = true;
+    for target in &mine {
+        println!("fuzz: {target}");
+        let status = Command::new("cargo")
+            .args([
+                "fuzz",
+                "run",
+                target,
+                &format!("corpus/{target}"),
+                "--",
+                &limit,
+            ])
+            .current_dir(&dir)
+            .env_remove("RUSTUP_TOOLCHAIN")
+            .status()
+            .context("running cargo fuzz")?;
+        green &= status.success();
+    }
+    Ok(green)
 }
 
 fn targets(dir: &Path) -> Result<Vec<String>> {
@@ -61,24 +63,4 @@ fn shard_of(targets: &[String], shard: usize, of: usize) -> Vec<String> {
         .filter(|(index, _)| of > 0 && index % of + 1 == shard)
         .map(|(_, target)| target.clone())
         .collect()
-}
-
-fn cargo_fuzz_each(
-    dir: &Path,
-    targets: &[String],
-    args: impl Fn(&str) -> Vec<String>,
-) -> Result<bool> {
-    let mut green = true;
-    for target in targets {
-        println!("fuzz: {target}");
-        let status = Command::new("cargo")
-            .arg("fuzz")
-            .args(args(target))
-            .current_dir(dir)
-            .env_remove("RUSTUP_TOOLCHAIN")
-            .status()
-            .context("running cargo fuzz")?;
-        green &= status.success();
-    }
-    Ok(green)
 }

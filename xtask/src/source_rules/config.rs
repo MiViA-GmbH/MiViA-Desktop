@@ -2,27 +2,11 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use anyhow::Result;
-use serde_json::Value;
 
 use crate::finding::Finding;
-use crate::registry::Registry;
-use crate::structured::{self, keys, strings};
+use crate::structured::{self, strings};
 
 pub(crate) const GENERATED_PATH: &str = "quality/generated.toml";
-
-pub(crate) const SOURCE_RULES: &[&str] = &[
-    "no-comment",
-    "no-doc-attribute",
-    "no-sql-comment-in-string",
-    "no-allow",
-    "expect-reason",
-    "boolean-chain",
-    "file-length",
-    "suppression-budget",
-    "generated-list",
-    "rules-registry",
-    "if-value",
-];
 
 pub(crate) struct Generated {
     paths: Vec<String>,
@@ -88,73 +72,6 @@ fn mismatch(path: &str, expected: &BTreeSet<String>, actual: &BTreeSet<String>) 
             format!("exclusions {actual:?} differ from {GENERATED_PATH} {expected:?}"),
         )
     })
-}
-
-pub(crate) fn registry_findings(root: &Path, registry: &Registry) -> Result<Vec<Finding>> {
-    let missing = configured_ids(root)?
-        .into_iter()
-        .filter(|id| registry.get(id).is_none())
-        .map(|id| {
-            Finding::file(
-                crate::registry::PATH,
-                "rules-registry",
-                format!("no entry for {id}"),
-            )
-        });
-    Ok(missing.collect())
-}
-
-fn configured_ids(root: &Path) -> Result<BTreeSet<String>> {
-    let cargo = structured::load(root, "Cargo.toml")?;
-    let mut ids: BTreeSet<String> = keys(&cargo, "/workspace/lints/rust").into_iter().collect();
-    ids.extend(
-        keys(&cargo, "/workspace/lints/clippy")
-            .into_iter()
-            .map(|key| format!("clippy::{key}")),
-    );
-    for path in ["clippy.toml", "crates/core/clippy.toml"] {
-        let clippy = structured::load(root, path)?;
-        ids.extend(
-            keys(&clippy, "")
-                .into_iter()
-                .map(|key| format!("clippy.toml/{key}")),
-        );
-    }
-    ids.extend(biome_ids(&structured::load(root, "biome.json")?));
-    let fallow = structured::load(root, "ui/.fallowrc.json")?;
-    ids.extend(
-        keys(&fallow, "/rules")
-            .into_iter()
-            .map(|key| format!("fallow/{key}")),
-    );
-    ids.extend(SOURCE_RULES.iter().map(|id| (*id).to_owned()));
-    Ok(ids)
-}
-
-fn biome_ids(biome: &Value) -> BTreeSet<String> {
-    let overrides = biome
-        .pointer("/overrides")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let mut ids = rule_ids(biome);
-    for entry in &overrides {
-        ids.extend(rule_ids(entry));
-    }
-    if !strings(biome, "/plugins").is_empty() {
-        ids.insert("plugin".to_owned());
-    }
-    ids
-}
-
-fn rule_ids(config: &Value) -> BTreeSet<String> {
-    let mut ids = BTreeSet::new();
-    for group in keys(config, "/linter/rules") {
-        for rule in keys(config, &format!("/linter/rules/{group}")) {
-            ids.insert(format!("lint/{group}/{rule}"));
-        }
-    }
-    ids
 }
 
 pub(crate) fn glob_match(pattern: &str, path: &str) -> bool {

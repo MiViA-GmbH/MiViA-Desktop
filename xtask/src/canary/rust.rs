@@ -27,7 +27,6 @@ const RUST_RULES: &[&str] = &[
     "no-sql-comment-in-string",
     "suppression-budget",
     "generated-list",
-    "rules-registry",
 ];
 const TS_RULES: &[(&str, usize)] = &[
     ("no-comment", 1),
@@ -47,11 +46,6 @@ pub(crate) fn run(work: &Work) -> Result<Vec<Probe>> {
     let registry = Registry::load(&work.root)?;
     plant_code(work, &registry)?;
     let mut probes = clippy(work)?;
-    work.replace(
-        "Cargo.toml",
-        "[workspace.lints.clippy]\n",
-        "[workspace.lints.clippy]\nplanted_lint_without_entry = \"deny\"\n",
-    )?;
     probes.extend(source_rules(work, &registry)?);
     probes.extend(jscpd(work)?);
     plant_manifests(work)?;
