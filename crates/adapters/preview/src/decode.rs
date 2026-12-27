@@ -2,8 +2,7 @@ use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
-use fast_image_resize::images::{Image, ImageRef};
-use fast_image_resize::{PixelType, Resizer};
+use fast_image_resize::Resizer;
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader, RgbImage};
 use mivia_ports::preview::Unavailable;
@@ -13,7 +12,7 @@ const DCT_FROM: u32 = 8192;
 const DCT_KEEP: u16 = 4096;
 
 pub struct Header {
-    pub format: Option<ImageFormat>,
+    pub format: ImageFormat,
     pub width: u32,
     pub height: u32,
     pub bytes: u64,
@@ -24,12 +23,6 @@ impl Header {
     pub fn long_edge(&self) -> u32 {
         self.width.max(self.height)
     }
-}
-
-pub struct Rgb {
-    pub width: u32,
-    pub height: u32,
-    pub data: Vec<u8>,
 }
 
 fn unavailable(error: &ImageError) -> Unavailable {
@@ -90,7 +83,7 @@ pub fn header(path: &Path) -> Result<Header, Unavailable> {
         (width, height)
     };
     Ok(Header {
-        format: Some(format),
+        format,
         width,
         height,
         bytes,
@@ -98,8 +91,8 @@ pub fn header(path: &Path) -> Result<Header, Unavailable> {
     })
 }
 
-pub fn decode(path: &Path, header: &Header) -> Result<Rgb, Unavailable> {
-    if header.format == Some(ImageFormat::Jpeg) && header.long_edge() >= DCT_FROM {
+pub fn decode(path: &Path, header: &Header) -> Result<RgbImage, Unavailable> {
+    if header.format == ImageFormat::Jpeg && header.long_edge() >= DCT_FROM {
         return scaled_jpeg(path);
     }
     if header.bytes > RASTER_CAP {
@@ -110,15 +103,10 @@ pub fn decode(path: &Path, header: &Header) -> Result<Rgb, Unavailable> {
         .map_err(|error| unavailable(&ImageError::IoError(error)))?;
     let decoder = reader.into_decoder().map_err(|e| unavailable(&e))?;
     let image = DynamicImage::from_decoder(decoder).map_err(|e| unavailable(&e))?;
-    let rgb = image.into_rgb8();
-    Ok(Rgb {
-        width: rgb.width(),
-        height: rgb.height(),
-        data: rgb.into_raw(),
-    })
+    Ok(image.into_rgb8())
 }
 
-fn scaled_jpeg(path: &Path) -> Result<Rgb, Unavailable> {
+fn scaled_jpeg(path: &Path) -> Result<RgbImage, Unavailable> {
     let file = File::open(path).map_err(|_| Unavailable::Missing)?;
     let mut decoder = jpeg_decoder::Decoder::new(BufReader::new(file));
     let (width, height) = decoder
@@ -145,11 +133,7 @@ fn scaled_jpeg(path: &Path) -> Result<Rgb, Unavailable> {
             .collect(),
         jpeg_decoder::PixelFormat::L16 => return Err(Unavailable::Unsupported),
     };
-    Ok(Rgb {
-        width: u32::from(width),
-        height: u32::from(height),
-        data,
-    })
+    RgbImage::from_raw(u32::from(width), u32::from(height), data).ok_or(Unavailable::Corrupt)
 }
 
 pub fn fit(width: u32, height: u32, edge: u32) -> (u32, u32) {
@@ -164,54 +148,31 @@ pub fn fit(width: u32, height: u32, edge: u32) -> (u32, u32) {
     (side(width), side(height))
 }
 
-pub fn resize(source: &Rgb, edge: u32) -> Result<Rgb, Unavailable> {
-    let (width, height) = fit(source.width, source.height, edge);
-    if (width, height) == (source.width, source.height) {
-        return Ok(Rgb {
-            width,
-            height,
-            data: source.data.clone(),
-        });
-    }
-    let from = ImageRef::new(source.width, source.height, &source.data, PixelType::U8x3)
-        .map_err(|_| Unavailable::Corrupt)?;
-    let mut to = Image::new(width, height, PixelType::U8x3);
+pub fn resize(source: &RgbImage, edge: u32) -> Result<RgbImage, Unavailable> {
+    let (width, height) = fit(source.width(), source.height(), edge);
+    let mut resized = RgbImage::new(width, height);
     Resizer::new()
-        .resize(&from, &mut to, None)
+        .resize(source, &mut resized, None)
         .map_err(|_| Unavailable::Corrupt)?;
-    Ok(Rgb {
-        width,
-        height,
-        data: to.into_vec(),
-    })
+    Ok(resized)
 }
 
-pub fn orient(image: Rgb, orientation: Orientation) -> Result<Rgb, Unavailable> {
-    if orientation == Orientation::NoTransforms {
-        return Ok(image);
-    }
-    let buffer =
-        RgbImage::from_raw(image.width, image.height, image.data).ok_or(Unavailable::Corrupt)?;
-    let mut turned = DynamicImage::ImageRgb8(buffer);
+pub fn orient(image: RgbImage, orientation: Orientation) -> RgbImage {
+    let mut turned = DynamicImage::ImageRgb8(image);
     turned.apply_orientation(orientation);
-    let rgb = turned.into_rgb8();
-    Ok(Rgb {
-        width: rgb.width(),
-        height: rgb.height(),
-        data: rgb.into_raw(),
-    })
+    turned.into_rgb8()
 }
 
-pub fn encode(image: &Rgb, path: &Path) -> std::io::Result<u64> {
+pub fn encode(image: &RgbImage, path: &Path) -> std::io::Result<u64> {
     let file = File::create(path)?;
     let mut encoder = jpeg_encoder::Encoder::new(std::io::BufWriter::new(file), 90);
     encoder.set_sampling_factor(jpeg_encoder::SamplingFactor::R_4_4_4);
     let size = |edge: u32| u16::try_from(edge).map_err(|_| std::io::Error::other("tier too large"));
     encoder
         .encode(
-            &image.data,
-            size(image.width)?,
-            size(image.height)?,
+            image.as_raw(),
+            size(image.width())?,
+            size(image.height())?,
             jpeg_encoder::ColorType::Rgb,
         )
         .map_err(std::io::Error::other)?;
