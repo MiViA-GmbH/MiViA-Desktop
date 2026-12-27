@@ -1,7 +1,3 @@
-use std::time::{Duration, Instant};
-
-use mivia_domain::ids::BatchId;
-use mivia_domain::label::member_label;
 use mivia_domain::path::WinPath;
 use mivia_plugin_host::Status;
 use mivia_plugin_sdk::v1::{
@@ -9,22 +5,16 @@ use mivia_plugin_sdk::v1::{
     FinishSourceSeriesResponse, GetSecretRequest, GetSecretResponse, GetSettingsResponse,
     SaveSettingsRequest, SaveSettingsResponse, SetStatusRequest, SetStatusResponse,
 };
-use mivia_ports::ipc::history::HistoryFilter;
-use mivia_ports::ipc::views::{BatchSummary, FolderView};
-use mivia_ports::queries::Queries;
-use mivia_ports::time::iso_utc;
+use mivia_ports::ipc::views::FolderView;
 
 use super::app::{PluginApp, on_disk};
-use super::convert::{SITE, missing, refused, unread};
+use super::convert::{missing, refused};
 use super::fields::add_defaults;
-use super::source_state::{Added, Closed, Key, StatusEntry};
+use super::source_state::{Key, StatusEntry};
 use super::{UseError, files, kept, window};
-use crate::shell::cx::{now, parse_id};
 use crate::shell::series_actions;
 
 const MAX_NAME: usize = 100;
-const NOTICE: Duration = Duration::from_millis(500);
-const NOTICES: usize = 40;
 
 fn failed(error: &UseError) -> Status {
     Status::failed_precondition(error.to_string())
@@ -114,118 +104,17 @@ pub(super) async fn add_source_image(
     let from = files::staged(&plugin.outbox, &request.staged_name)?;
     let folder = folder(plugin, &request.source_id).await?;
     let path = WinPath::parse(&folder.path).map_err(|_| missing("folder"))?;
-    let since = iso_utc(now());
     let saved = on_disk(move || files::save_image(&from, &path, &request.file_name));
     let file_name = saved.await?;
-    let key = Key::new(&plugin.id, &request.source_id);
-    let sources = &plugin.cx().plugins.sources;
-    let image = Added {
-        label: member_label(std::slice::from_ref(&file_name)),
-        since,
-        at: Instant::now(),
-    };
-    sources.lock().added(key, image);
     Ok(AddSourceImageResponse { file_name })
-}
-
-impl PluginApp {
-    fn unnoticed(&self, key: &Key) -> Vec<Added> {
-        let cx = self.cx();
-        let mut sources = cx.plugins.sources.lock();
-        sources.unnoticed(key, Instant::now())
-    }
-}
-
-async fn labels_in(plugin: &PluginApp, series: &BatchSummary) -> Result<Vec<String>, Status> {
-    let id = BatchId(parse_id(&series.id, SITE).map_err(refused)?);
-    let ready = plugin.cx().ready().await;
-    let items = plugin.items(&ready, id).await?;
-    Ok(items.into_iter().map(|item| item.label).collect())
-}
-
-async fn closed_since(
-    plugin: &PluginApp,
-    folder: &FolderView,
-    added: &[Added],
-) -> Result<Vec<Closed>, Status> {
-    let Some(from) = added.iter().map(|image| image.since.clone()).min() else {
-        return Ok(Vec::new());
-    };
-    let filter = HistoryFilter {
-        folder: Some(folder.id.clone()),
-        from: Some(from),
-        ..HistoryFilter::default()
-    };
-    let ready = plugin.cx().ready().await;
-    let page = ready.store.list_history(ready.scope, filter, None).await;
-    let mut found = Vec::new();
-    for row in page.map_err(|error| unread(&error))?.rows {
-        let labels = labels_in(plugin, &row.summary).await?;
-        if let Some(closed_at) = row.summary.closed_at {
-            found.push(Closed { closed_at, labels });
-        }
-    }
-    Ok(found)
-}
-
-struct Seen {
-    folder: FolderView,
-    added: Vec<Added>,
-    open: Vec<String>,
-    closed: Vec<Closed>,
-}
-
-impl Seen {
-    async fn now(plugin: &PluginApp, key: &Key) -> Result<Self, Status> {
-        let folder = folder(plugin, &key.source).await?;
-        let added = plugin.unnoticed(key);
-        let open = match &folder.open_series {
-            Some(series) => labels_in(plugin, series).await?,
-            None => Vec::new(),
-        };
-        let closed = closed_since(plugin, &folder, &added).await?;
-        Ok(Self {
-            folder,
-            added,
-            open,
-            closed,
-        })
-    }
-
-    fn has_every_image(&self) -> bool {
-        self.added
-            .iter()
-            .all(|image| self.open.contains(&image.label) || image.is_in(&self.closed))
-    }
-
-    fn series_to_finish(&self) -> Option<&BatchSummary> {
-        let is_meant = self.added.is_empty()
-            || self
-                .added
-                .iter()
-                .any(|image| self.open.contains(&image.label));
-        self.folder.open_series.as_ref().filter(|_| is_meant)
-    }
 }
 
 pub(super) async fn finish_source_series(
     plugin: &PluginApp,
     request: FinishSourceSeriesRequest,
 ) -> Result<FinishSourceSeriesResponse, Status> {
-    let key = Key::new(&plugin.id, &request.source_id);
-    for _ in 0..NOTICES {
-        let seen = Seen::now(plugin, &key).await?;
-        if !seen.has_every_image() {
-            tokio::time::sleep(NOTICE).await;
-            continue;
-        }
-        if let Some(series) = seen.series_to_finish() {
-            let finished = series_actions::finish_series(&plugin.cx(), &series.id).await;
-            finished.map_err(refused)?;
-        }
-        let cx = plugin.cx();
-        cx.plugins.sources.lock().noticed(&key, &seen.added);
-        return Ok(FinishSourceSeriesResponse {});
-    }
-    Err(Status::unavailable("the app has not seen all images yet"))
+    let folder = folder(plugin, &request.source_id).await?;
+    let finished = series_actions::finish_source_series(&plugin.cx(), &folder.id).await;
+    finished.map_err(refused)?;
+    Ok(FinishSourceSeriesResponse {})
 }

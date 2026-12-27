@@ -1,3 +1,4 @@
+use mivia_application::intake::{FolderProblem, IntakeError};
 use mivia_domain::computation::{ComputationEvent, JobOutcome};
 use mivia_domain::ids::{BatchId, ComputationId, MINUTE_MS, SECOND_MS};
 use mivia_ports::clock::Clock;
@@ -214,6 +215,54 @@ async fn manual_series_wait_for_finish_and_caps_close_at_eight_hours() {
         world.series().await[0].closure_reason.as_deref(),
         Some("cap")
     );
+    world.finish().await;
+}
+
+#[tokio::test]
+async fn finishing_a_source_takes_images_the_watcher_has_not_reported_yet() {
+    let world = World::new().await;
+    let folder = world.add(0, false).await;
+    world.fs.mkdir(&win(r"D:\Lab\Other"));
+    world.drop_file(r"D:\Lab\Other\b.jpg", &jpeg(1));
+    world.pass(2 * SECOND_MS).await;
+    let image = win(r"D:\Lab\a.jpg");
+    world.fs.put(&image, &jpeg(2));
+
+    let finished = world.intake.finish_source_series(folder).await.unwrap();
+    world.watcher.emit(SignalKind::Touched(image));
+    world.pass(2 * SECOND_MS).await;
+
+    let series = world.series().await;
+    let (open, closed): (Vec<_>, Vec<_>) = series.iter().partition(|series| series.open);
+    assert_eq!((open.len(), closed.len()), (1, 1));
+    assert_eq!(
+        world.states(open[0]).await,
+        owned(&[("Other/b.jpg", "ready")])
+    );
+    assert_eq!(world.states(closed[0]).await, owned(&[("a.jpg", "ready")]));
+    assert_eq!(closed[0].closure_reason.as_deref(), Some("manual"));
+    assert_eq!(finished.unwrap().0.to_string(), closed[0].id);
+    let again = world.intake.finish_source_series(folder).await;
+    assert_eq!(again, Ok(None));
+    world.finish().await;
+}
+
+#[tokio::test]
+async fn a_source_without_its_folder_finishes_nothing() {
+    let world = World::new().await;
+    let folder = world.add(0, false).await;
+    world.drop_file(r"D:\Lab\a.jpg", &jpeg(1));
+    world.pass(2 * SECOND_MS).await;
+    let refused = Err(IntakeError::Folder(FolderProblem::NotFound));
+
+    world.intake.pause_folder(folder).await.unwrap();
+    let paused = world.intake.finish_source_series(folder).await;
+    world.intake.resume_folder(folder).await.unwrap();
+    world.fs.vanish(&win(r"D:\Lab"));
+    let moved = world.intake.finish_source_series(folder).await;
+
+    assert_eq!((paused, moved), (refused.clone(), refused));
+    assert!(world.series().await[0].open);
     world.finish().await;
 }
 

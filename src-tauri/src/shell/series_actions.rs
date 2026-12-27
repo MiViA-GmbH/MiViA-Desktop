@@ -23,6 +23,22 @@ pub(crate) async fn finish_series(cx: &Cx, id: &str) -> Result<(), AppError> {
     Ok(())
 }
 
+pub(crate) async fn finish_source_series(cx: &Cx, folder: &str) -> Result<(), AppError> {
+    const SITE: &str = "finish_source_series";
+    let ready = cx.ready().await;
+    let folder = FolderId(parse_id(folder, SITE)?);
+    let finished = ready
+        .intake()?
+        .finish_source_series(folder)
+        .await
+        .map_err(|error| intake_error(&error, SITE))?;
+    if finished.is_some() {
+        let closed = BatchManualClose { batch_id: finished };
+        ready.services.telemetry.record(closed.into());
+    }
+    Ok(())
+}
+
 pub(crate) async fn check_folder_again(cx: &Cx, id: &str) -> Result<(), AppError> {
     let ready = cx.ready().await;
     let folder = FolderId(parse_id(id, "check_folder_again")?);
