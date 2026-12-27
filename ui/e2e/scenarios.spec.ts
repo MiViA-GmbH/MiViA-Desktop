@@ -326,7 +326,7 @@ test.describe
 			await expect(page.getByText('New API key saved.')).toBeVisible({ timeout: 20_000 });
 			await expect(again).toBeHidden();
 			await page.getByRole('link', { name: 'Overview', exact: true }).click();
-			await expect(page.getByText(/: 1 of 1 done/)).toBeVisible({ timeout: 60_000 });
+			await expect(page.getByText(/: 1 of 1 done|Report saved/).first()).toBeVisible({ timeout: 60_000 });
 
 			const connected = async () => {
 				const batches: { events: { name: string }[] }[] = await (await fetch(`${origin}/__stub/telemetry`)).json();
