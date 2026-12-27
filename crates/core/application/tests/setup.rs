@@ -169,7 +169,7 @@ mod draft {
     use mivia_application::setup::{DraftConnection, KnownRoots, SetupDraft, classify_folder};
     use mivia_domain::path::WinPath;
     use mivia_ports::ipc::folders::{FolderBlock, FolderNote};
-    use mivia_ports::ipc::setup::{ModelChoiceView, SetupOption};
+    use mivia_ports::ipc::setup::{ModelChoiceView, ReportMode, SetupOption};
 
     fn win(text: &str) -> WinPath {
         WinPath::parse(text).unwrap()
@@ -259,6 +259,56 @@ mod draft {
             (None, vec![FolderNote::Network])
         );
         assert_eq!(check(r"D:\Labor\Bilder"), (None, Vec::new()));
+    }
+
+    #[test]
+    fn a_prefilled_folder_never_replaces_a_choice() {
+        let mut empty = SetupDraft::default();
+        empty.prefill_folder(r"D:\Default".to_owned());
+        assert_eq!(empty.folder.as_deref(), Some(r"D:\Default"));
+        empty.prefill_folder(r"D:\Other".to_owned());
+        assert_eq!(empty.folder.as_deref(), Some(r"D:\Default"));
+        let mut skipped = SetupDraft::default();
+        skipped.options.insert(SetupOption::SkipFolder);
+        skipped.prefill_folder(r"D:\Default".to_owned());
+        assert_eq!(skipped.folder, None);
+    }
+
+    #[test]
+    fn a_denied_report_folder_is_replaced_only_while_it_is_still_chosen() {
+        let checked = SetupDraft {
+            folder: Some(r"D:\Lab".to_owned()),
+            ..SetupDraft::default()
+        };
+        let fallback = || (ReportMode::Custom, r"C:\Reports".to_owned());
+        let mut same = checked.clone();
+        same.options.insert(SetupOption::Telemetry);
+        let options = same.options.clone();
+        let (mode, folder) = fallback();
+        same.replace_denied_report_folder(&checked, mode, folder);
+        assert_eq!(same.report_mode, ReportMode::Custom);
+        assert_eq!(same.report_custom.as_deref(), Some(r"C:\Reports"));
+        assert_eq!(same.options, options);
+        let newer = [
+            SetupDraft {
+                folder: Some(r"D:\Other".to_owned()),
+                ..checked.clone()
+            },
+            SetupDraft {
+                report_mode: ReportMode::Beside,
+                ..checked.clone()
+            },
+            SetupDraft {
+                report_custom: Some(r"E:\Mine".to_owned()),
+                ..checked.clone()
+            },
+        ];
+        for chosen in newer {
+            let mut draft = chosen.clone();
+            let (mode, folder) = fallback();
+            draft.replace_denied_report_folder(&checked, mode, folder);
+            assert_eq!(draft, chosen);
+        }
     }
 }
 
