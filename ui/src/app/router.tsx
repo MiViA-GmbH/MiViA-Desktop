@@ -11,7 +11,6 @@ import { accountQuery } from '../entities/account/queries';
 import { parseHistorySearch } from '../entities/series/search';
 import { setupQuery } from '../entities/setup/queries';
 import { NotFound, RouteError } from '../routes/errors';
-import { loadSetupTexts } from '../shared/i18n/i18n';
 import { queryClient } from './query-client';
 
 const root = createRootRoute({ component: Outlet, notFoundComponent: NotFound, errorComponent: RouteError });
@@ -32,7 +31,7 @@ const app = createRoute({
 	},
 });
 
-const welcome = createRoute({ getParentRoute: () => root, path: '/welcome/$step', loader: loadSetupTexts }).lazy(() =>
+const welcome = createRoute({ getParentRoute: () => root, path: '/welcome/$step' }).lazy(() =>
 	import('../routes/welcome.lazy').then((module) => module.WelcomeRoute),
 );
 
@@ -50,7 +49,7 @@ const singleImages = createRoute({
 	validateSearch: parseHistorySearch,
 }).lazy(() => import('../routes/history.lazy').then((module) => module.SingleImagesRoute));
 
-const newFolder = createRoute({ getParentRoute: () => app, path: '/folders/new', loader: loadSetupTexts }).lazy(() =>
+const newFolder = createRoute({ getParentRoute: () => app, path: '/folders/new' }).lazy(() =>
 	import('../routes/new-folder.lazy').then((module) => module.NewFolderRoute),
 );
 
@@ -70,8 +69,8 @@ const preview = createRoute({ getParentRoute: () => app, path: '/preview/$series
 	import('../routes/preview.lazy').then((module) => module.PreviewRoute),
 );
 
-const settings = createRoute({ getParentRoute: () => app, path: '/settings/$section', loader: loadSetupTexts }).lazy(
-	() => import('../routes/settings.lazy').then((module) => module.SettingsRoute),
+const settings = createRoute({ getParentRoute: () => app, path: '/settings/$section' }).lazy(() =>
+	import('../routes/settings.lazy').then((module) => module.SettingsRoute),
 );
 
 const unknown = createRoute({ getParentRoute: () => app, path: '$', component: NotFound });
