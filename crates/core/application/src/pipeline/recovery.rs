@@ -94,7 +94,9 @@ impl Pipeline {
             .write(move |tx, scope| tx.pipeline(scope).recovery_due(now, &exclude))
             .await?;
         let Some(attempt) = attempts.into_iter().next() else {
-            return Ok(self.next_due("recovery"));
+            return self
+                .wait_for(move |tx, scope| tx.pipeline(scope).next_recovery(now))
+                .await;
         };
         let key = attempt.key.clone();
         self.in_flight.lock().recovery.insert(key.clone());

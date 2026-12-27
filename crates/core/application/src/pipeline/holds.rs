@@ -84,9 +84,6 @@ impl Pipeline {
         let attempt = flapped.unwrap_or(1);
         self.holds.attempts.lock().insert(reason, attempt);
         let next = self.probe_at(reason, attempt);
-        if let Some(at) = next {
-            self.due_later("probe", at);
-        }
         self.write(move |tx, scope| tx.holds(scope).raise(reason, now, next))
             .await?;
         let first = {
@@ -114,9 +111,6 @@ impl Pipeline {
         };
         let now = self.now();
         let next = self.probe_at(reason, attempt);
-        if let Some(at) = next {
-            self.due_later("probe", at);
-        }
         self.write(move |tx, scope| tx.holds(scope).raise(reason, now, next))
             .await
     }

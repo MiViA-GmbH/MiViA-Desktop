@@ -48,6 +48,10 @@ impl ReportRepo for SqlTx<'_> {
         self.first_request(now)
     }
 
+    fn next_request_at(&mut self, now: Timestamp) -> Result<Option<Timestamp>, TxError> {
+        self.next_time(sql!("reports/next_request_at"), now)
+    }
+
     fn begin_request(&mut self, id: ReportPartId, now: Timestamp) -> Result<(), TxError> {
         self.run(
             "UPDATE report_part SET requested_at = ?2 WHERE id = ?1",

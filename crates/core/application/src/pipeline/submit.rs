@@ -11,8 +11,6 @@ use super::fair::gather;
 use super::outcome::record;
 use super::{Pipeline, PipelineError, Tick};
 
-const SUBMITTER: &str = "submitter";
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Member {
     pub(super) id: ComputationId,
@@ -56,7 +54,9 @@ impl Pipeline {
             })
             .await?;
         let Some((choice_key, members)) = first_group(rows) else {
-            return Ok(self.next_due(SUBMITTER));
+            return self
+                .wait_for(move |tx, scope| tx.pipeline(scope).next_submit(now))
+                .await;
         };
         self.submit_new(choice_key, members).await?;
         Ok(Tick::Busy)
@@ -191,7 +191,6 @@ impl Pipeline {
         members: &[Member],
         retry: Retry,
     ) -> Result<(), PipelineError> {
-        self.due_later("recovery", retry.at);
         let ids: Vec<ComputationId> = members.iter().map(|member| member.id).collect();
         self.write(move |tx, scope| {
             let repo = tx.pipeline(scope);
@@ -213,10 +212,6 @@ impl Pipeline {
                 (member.id, retry)
             })
             .collect();
-        self.due_later(
-            SUBMITTER,
-            changes.iter().map(|(_, r)| r.at).min().unwrap_or(now),
-        );
         self.write(move |tx, scope| {
             let repo = tx.pipeline(scope);
             for (id, retry) in changes {

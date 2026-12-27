@@ -5,8 +5,6 @@ use mivia_ports::server::ServerError;
 use super::submit::Member;
 use super::{Pipeline, PipelineError, Tick};
 
-const PROBE: &str = "probe";
-
 impl Pipeline {
     pub async fn probe_tick(&self) -> Result<Tick, PipelineError> {
         let now = self.now();
@@ -20,7 +18,8 @@ impl Pipeline {
                 self.reschedule_probe(reason).await?;
             }
         }
-        Ok(self.next_due(PROBE))
+        self.wait_for(move |tx, scope| tx.holds(scope).next_probe(now))
+            .await
     }
 
     async fn probe(&self, reason: HoldReason) -> Result<bool, PipelineError> {

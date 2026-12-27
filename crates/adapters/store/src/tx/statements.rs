@@ -1,3 +1,4 @@
+use mivia_domain::ids::Timestamp;
 use mivia_ports::store::TxError;
 use rusqlite::Params;
 use rusqlite::types::FromSql;
@@ -48,6 +49,15 @@ impl SqlTx<'_> {
         values: impl Params,
     ) -> Result<T, TxError> {
         self.value(query, values)?.ok_or(TxError::NotFound)
+    }
+
+    pub(super) fn next_time(
+        &self,
+        query: &str,
+        now: Timestamp,
+    ) -> Result<Option<Timestamp>, TxError> {
+        let next = self.value(query, [self.account(), now.0])?;
+        Ok(next.flatten().map(Timestamp))
     }
 
     pub(super) fn run(&self, query: &str, values: impl Params) -> Result<(), TxError> {

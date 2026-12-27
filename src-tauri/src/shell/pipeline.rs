@@ -83,11 +83,7 @@ async fn work(pipeline: Arc<Pipeline>, worker: Worker) {
 pub(super) async fn work_all(pipeline: Arc<Pipeline>) {
     let workers = WORKERS.map(|worker| work(Arc::clone(&pipeline), worker));
     let [upload, submit, poll, recovery, probe, report, save] = workers;
-    let catalogue = async {
-        if let Err(error) = pipeline.refresh_catalogue().await {
-            tracing::warn!(?error, "pipeline.catalogueFailed");
-        }
-    };
+    let catalogue = pipeline.load_catalogue();
     tokio::join!(
         upload, submit, poll, recovery, probe, report, save, catalogue
     );

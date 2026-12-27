@@ -49,6 +49,7 @@ pub trait HoldRepo {
     fn active(&mut self) -> Result<Vec<HoldReason>, TxError>;
     fn access(&mut self, gate: Gate) -> Result<Access, TxError>;
     fn due_for_probe(&mut self, now: Timestamp) -> Result<Vec<HoldReason>, TxError>;
+    fn next_probe(&mut self, now: Timestamp) -> Result<Option<Timestamp>, TxError>;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

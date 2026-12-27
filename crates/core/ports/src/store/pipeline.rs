@@ -134,6 +134,9 @@ pub trait PipelineRepo {
     ) -> Result<Vec<SubmitRow>, TxError>;
     fn submit_canary(&mut self, now: Timestamp) -> Result<Vec<SubmitRow>, TxError>;
     fn next_poll(&mut self) -> Result<Option<Timestamp>, TxError>;
+    fn next_upload(&mut self, now: Timestamp) -> Result<Option<Timestamp>, TxError>;
+    fn next_submit(&mut self, now: Timestamp) -> Result<Option<Timestamp>, TxError>;
+    fn next_recovery(&mut self, now: Timestamp) -> Result<Option<Timestamp>, TxError>;
     fn begin_attempt(&mut self, attempt: &NewAttempt, now: Timestamp) -> Result<(), TxError>;
     fn record_job(
         &mut self,

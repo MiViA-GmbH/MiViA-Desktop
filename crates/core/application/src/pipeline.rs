@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use mivia_domain::hold::{Access, Gate, HoldReason};
-use mivia_domain::ids::{ComputationId, MINUTE_MS, SECOND_MS, SourceFileId, Timestamp};
+use mivia_domain::ids::{ComputationId, MINUTE_MS, SourceFileId, Timestamp};
 use mivia_domain::path::WinPath;
 use mivia_domain::report::REPORTS_V2_MIN_SERVER_VERSION;
 use mivia_domain::retry::RetryPolicy;
@@ -42,7 +42,6 @@ pub use report_save::SavedCheck;
 
 const MAX_POLL_GAP_MS: i64 = 5 * MINUTE_MS;
 const MAX_PROBE_GAP_MS: i64 = 30 * MINUTE_MS;
-const RESUME_SPREAD: RetryPolicy = RetryPolicy::probe(30 * SECOND_MS, 30 * SECOND_MS);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PipelineError {
@@ -120,7 +119,6 @@ impl Default for ReportState {
 
 #[derive(Default)]
 struct Schedule {
-    due: BTreeMap<&'static str, Timestamp>,
     last_status_request: Option<Timestamp>,
     omitted: BTreeMap<ComputationId, Timestamp>,
 }
@@ -169,36 +167,8 @@ impl Pipeline {
             tx.reports(scope).recover_parts(now)
         })
         .await?;
-        let mut schedule = self.schedule.lock();
-        schedule.due.clear();
-        schedule.last_status_request = None;
-        drop(schedule);
+        self.schedule.lock().last_status_request = None;
         self.wakers.all();
-        Ok(())
-    }
-
-    pub async fn resumed(&self) -> Result<(), PipelineError> {
-        self.clock_jumped().await?;
-        let now = self.now();
-        let network =
-            self.active_holds().await?.into_iter().filter(|reason| {
-                matches!(reason, HoldReason::Offline | HoldReason::NetworkBlocked(_))
-            });
-        let probes: Vec<(HoldReason, Timestamp)> = network
-            .map(|reason| {
-                (
-                    reason,
-                    now.plus_ms(RESUME_SPREAD.delay_ms(1, self.random())),
-                )
-            })
-            .collect();
-        self.write(move |tx, scope| {
-            probes
-                .iter()
-                .try_for_each(|(reason, at)| tx.holds(scope).raise(*reason, now, Some(*at)))
-        })
-        .await?;
-        self.wakers.probe.notify_one();
         Ok(())
     }
 
@@ -264,6 +234,15 @@ impl Pipeline {
         Ok(self.ports.store.write(move |tx| work(tx, scope)).await?)
     }
 
+    async fn wait_for<F>(&self, next: F) -> Result<Tick, PipelineError>
+    where
+        F: FnOnce(&mut dyn WriteTx, AccountScope) -> Result<Option<Timestamp>, TxError>
+            + Send
+            + 'static,
+    {
+        Ok(self.write(next).await?.map_or(Tick::Idle, Tick::DueAt))
+    }
+
     async fn access(&self, gate: Gate) -> Result<Access, PipelineError> {
         self.write(move |tx, scope| tx.holds(scope).access(gate))
             .await
@@ -271,24 +250,5 @@ impl Pipeline {
 
     async fn active_holds(&self) -> Result<Vec<HoldReason>, PipelineError> {
         self.write(|tx, scope| tx.holds(scope).active()).await
-    }
-
-    fn due_later(&self, worker: &'static str, at: Timestamp) {
-        let mut schedule = self.schedule.lock();
-        let due = schedule.due.entry(worker).or_insert(at);
-        *due = (*due).min(at);
-    }
-
-    fn next_due(&self, worker: &'static str) -> Tick {
-        let now = self.now();
-        let mut schedule = self.schedule.lock();
-        match schedule.due.get(worker).copied() {
-            Some(at) if at > now => Tick::DueAt(at),
-            Some(_) => {
-                schedule.due.remove(worker);
-                Tick::Busy
-            }
-            None => Tick::Idle,
-        }
     }
 }

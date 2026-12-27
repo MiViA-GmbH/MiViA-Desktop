@@ -1,13 +1,11 @@
+use mivia_application::pipeline::Tick;
 use mivia_domain::hold::{HoldReason, KeyProblem, LicenseScope, NetworkBlock};
-use mivia_domain::ids::{HOUR_MS, MINUTE_MS, SECOND_MS};
-use mivia_domain::retry::RetryPolicy;
+use mivia_domain::ids::{HOUR_MS, MINUTE_MS, SECOND_MS, Timestamp};
 use mivia_ports::auth::AuthError;
-use mivia_ports::id_gen::IdGen;
 use mivia_ports::server::CatalogueModel;
 use mivia_ports::server::ServerError;
 use mivia_ports::store::StoreExt;
 use mivia_ports::telemetry::{HoldRaised, LiftedBy, ProductEvent, SettledState};
-use mivia_testkit::id_gen::SeededIdGen;
 use mivia_testkit::server::{Fault, Licence, Op};
 
 use super::line::{Line, with_clock};
@@ -228,24 +226,61 @@ async fn a_small_series_is_not_starved_by_a_large_one() {
     line.finish().await;
 }
 
-#[test]
-fn a_thousand_installs_resuming_together_spread_their_first_probes() {
-    let spread = RetryPolicy::probe(30 * SECOND_MS, 30 * SECOND_MS);
-    let delays: Vec<i64> = (0..1_000_u64)
-        .map(|seed| {
-            let random = SeededIdGen::new(seed).uuid().as_u64_pair().1;
-            spread.delay_ms(1, random)
-        })
-        .collect();
-    let first = delays.iter().min().copied().unwrap_or_default();
-    let last = delays.iter().max().copied().unwrap_or_default();
-    assert!(first >= 0 && last <= 30 * SECOND_MS);
-    assert!(last - first >= 29 * SECOND_MS, "spread {first}..{last}");
-    let early = delays.iter().filter(|d| **d < 10 * SECOND_MS).count();
-    assert!(
-        (250..420).contains(&early),
-        "{early} of 1000 probe in the first 10 s"
-    );
+#[tokio::test]
+async fn an_upload_waits_for_its_retry_and_not_for_the_next_look() {
+    let line = Line::new().await;
+    let busy = Fault::Before(ServerError::Unavailable { status: 503 });
+    for _ in 0..3 {
+        line.server.fail_next(Op::Upload, busy.clone());
+    }
+    line.files(3).await;
+    let clock = &line.world.clock;
+    for _ in 0..3 {
+        while with_clock(clock, line.pipeline.upload_tick()).await == Ok(Tick::Busy) {}
+        let now = line.now();
+        let waiting = line
+            .world
+            .numbers("SELECT next_attempt_at FROM source_file WHERE state = 'ready' ORDER BY 1");
+        let Some(next) = waiting.into_iter().find(|at| *at > now.0) else {
+            break;
+        };
+        let tick = with_clock(clock, line.pipeline.upload_tick()).await;
+        assert_eq!(tick, Ok(Tick::DueAt(Timestamp(next))));
+        clock.set(Timestamp(next));
+    }
+    line.finish().await;
+}
+
+#[tokio::test]
+async fn a_probe_after_resuming_is_due_within_the_spread() {
+    let line = Line::new().await;
+    let mut everything = API.to_vec();
+    everything.push(Op::Version);
+    line.server
+        .set_down(&everything, Some(&ServerError::Unreachable));
+    line.files(1).await;
+    line.run_for(30 * MINUTE_MS, 5 * SECOND_MS).await;
+    assert_eq!(line.holds().await, [HoldReason::Offline]);
+    line.pipeline.probe_within(30_000).await.unwrap();
+    let resumed = line.now();
+    let tick = with_clock(&line.world.clock, line.pipeline.probe_tick()).await;
+    let Ok(Tick::DueAt(at)) = tick else {
+        panic!("{tick:?}");
+    };
+    assert!(at <= resumed.plus_ms(30_000), "{at:?} {resumed:?}");
+    line.finish().await;
+}
+
+#[tokio::test]
+async fn the_catalogue_is_loaded_again_until_it_arrives() {
+    let line = Line::new().await;
+    for _ in 0..2 {
+        line.server
+            .fail_next(Op::Catalogue, Fault::Before(ServerError::Unreachable));
+    }
+    with_clock(&line.world.clock, line.pipeline.load_catalogue()).await;
+    assert_eq!(line.server.count(Op::Catalogue), 3);
+    line.finish().await;
 }
 
 fn grain_only() -> Vec<CatalogueModel> {

@@ -6,6 +6,8 @@ accounts/active_holds:
   SEARCH account_hold USING PRIMARY KEY (account_id=?)
 accounts/hold_due_probe:
   SEARCH account_hold USING COVERING INDEX account_hold_probe (account_id=? AND next_probe_at<?)
+accounts/next_probe:
+  SEARCH account_hold USING COVERING INDEX account_hold_probe (account_id=? AND next_probe_at>?)
 accounts/raise_hold:
 accounts/upsert_account:
 delete/batch_reports:
@@ -328,6 +330,12 @@ pipeline/link_successor:
   SEARCH computation USING INDEX computation_by_source (source_file_id=? AND model_choice_key=?)
 pipeline/next_poll:
   SEARCH computation USING COVERING INDEX computation_poll (account_id=?)
+pipeline/next_recovery:
+  SEARCH computation USING INDEX computation_claim (state=?)
+pipeline/next_submit:
+  SEARCH computation USING INDEX computation_claim (state=? AND next_attempt_at>?)
+pipeline/next_upload:
+  SEARCH source_file USING COVERING INDEX source_file_due (account_id=? AND state=? AND next_attempt_at>?)
 pipeline/poll_due:
   SEARCH computation USING INDEX computation_poll (account_id=? AND next_poll_at<?)
   LIST SUBQUERY 1
@@ -433,6 +441,9 @@ reports/next_poll:
 reports/next_request:
   SEARCH p USING INDEX report_part_queue (state=?)
   SEARCH r USING INTEGER PRIMARY KEY (rowid=?)
+reports/next_request_at:
+  SEARCH part USING INDEX report_part_queue (state=?)
+  SEARCH report USING INTEGER PRIMARY KEY (rowid=?)
 reports/next_save:
   SEARCH p USING INDEX report_part_save
   SEARCH r USING INTEGER PRIMARY KEY (rowid=?)

@@ -8,7 +8,6 @@ use super::effects::{Call, Item};
 use super::{Pipeline, PipelineError, Tick};
 use crate::report_settings::ReportSettings;
 
-const REPORTS: &str = "reports";
 const VERSION_MAX_AGE_MS: i64 = 24 * HOUR_MS;
 
 enum Refused {
@@ -25,12 +24,13 @@ impl Pipeline {
         if built || requested || polled {
             return Ok(Tick::Busy);
         }
-        let next = self.next_report_poll().await?;
-        Ok(match (next, self.next_due(REPORTS)) {
-            (Some(at), Tick::DueAt(due)) => Tick::DueAt(at.min(due)),
-            (Some(at), Tick::Idle) => Tick::DueAt(at),
-            (None, due) | (Some(_), due @ Tick::Busy) => due,
-        })
+        let now = self.now();
+        let request = self
+            .write(move |tx, scope| tx.reports(scope).next_request_at(now))
+            .await?;
+        let next = [request, self.next_report_poll().await?];
+        let next = next.into_iter().flatten().min();
+        Ok(next.map_or(Tick::Idle, Tick::DueAt))
     }
 
     async fn next_report_poll(&self) -> Result<Option<Timestamp>, PipelineError> {
@@ -128,7 +128,6 @@ impl Pipeline {
                 let poll = now.plus_ms(poll_delay_ms(0));
                 self.write(move |tx, scope| tx.reports(scope).requested(id, &server_id, poll))
                     .await?;
-                self.due_later(REPORTS, poll);
             }
             Err(error) => self.request_refused(&row, &error).await?,
         }
@@ -168,7 +167,6 @@ impl Pipeline {
         tracing::info!(part = id.0, ?error, "report.requestRefused");
         match refused {
             Refused::Retry(at, attempts) => {
-                self.due_later(REPORTS, at);
                 self.write(move |tx, scope| tx.reports(scope).request_retry(id, at, attempts))
                     .await
             }

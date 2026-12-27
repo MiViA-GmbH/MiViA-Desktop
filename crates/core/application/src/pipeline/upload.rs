@@ -10,7 +10,6 @@ use super::fair::gather;
 use super::{Pipeline, PipelineError, Tick};
 
 const BUSY_RETRY_MS: i64 = 30 * SECOND_MS;
-const UPLOADER: &str = "uploader";
 
 enum Settle {
     Done(String),
@@ -52,7 +51,9 @@ impl Pipeline {
             .await?;
         rows.truncate(free.min(self.release_budget(self.upload_permits)));
         if rows.is_empty() {
-            return Ok(self.next_due(UPLOADER));
+            return self
+                .wait_for(move |tx, scope| tx.pipeline(scope).next_upload(now))
+                .await;
         }
         let claimed = self.claim_uploads(&rows).await?;
         let uploads = rows
@@ -96,9 +97,6 @@ impl Pipeline {
         self.in_flight.lock().uploads.remove(&id);
         let settle = settle?;
         let now = self.now();
-        if let Settle::Retry(retry) = &settle {
-            self.due_later(UPLOADER, retry.at);
-        }
         let done = matches!(settle, Settle::Done(_));
         self.write(move |tx, scope| {
             let repo = tx.pipeline(scope);

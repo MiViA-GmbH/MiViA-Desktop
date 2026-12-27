@@ -134,6 +134,18 @@ impl PipelineRepo for SqlTx<'_> {
         Ok(next.flatten().map(Timestamp))
     }
 
+    fn next_upload(&mut self, now: Timestamp) -> Result<Option<Timestamp>, TxError> {
+        self.next_time(sql!("pipeline/next_upload"), now)
+    }
+
+    fn next_submit(&mut self, now: Timestamp) -> Result<Option<Timestamp>, TxError> {
+        self.next_time(sql!("pipeline/next_submit"), now)
+    }
+
+    fn next_recovery(&mut self, now: Timestamp) -> Result<Option<Timestamp>, TxError> {
+        self.next_time(sql!("pipeline/next_recovery"), now)
+    }
+
     fn begin_attempt(&mut self, attempt: &NewAttempt, now: Timestamp) -> Result<(), TxError> {
         let images: Vec<&str> = attempt
             .members
