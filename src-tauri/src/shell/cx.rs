@@ -21,12 +21,12 @@ use mivia_ports::store::AccountScope;
 use mivia_server::{ConnectionAuthorizer, HttpClients, HttpServerApi};
 use mivia_store::SqliteStore;
 use parking_lot::{Mutex, RwLock};
-use tauri::async_runtime::JoinHandle;
 use tokio::sync::Notify;
 
 use super::plugins::Plugins;
 use super::setup::Session;
 use super::telemetry::Telemetry;
+use super::workers::Workers;
 
 pub(crate) struct Services {
     pub(crate) renderer: Arc<dyn PreviewRenderer>,
@@ -56,15 +56,7 @@ pub(crate) struct Ready {
     pub(crate) scope: AccountScope,
     pub(crate) intake: Option<Arc<Intake>>,
     pub(crate) connected: Option<Connected>,
-    pub(crate) tasks: Mutex<Vec<JoinHandle<()>>>,
-}
-
-impl Drop for Ready {
-    fn drop(&mut self) {
-        for task in self.tasks.get_mut().drain(..) {
-            task.abort();
-        }
-    }
+    pub(crate) workers: Workers,
 }
 
 impl Ready {
@@ -75,7 +67,7 @@ impl Ready {
             scope: AccountScope(AccountId(0)),
             intake: None,
             connected: None,
-            tasks: Mutex::new(Vec::new()),
+            workers: Workers::default(),
         }
     }
 
@@ -94,10 +86,6 @@ impl Ready {
         if let Some(connected) = &self.connected {
             connected.pipeline.wakers.all();
         }
-    }
-
-    pub(crate) fn track(&self, task: JoinHandle<()>) {
-        self.tasks.lock().push(task);
     }
 }
 

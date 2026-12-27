@@ -35,6 +35,7 @@ mod text;
 mod tray;
 pub(crate) mod update;
 pub(crate) mod window;
+mod workers;
 
 use std::io;
 use std::process::ExitCode;

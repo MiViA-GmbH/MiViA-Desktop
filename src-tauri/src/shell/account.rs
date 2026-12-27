@@ -40,19 +40,23 @@ pub(crate) async fn compose(
     let intake = intake::compose_live(services, scope).await;
     let mut ready = Ready::without_account(Arc::clone(services));
     ready.scope = scope;
-    ready.track(intake::start(Arc::clone(&intake), minimized));
+    ready
+        .workers
+        .track(intake::start(Arc::clone(&intake), minimized));
     ready.intake = Some(intake);
     let account = store.get_account(scope).await.ok().flatten();
     if let Some(account) = account
         && let Some(connected) = pipeline::start(services, scope, &account, session_key).await
     {
         let workers = pipeline::work_all(Arc::clone(&connected.pipeline));
-        ready.track(tauri::async_runtime::spawn(workers));
+        ready.workers.track(tauri::async_runtime::spawn(workers));
         let outbox = super::support::outbox(services);
-        ready.track(tauri::async_runtime::spawn(super::support::retry(
-            outbox,
-            Arc::clone(&connected.api) as _,
-        )));
+        ready
+            .workers
+            .track(tauri::async_runtime::spawn(super::support::retry(
+                outbox,
+                Arc::clone(&connected.api) as _,
+            )));
         telemetry::attach_pipeline(services, scope, &connected).await;
         ready.connected = Some(connected);
     }
@@ -60,9 +64,10 @@ pub(crate) async fn compose(
 }
 
 pub(crate) async fn rebuild(cx: &Cx, minimized: bool) {
-    let services = Arc::clone(&cx.ready().await.services);
+    let ready = cx.ready().await;
+    ready.workers.stop().await;
     let key = cx.setup.session_key();
-    cx.set(compose(&services, minimized, key).await);
+    cx.set(compose(&ready.services, minimized, key).await);
 }
 
 pub(crate) fn offline_details(services: &Services, class: &str) -> String {
