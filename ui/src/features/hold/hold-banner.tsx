@@ -84,10 +84,6 @@ const WEB = {
 	accountBlocked: { link: 'infoMail', label: 'desktop.hold.open.infoMail' },
 } as const satisfies Partial<Record<HoldKind, { link: KnownLink; label: string }>>;
 
-function opensWeb(kind: HoldKind): kind is keyof typeof WEB {
-	return kind in WEB;
-}
-
 function strongest(holds: HoldView[]): HoldView | undefined {
 	return [...holds].sort((a, b) => LOOK[a.kind].rank - LOOK[b.kind].rank)[0];
 }
@@ -129,50 +125,72 @@ function CopyDetails() {
 	);
 }
 
-function HoldAction({ kind }: { kind: HoldKind }) {
+function CheckNow() {
+	const { t } = useTranslation();
+	const check = useMutation({ mutationFn: () => commands.checkConnectionNow() });
+	return (
+		<Button flex="none" loading={check.isPending} onClick={() => check.mutate()} size="xs" variant="default">
+			{t('desktop.hold.checkNow')}
+		</Button>
+	);
+}
+
+function SignInAgain() {
 	const { t } = useTranslation();
 	const navigate = useNavigate();
-	const check = useMutation({ mutationFn: () => commands.checkConnectionNow() });
-	const open = useMutation({ mutationFn: (link: KnownLink) => commands.openTarget({ kind: 'link', link }) });
+	return (
+		<Button
+			flex="none"
+			onClick={() => navigate({ to: '/settings/$section', params: { section: 'account' } })}
+			size="xs"
+		>
+			{t('desktop.hold.signInAgain')}
+		</Button>
+	);
+}
+
+function OpenWeb({ link, label }: (typeof WEB)[keyof typeof WEB]) {
+	const { t } = useTranslation();
+	const open = useMutation({ mutationFn: () => commands.openTarget({ kind: 'link', link }) });
+	return (
+		<Button flex="none" onClick={() => open.mutate()} size="xs" variant="default">
+			{t(label)}
+		</Button>
+	);
+}
+
+function InstallUpdate() {
+	const { t } = useTranslation();
 	const client = useQueryClient();
 	const install = useMutation({
 		mutationFn: () => commands.installUpdate(),
 		onSuccess: (next) => client.setQueryData(UPDATE, next),
 	});
-	if (LOOK[kind].color === 'orange') {
-		return (
-			<Button flex="none" loading={check.isPending} onClick={() => check.mutate()} size="xs" variant="default">
-				{t('desktop.hold.checkNow')}
-			</Button>
-		);
+	return (
+		<Button flex="none" loading={install.isPending} onClick={() => install.mutate()} size="xs">
+			{t('desktop.update.restart')}
+		</Button>
+	);
+}
+
+function HoldAction({ kind }: { kind: HoldKind }) {
+	switch (kind) {
+		case 'networkBlocked':
+		case 'offline':
+		case 'serviceUnavailable':
+			return <CheckNow />;
+		case 'accessKey':
+			return <SignInAgain />;
+		case 'license':
+		case 'adminScope':
+		case 'missingScopes':
+		case 'accountBlocked':
+			return <OpenWeb {...WEB[kind]} />;
+		case 'clientTooOld':
+			return <InstallUpdate />;
+		default:
+			return kind satisfies never;
 	}
-	if (kind === 'accessKey') {
-		return (
-			<Button
-				flex="none"
-				onClick={() => navigate({ to: '/settings/$section', params: { section: 'account' } })}
-				size="xs"
-			>
-				{t('desktop.hold.signInAgain')}
-			</Button>
-		);
-	}
-	if (opensWeb(kind)) {
-		const link = WEB[kind];
-		return (
-			<Button flex="none" onClick={() => open.mutate(link.link)} size="xs" variant="default">
-				{t(link.label)}
-			</Button>
-		);
-	}
-	if (kind === 'clientTooOld') {
-		return (
-			<Button flex="none" loading={install.isPending} onClick={() => install.mutate()} size="xs">
-				{t('desktop.update.restart')}
-			</Button>
-		);
-	}
-	return null;
 }
 
 function Banner({ hold }: { hold: HoldView }) {
