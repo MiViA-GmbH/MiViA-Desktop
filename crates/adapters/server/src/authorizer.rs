@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Instant;
 
 use async_trait::async_trait;
 use mivia_domain::hold::KeyProblem;
@@ -21,12 +22,12 @@ pub struct ConnectionAuthorizer {
     store: Arc<dyn CredentialStore>,
     identity: Arc<dyn IdentityApi>,
     current: RwLock<Option<(SecretString, u64)>>,
-    check: tokio::sync::Mutex<Checked>,
+    last_check: tokio::sync::Mutex<Option<Checked>>,
 }
 
-#[derive(Default)]
 struct Checked {
-    outcome: Option<Result<(), AuthError>>,
+    ended: Instant,
+    outcome: Result<(), AuthError>,
 }
 
 impl ConnectionAuthorizer {
@@ -40,7 +41,7 @@ impl ConnectionAuthorizer {
             store,
             identity,
             current: RwLock::new(None),
-            check: tokio::sync::Mutex::new(Checked::default()),
+            last_check: tokio::sync::Mutex::new(None),
         }
     }
 
@@ -114,16 +115,19 @@ impl Authorizer for ConnectionAuthorizer {
     }
 
     async fn on_unauthorized(&self, used: &Authorization) -> Result<(), AuthError> {
-        let joined = self.check.try_lock().is_err();
-        let mut checked = self.check.lock().await;
+        let asked = Instant::now();
+        let mut last = self.last_check.lock().await;
         if used.version < self.version() {
             return Ok(());
         }
-        if let (true, Some(outcome)) = (joined, checked.outcome) {
-            return outcome;
+        if let Some(meanwhile) = last.as_ref().filter(|checked| checked.ended > asked) {
+            return meanwhile.outcome;
         }
         let outcome = self.confirm().await;
-        checked.outcome = Some(outcome);
+        *last = Some(Checked {
+            ended: Instant::now(),
+            outcome,
+        });
         outcome
     }
 }
