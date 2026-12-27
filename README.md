@@ -1,12 +1,14 @@
 # MiViA Desktop
 
-MiViA Desktop is the Windows client for [MiViA](https://mivia.ai), the image analysis service for materials microscopy. It watches the folder your microscope writes to, sends new images to MiViA for analysis and saves the PDF report next to them.
+MiViA Desktop is the Windows client for [MiViA](https://mivia.ai/en/), the AI microstructure analysis software for metallography. It watches the folder your microscope writes to, sends new micrographs to MiViA for analysis (for example grain size, retained austenite or decarburization depth) and saves the PDF report on your PC.
+
+> **Status:** version 2 is in beta. [MiViA Desktop 1](https://github.com/MiViA-GmbH/MiViA-Desktop-Legacy) remains available in the legacy repository.
 
 ![Overview](docs/images/overview.png)
 
 ## Features
 
-- Watched folders, each with its own models and report settings. Images that arrive together are analysed as one series with one report.
+- Watched folders, each with its own models and report settings. Images that arrive together are analyzed as one series with one report.
 - Single images can be sent from Explorer via *Send to > Analyze with MiViA*.
 - A local history of all series and reports, with search, CSV export and custom reports built from earlier results.
 - Runs in the tray, starts with Windows, survives network outages and updates itself.
@@ -43,9 +45,24 @@ pnpm check
 
 The Rust core lives in `crates/`, the Tauri shell in `src-tauri/` and the React UI in `ui/`. Architecture decisions are in [docs/adr](docs/adr). Plugins are described in [docs/plugins](docs/plugins).
 
+## FAQ
+
+**Do I need to program anything?**
+No. For scripts and integrations, use the [Python client](https://github.com/MiViA-GmbH/MiViA-API-py).
+
+**Which analyses can it run?**
+The ones included in your MiViA plan, for example grain size, retained austenite, ferrite, decarburization depth and layer thickness. You choose the models for each watched folder.
+
+**Where are images processed?**
+By default on MiViA's servers in Germany, under the GDPR. If your company runs its own MiViA server, images go only there.
+
 ## Support
 
 Use *Settings > Support > Report a problem* in the app, or write to support@mivia.ai. Security issues: see [SECURITY.md](SECURITY.md).
+
+## Links
+
+[MiViA website](https://mivia.ai/en/) · [Product and analyses](https://mivia.ai/en/microstructure-analysis-software/) · [Pricing](https://mivia.ai/en/pricing/) · [Python client and CLI](https://github.com/MiViA-GmbH/MiViA-API-py) · [Web app](https://app.mivia.ai)
 
 ## License
 
