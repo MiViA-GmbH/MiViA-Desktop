@@ -154,9 +154,8 @@ jobs:
           TZ: Pacific/Chatham
         run: >-
           cargo llvm-cov nextest --no-fail-fast --workspace --exclude mivia-desktop --exclude mivia-os
-          --exclude-from-report xtask --exclude-from-report mivia-it --exclude-from-report mivia-stub
-          --exclude-from-report mivia-testkit --exclude-from-report mivia-plugin-example
-          --locked --summary-only --fail-under-lines 1
+          --ignore-filename-regex '(^|/)(xtask|crates/testing|crates/plugin/example)/'
+          --locked --summary-only --fail-under-lines 88
 
   mutants-domain:
     name: Mutants (domain)
