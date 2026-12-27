@@ -2,8 +2,9 @@ use mivia_domain::path::WinPath;
 use mivia_plugin_host::Status;
 use mivia_plugin_sdk::v1::{
     AddSourceImageRequest, AddSourceImageResponse, FinishSourceSeriesRequest,
-    FinishSourceSeriesResponse, GetSecretRequest, GetSecretResponse, GetSettingsResponse,
-    SaveSettingsRequest, SaveSettingsResponse, SetStatusRequest, SetStatusResponse,
+    FinishSourceSeriesResponse, GetSecretRequest, GetSecretResponse, GetSettingsRequest,
+    GetSettingsResponse, SaveSettingsRequest, SaveSettingsResponse, SetStatusRequest,
+    SetStatusResponse,
 };
 use mivia_ports::ipc::views::FolderView;
 
@@ -20,7 +21,10 @@ fn failed(error: &UseError) -> Status {
     Status::failed_precondition(error.to_string())
 }
 
-pub(super) async fn get_settings(plugin: &PluginApp) -> Result<GetSettingsResponse, Status> {
+pub(super) async fn get_settings(
+    plugin: &PluginApp,
+    _: GetSettingsRequest,
+) -> Result<GetSettingsResponse, Status> {
     let mut kept = kept::read(&plugin.app, &plugin.id)
         .await
         .map_err(|error| failed(&error))?;

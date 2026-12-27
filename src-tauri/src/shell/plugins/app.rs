@@ -2,20 +2,7 @@ use super::convert::unread;
 use super::{act, copy, own, read};
 use crate::shell::cx::Cx;
 use mivia_plugin_host::{AppApi, Request, Response, Status, async_trait};
-use mivia_plugin_sdk::v1::{
-    AddSourceImageRequest, AddSourceImageResponse, CopyImageRequest, CopyImageResponse,
-    CopyReportRequest, CopyReportResponse, CreateReportRequest, CreateReportResponse,
-    FinishSeriesRequest, FinishSeriesResponse, FinishSourceSeriesRequest,
-    FinishSourceSeriesResponse, GetAccountRequest, GetAccountResponse, GetAppRequest,
-    GetAppResponse, GetResultsRequest, GetResultsResponse, GetSecretRequest, GetSecretResponse,
-    GetSeriesRequest, GetSeriesResponse, GetSettingsRequest, GetSettingsResponse,
-    ListFoldersRequest, ListFoldersResponse, ListModelsRequest, ListModelsResponse,
-    ListSeriesRequest, ListSeriesResponse, NotifyRequest, NotifyResponse, OpenRequest,
-    OpenResponse, PauseFolderRequest, PauseFolderResponse, ResumeFolderRequest,
-    ResumeFolderResponse, SaveImageRequest, SaveImageResponse, SaveSettingsRequest,
-    SaveSettingsResponse, SendToWindowRequest, SendToWindowResponse, SetStatusRequest,
-    SetStatusResponse,
-};
+use mivia_plugin_sdk::v1;
 use mivia_ports::ipc::views::FolderView;
 use mivia_ports::queries::Queries;
 use std::io;
@@ -61,203 +48,54 @@ impl PluginApp {
     }
 }
 
-#[async_trait]
-impl AppApi for PluginApp {
-    async fn get_app(
-        &self,
-        request: Request<GetAppRequest>,
-    ) -> Result<Response<GetAppResponse>, Status> {
-        read::get_app(self, request.into_inner())
-            .await
-            .map(Response::new)
-    }
+macro_rules! app_calls {
+    ($($module:ident::$name:ident($request:ident) -> $response:ident),+ $(,)?) => {
+        #[async_trait]
+        impl AppApi for PluginApp {
+            async fn send_to_window(
+                &self,
+                request: Request<v1::SendToWindowRequest>,
+            ) -> Result<Response<v1::SendToWindowResponse>, Status> {
+                act::send_to_window(self, &request.into_inner()).map(Response::new)
+            }
 
-    async fn get_account(
-        &self,
-        request: Request<GetAccountRequest>,
-    ) -> Result<Response<GetAccountResponse>, Status> {
-        read::get_account(self, request.into_inner())
-            .await
-            .map(Response::new)
-    }
+            async fn set_status(
+                &self,
+                request: Request<v1::SetStatusRequest>,
+            ) -> Result<Response<v1::SetStatusResponse>, Status> {
+                Ok(Response::new(own::set_status(self, request.into_inner())))
+            }
 
-    async fn list_folders(
-        &self,
-        request: Request<ListFoldersRequest>,
-    ) -> Result<Response<ListFoldersResponse>, Status> {
-        read::list_folders(self, request.into_inner())
-            .await
-            .map(Response::new)
-    }
+            $(async fn $name(
+                &self,
+                request: Request<v1::$request>,
+            ) -> Result<Response<v1::$response>, Status> {
+                $module::$name(self, request.into_inner()).await.map(Response::new)
+            })+
+        }
+    };
+}
 
-    async fn list_models(
-        &self,
-        request: Request<ListModelsRequest>,
-    ) -> Result<Response<ListModelsResponse>, Status> {
-        read::list_models(self, request.into_inner())
-            .await
-            .map(Response::new)
-    }
-
-    async fn list_series(
-        &self,
-        request: Request<ListSeriesRequest>,
-    ) -> Result<Response<ListSeriesResponse>, Status> {
-        read::list_series(self, request.into_inner())
-            .await
-            .map(Response::new)
-    }
-
-    async fn get_series(
-        &self,
-        request: Request<GetSeriesRequest>,
-    ) -> Result<Response<GetSeriesResponse>, Status> {
-        read::get_series(self, request.into_inner())
-            .await
-            .map(Response::new)
-    }
-
-    async fn get_results(
-        &self,
-        request: Request<GetResultsRequest>,
-    ) -> Result<Response<GetResultsResponse>, Status> {
-        read::get_results(self, request.into_inner())
-            .await
-            .map(Response::new)
-    }
-
-    async fn copy_image(
-        &self,
-        request: Request<CopyImageRequest>,
-    ) -> Result<Response<CopyImageResponse>, Status> {
-        copy::copy_image(self, request.into_inner())
-            .await
-            .map(Response::new)
-    }
-
-    async fn copy_report(
-        &self,
-        request: Request<CopyReportRequest>,
-    ) -> Result<Response<CopyReportResponse>, Status> {
-        copy::copy_report(self, request.into_inner())
-            .await
-            .map(Response::new)
-    }
-
-    async fn save_image(
-        &self,
-        request: Request<SaveImageRequest>,
-    ) -> Result<Response<SaveImageResponse>, Status> {
-        act::save_image(self, request.into_inner())
-            .await
-            .map(Response::new)
-    }
-
-    async fn finish_series(
-        &self,
-        request: Request<FinishSeriesRequest>,
-    ) -> Result<Response<FinishSeriesResponse>, Status> {
-        act::finish_series(self, request.into_inner())
-            .await
-            .map(Response::new)
-    }
-
-    async fn create_report(
-        &self,
-        request: Request<CreateReportRequest>,
-    ) -> Result<Response<CreateReportResponse>, Status> {
-        act::create_report(self, request.into_inner())
-            .await
-            .map(Response::new)
-    }
-
-    async fn pause_folder(
-        &self,
-        request: Request<PauseFolderRequest>,
-    ) -> Result<Response<PauseFolderResponse>, Status> {
-        act::pause_folder(self, request.into_inner())
-            .await
-            .map(Response::new)
-    }
-
-    async fn resume_folder(
-        &self,
-        request: Request<ResumeFolderRequest>,
-    ) -> Result<Response<ResumeFolderResponse>, Status> {
-        act::resume_folder(self, request.into_inner())
-            .await
-            .map(Response::new)
-    }
-
-    async fn notify(
-        &self,
-        request: Request<NotifyRequest>,
-    ) -> Result<Response<NotifyResponse>, Status> {
-        act::notify(self, request.into_inner())
-            .await
-            .map(Response::new)
-    }
-
-    async fn open(&self, request: Request<OpenRequest>) -> Result<Response<OpenResponse>, Status> {
-        act::open(self, request.into_inner())
-            .await
-            .map(Response::new)
-    }
-
-    async fn send_to_window(
-        &self,
-        request: Request<SendToWindowRequest>,
-    ) -> Result<Response<SendToWindowResponse>, Status> {
-        act::send_to_window(self, &request.into_inner()).map(Response::new)
-    }
-
-    async fn get_settings(
-        &self,
-        _: Request<GetSettingsRequest>,
-    ) -> Result<Response<GetSettingsResponse>, Status> {
-        own::get_settings(self).await.map(Response::new)
-    }
-
-    async fn get_secret(
-        &self,
-        request: Request<GetSecretRequest>,
-    ) -> Result<Response<GetSecretResponse>, Status> {
-        own::get_secret(self, request.into_inner())
-            .await
-            .map(Response::new)
-    }
-
-    async fn save_settings(
-        &self,
-        request: Request<SaveSettingsRequest>,
-    ) -> Result<Response<SaveSettingsResponse>, Status> {
-        own::save_settings(self, request.into_inner())
-            .await
-            .map(Response::new)
-    }
-
-    async fn add_source_image(
-        &self,
-        request: Request<AddSourceImageRequest>,
-    ) -> Result<Response<AddSourceImageResponse>, Status> {
-        own::add_source_image(self, request.into_inner())
-            .await
-            .map(Response::new)
-    }
-
-    async fn finish_source_series(
-        &self,
-        request: Request<FinishSourceSeriesRequest>,
-    ) -> Result<Response<FinishSourceSeriesResponse>, Status> {
-        own::finish_source_series(self, request.into_inner())
-            .await
-            .map(Response::new)
-    }
-
-    async fn set_status(
-        &self,
-        request: Request<SetStatusRequest>,
-    ) -> Result<Response<SetStatusResponse>, Status> {
-        Ok(Response::new(own::set_status(self, request.into_inner())))
-    }
+app_calls! {
+    read::get_app(GetAppRequest) -> GetAppResponse,
+    read::get_account(GetAccountRequest) -> GetAccountResponse,
+    read::list_folders(ListFoldersRequest) -> ListFoldersResponse,
+    read::list_models(ListModelsRequest) -> ListModelsResponse,
+    read::list_series(ListSeriesRequest) -> ListSeriesResponse,
+    read::get_series(GetSeriesRequest) -> GetSeriesResponse,
+    read::get_results(GetResultsRequest) -> GetResultsResponse,
+    copy::copy_image(CopyImageRequest) -> CopyImageResponse,
+    copy::copy_report(CopyReportRequest) -> CopyReportResponse,
+    act::save_image(SaveImageRequest) -> SaveImageResponse,
+    act::finish_series(FinishSeriesRequest) -> FinishSeriesResponse,
+    act::create_report(CreateReportRequest) -> CreateReportResponse,
+    act::pause_folder(PauseFolderRequest) -> PauseFolderResponse,
+    act::resume_folder(ResumeFolderRequest) -> ResumeFolderResponse,
+    act::notify(NotifyRequest) -> NotifyResponse,
+    act::open(OpenRequest) -> OpenResponse,
+    own::get_settings(GetSettingsRequest) -> GetSettingsResponse,
+    own::get_secret(GetSecretRequest) -> GetSecretResponse,
+    own::save_settings(SaveSettingsRequest) -> SaveSettingsResponse,
+    own::add_source_image(AddSourceImageRequest) -> AddSourceImageResponse,
+    own::finish_source_series(FinishSourceSeriesRequest) -> FinishSourceSeriesResponse,
 }
