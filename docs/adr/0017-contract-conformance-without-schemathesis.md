@@ -5,4 +5,4 @@ The server validates every e2e API response against its committed snapshot (Ajv)
 ## Consequences
 
 - Nothing authenticated against a MiViA server runs on GitHub, so the public repository holds no access key.
-- Fixture drift is noticed when the smoke is rerun, not nightly; spec drift is still checked nightly against production `/docs/json`.
+- Fixture drift is noticed when the smoke is rerun, not nightly; spec drift is checked nightly against production `/docs/json` (ADR 0015).
