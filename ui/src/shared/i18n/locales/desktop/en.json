@@ -628,6 +628,7 @@
 			},
 			"sourceFile": {
 				"detected": "Being copied",
+				"duplicate": "Same image already added",
 				"ready": "Waiting",
 				"rejected": "Image not usable",
 				"uploading": "Uploading",

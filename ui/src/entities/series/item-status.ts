@@ -1,7 +1,14 @@
 import type { TFunction } from 'i18next';
 
 import type { BatchItem, ComputationItem } from '../../shared/ipc/bindings';
-import { DoneIcon, ImageProblemIcon, ReportFailureIcon, WaitingIcon, WorkingIcon } from '../../shared/ui/icons';
+import {
+	DoneIcon,
+	DuplicateIcon,
+	ImageProblemIcon,
+	ReportFailureIcon,
+	WaitingIcon,
+	WorkingIcon,
+} from '../../shared/ui/icons';
 import type { Status } from '../../shared/ui/tone';
 
 const BEFORE_ANALYSIS = new Set(['detected', 'ready', 'uploading']);
@@ -22,6 +29,9 @@ function fileStatus(state: string, t: TFunction): Status {
 			return { tone: 'working', icon: WorkingIcon, label: t('desktop.status.sourceFile.detected') };
 		case 'uploading':
 			return { tone: 'working', icon: WorkingIcon, label: t('desktop.status.sourceFile.uploading') };
+		case 'copy_in_batch':
+		case 'known_file':
+			return { tone: 'off', icon: DuplicateIcon, label: t('desktop.status.sourceFile.duplicate') };
 		case 'vanished':
 			return { tone: 'off', icon: ImageProblemIcon, label: t('desktop.status.sourceFile.vanished') };
 		case 'rejected':

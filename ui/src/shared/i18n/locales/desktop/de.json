@@ -628,6 +628,7 @@
 			},
 			"sourceFile": {
 				"detected": "Wird kopiert",
+				"duplicate": "Gleiches Bild bereits vorhanden",
 				"ready": "Wartet",
 				"rejected": "Bild unbrauchbar",
 				"uploading": "Wird hochgeladen",

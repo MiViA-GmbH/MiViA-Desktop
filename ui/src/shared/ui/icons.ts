@@ -9,6 +9,7 @@ export {
 	IconCircleX as ReportFailureIcon,
 	IconClockHour4 as WaitingIcon,
 	IconCloudOff as OfflineIcon,
+	IconCopy as DuplicateIcon,
 	IconExternalLink as OpenIcon,
 	IconFileTypePdf as ReportIcon,
 	IconFolder as FolderIcon,

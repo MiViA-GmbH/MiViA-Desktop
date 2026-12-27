@@ -80,6 +80,8 @@ describe('image status', () => {
 		[item('vanished', 'cancelled'), 'Removed'],
 		[item('uploaded', 'cancelled'), 'Cancelled'],
 		[item('uploaded', 'unavailable'), 'Model no longer available'],
+		[{ ...item('copy_in_batch', ''), computations: [] }, 'Same image already added'],
+		[{ ...item('known_file', ''), computations: [] }, 'Same image already added'],
 	])('case %#', (entry, label) => {
 		expect(itemStatus(entry, 'g:', t).label).toBe(label);
 	});
