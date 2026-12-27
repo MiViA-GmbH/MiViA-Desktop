@@ -88,7 +88,7 @@ impl SqlTx<'_> {
             event.batch.map(|batch| batch.0),
             event.report.map(|report| report.0),
             event.action,
-            event.trigger.code(),
+            event.trigger.to_string(),
             event.before,
             event.after
         ];

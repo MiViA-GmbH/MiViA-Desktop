@@ -1,7 +1,11 @@
+use serde::Serialize;
+use serde_plain::derive_display_from_serialize;
+
 use crate::ids::{HOUR_MS, Timestamp};
 use crate::transition::IllegalTransition;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ClosureReason {
     QuietPeriod,
     Cap,
@@ -10,6 +14,8 @@ pub enum ClosureReason {
     AccountSwitch,
     OneOff,
 }
+
+derive_display_from_serialize!(ClosureReason);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum BatchState {

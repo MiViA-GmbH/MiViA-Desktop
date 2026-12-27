@@ -13,7 +13,6 @@ use serde::Deserialize;
 
 use super::SqlTx;
 use super::history::json;
-use crate::codec::closure_reason;
 use crate::errors::SqlResult;
 use crate::read::{self, Read};
 
@@ -110,7 +109,7 @@ impl BatchRepo for SqlTx<'_> {
         let sort_at = self.next_sort_at(closed_at)?;
         self.run(
             sql!("series/close_series"),
-            params![id.0, closure_reason(reason), closed_at.0, sort_at],
+            params![id.0, reason.to_string(), closed_at.0, sort_at],
         )?;
         self.run(
             "UPDATE batch_model_choice SET sort_at = ?2 WHERE batch_id = ?1",
@@ -120,7 +119,7 @@ impl BatchRepo for SqlTx<'_> {
         self.insert_waiting(id.0, closed_at)?;
         let mut event = NewEvent::new("series_closed", closure_trigger(reason), closed_at);
         event.batch = Some(id);
-        event.after = Some(json(&[("reason", closure_reason(reason).to_owned())]));
+        event.after = Some(json(&[("reason", reason.to_string())]));
         self.log_event(&event)?;
         self.record(Change::History);
         Ok(())

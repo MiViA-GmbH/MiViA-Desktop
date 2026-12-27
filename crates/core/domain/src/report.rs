@@ -88,7 +88,8 @@ pub const fn membership(state: ComputationState, file_rejected: bool) -> Members
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SaveProblem {
     Unreachable,
     Denied,
@@ -97,17 +98,7 @@ pub enum SaveProblem {
     Moved,
 }
 
-impl SaveProblem {
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::Unreachable => "unreachable",
-            Self::Denied => "denied",
-            Self::DiskFull => "disk_full",
-            Self::Busy => "busy",
-            Self::Moved => "moved",
-        }
-    }
-}
+derive_display_from_serialize!(SaveProblem);
 
 pub fn split_parts(members: usize) -> Vec<Range<usize>> {
     (0..members.div_ceil(MAX_PART_MEMBERS))

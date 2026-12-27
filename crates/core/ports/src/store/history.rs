@@ -5,12 +5,14 @@ use mivia_domain::ids::{
 use mivia_domain::naming::Language;
 use mivia_domain::path::WinPath;
 use mivia_domain::report::OmittedReason;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use serde_plain::derive_display_from_serialize;
 
 use super::TxError;
 use super::reports::ReportSpec;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Trigger {
     User,
     Folder,
@@ -18,16 +20,7 @@ pub enum Trigger {
     Automatic,
 }
 
-impl Trigger {
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::User => "user",
-            Self::Folder => "folder",
-            Self::SendTo => "send_to",
-            Self::Automatic => "automatic",
-        }
-    }
-}
+derive_display_from_serialize!(Trigger);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewEvent {

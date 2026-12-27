@@ -9,6 +9,7 @@ use mivia_ports::ipc::views::{
     BatchCounts, BatchItem, BatchItemsPage, BatchSummary, BatchView, ComputationItem, FolderView,
     FoldersView, NeedsAttentionView, OriginView,
 };
+use mivia_ports::store::history::Trigger;
 use mivia_ports::time::{
     iso_utc, iso_with_offset, offset_minutes, parse_iso_utc, utc_date, utc_stamp,
 };
@@ -204,4 +205,17 @@ fn iso_times_parse_back_and_carry_local_offsets() {
 fn times_no_calendar_can_hold_stay_at_its_edge() {
     assert_eq!(iso_utc(Timestamp(i64::MAX)).get(..10), Some("9999-12-30"));
     assert_eq!(parse_iso_utc("2026-02-31T08:00:00Z"), None);
+}
+
+#[test]
+fn the_codes_of_who_started_a_change_never_change() {
+    let codes = [
+        (Trigger::User, "user"),
+        (Trigger::Folder, "folder"),
+        (Trigger::SendTo, "send_to"),
+        (Trigger::Automatic, "automatic"),
+    ];
+    for (trigger, code) in codes {
+        assert_eq!(trigger.to_string(), code);
+    }
 }

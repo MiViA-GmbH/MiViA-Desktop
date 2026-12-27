@@ -420,3 +420,21 @@ async fn an_unreadable_report_does_not_stop_the_next_one_from_being_saved() {
     assert_eq!(save, Tick::Idle);
     line.finish().await;
 }
+
+#[tokio::test]
+async fn a_report_with_a_result_that_lost_its_job_does_not_stop_the_next_one() {
+    let line = Line::new().await;
+    let network = [Op::ReportRequest, Op::Version];
+    line.server
+        .set_down(&network, Some(&ServerError::Unreachable));
+    closed_series(&line, 1).await;
+    line.world.change_database(
+        "UPDATE computation SET server_job_id = NULL WHERE id = (SELECT min(id) FROM computation)",
+    );
+    line.server.set_down(&network, None);
+    let before = line.server.count(Op::ReportRequest);
+    line.run_for(6 * MINUTE_MS, SECOND_MS).await;
+    assert_eq!(line.server.count(Op::ReportRequest), before + 1);
+    assert_eq!(counts(&line).await, (2, 1, 1));
+    line.finish().await;
+}

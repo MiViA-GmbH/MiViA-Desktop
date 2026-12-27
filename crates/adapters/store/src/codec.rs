@@ -1,9 +1,7 @@
 use std::str::FromStr;
 
-use mivia_domain::batch::ClosureReason;
 use mivia_domain::computation::{ComputationState, FailReason};
 use mivia_domain::hold::{HoldReason, KeyProblem, LicenseScope, NetworkBlock};
-use mivia_domain::label::LabelRule;
 use mivia_domain::output::ReportFolder;
 use mivia_domain::path::WinPath;
 use mivia_domain::report::{PartFailure, PartState};
@@ -155,32 +153,6 @@ pub(crate) fn decode<T: Copy>(
         .copied()
         .find(|candidate| encode(*candidate) == (state, reason))
         .ok_or_else(|| corrupt(what, state, reason))
-}
-
-pub(crate) const fn closure_reason(reason: ClosureReason) -> &'static str {
-    match reason {
-        ClosureReason::QuietPeriod => "quiet_period",
-        ClosureReason::Cap => "cap",
-        ClosureReason::Manual => "manual",
-        ClosureReason::Restart => "restart",
-        ClosureReason::AccountSwitch => "account_switch",
-        ClosureReason::OneOff => "one_off",
-    }
-}
-
-pub(crate) const fn label_rule(rule: LabelRule) -> &'static str {
-    match rule {
-        LabelRule::Auto => "auto",
-        LabelRule::Range => "range",
-        LabelRule::Folder => "folder",
-    }
-}
-
-pub(crate) fn parse_label_rule(text: &str) -> Result<LabelRule, TxError> {
-    [LabelRule::Auto, LabelRule::Range, LabelRule::Folder]
-        .into_iter()
-        .find(|rule| label_rule(*rule) == text)
-        .ok_or_else(|| corrupt("label rule", text, None))
 }
 
 pub(crate) fn report_folder_columns(

@@ -48,7 +48,7 @@ fn wide(value: usize) -> i64 {
 #[derive(Deserialize)]
 pub(super) struct PartMember {
     seq: i64,
-    job_id: Option<String>,
+    job_id: String,
     label: String,
 }
 
@@ -126,7 +126,7 @@ impl SqlTx<'_> {
             .part_members(report, record.member_from, record.member_to)?
             .into_iter()
             .map(|member| ReportMember {
-                job_id: member.job_id.unwrap_or_default(),
+                job_id: member.job_id,
                 label: member.label,
             })
             .collect();
@@ -269,7 +269,7 @@ impl SqlTx<'_> {
         let members = self.part_members(head.report, head.member_from, head.member_to)?;
         let mut left = 0;
         for member in members {
-            if member.job_id.is_some_and(|job| job_ids.contains(&job)) {
+            if job_ids.contains(&member.job_id) {
                 self.run(
                     "UPDATE report_member SET omitted = 'LOST' WHERE report_id = ?1 AND seq = ?2",
                     params![head.report, member.seq],

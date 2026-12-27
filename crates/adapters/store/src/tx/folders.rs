@@ -1,4 +1,5 @@
 use mivia_domain::ids::{FolderId, Timestamp};
+use mivia_domain::label::LabelRule;
 use mivia_domain::output::ProbeResult;
 use mivia_domain::path::WinPath;
 use mivia_ports::ipc::change::Change;
@@ -8,9 +9,7 @@ use rusqlite::params;
 use serde::Deserialize;
 
 use super::SqlTx;
-use crate::codec::{
-    known_code, label_rule, parse_label_rule, parse_path, report_folder, report_folder_columns,
-};
+use crate::codec::{known_code, parse_path, report_folder, report_folder_columns};
 use crate::errors::SqlResult;
 
 #[derive(Deserialize)]
@@ -19,7 +18,7 @@ struct FolderRecord {
     path: WinPath,
     active: bool,
     quiet_ms: i64,
-    label_rule: String,
+    label_rule: LabelRule,
     missing_since: Option<Timestamp>,
     waiting_since: Option<Timestamp>,
     report_folder_mode: String,
@@ -39,7 +38,7 @@ impl FolderRecord {
             path: self.path,
             active: self.active,
             quiet_ms: self.quiet_ms,
-            label_rule: parse_label_rule(&self.label_rule)?,
+            label_rule: self.label_rule,
             missing_since: self.missing_since,
             waiting_since: self.waiting_since,
             report_folder: report_folder(
@@ -144,7 +143,7 @@ impl FolderRepo for SqlTx<'_> {
                 folder.path.key(),
                 folder.position,
                 folder.quiet_period_ms,
-                label_rule(folder.label_rule),
+                folder.label_rule.to_string(),
                 folder.report_settings_json,
                 mode,
                 name,

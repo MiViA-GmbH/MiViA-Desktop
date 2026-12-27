@@ -160,7 +160,7 @@ impl SqlTx<'_> {
         now: Timestamp,
     ) -> Result<PartState, TxError> {
         let problem = match error {
-            SaveError::Retryable(problem) => Some(problem.code()),
+            SaveError::Retryable(problem) => Some(problem.to_string()),
             SaveError::InvalidName | SaveError::TooManyClashes => None,
         };
         let after = self.part_event(id, PartEvent::SaveFailed(error), now)?;
