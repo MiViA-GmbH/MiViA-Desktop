@@ -1,4 +1,5 @@
-UPDATE computation
+UPDATE
+	computation
 SET
 	server_job_id = ?2,
 	result_id = ?3,

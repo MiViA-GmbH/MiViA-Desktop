@@ -1,4 +1,5 @@
-UPDATE source_file
+UPDATE
+	source_file
 SET
 	batch_id = ?2,
 	arrival_seq = COALESCE(

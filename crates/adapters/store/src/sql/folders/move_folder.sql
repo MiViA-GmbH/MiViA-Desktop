@@ -1,4 +1,5 @@
-UPDATE watched_folder
+UPDATE
+	watched_folder
 SET
 	path = ?3,
 	path_key = ?4,

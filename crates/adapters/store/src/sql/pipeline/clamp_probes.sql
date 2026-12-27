@@ -1,4 +1,5 @@
-UPDATE account_hold
+UPDATE
+	account_hold
 SET
 	next_probe_at = ?2
 WHERE

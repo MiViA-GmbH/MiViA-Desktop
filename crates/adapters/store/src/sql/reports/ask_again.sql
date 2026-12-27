@@ -1,4 +1,5 @@
-UPDATE report_part
+UPDATE
+	report_part
 SET
 	next_attempt_at = 0,
 	rerequests = ?2,

@@ -1,4 +1,5 @@
-DELETE FROM telemetry_event
+DELETE FROM
+	telemetry_event
 WHERE
 	seq IN (
 		SELECT

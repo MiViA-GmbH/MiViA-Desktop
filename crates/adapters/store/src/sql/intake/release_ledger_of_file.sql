@@ -1,4 +1,5 @@
-DELETE FROM ledger_entry
+DELETE FROM
+	ledger_entry
 WHERE
 	(folder_id, fingerprint) IN (
 		SELECT

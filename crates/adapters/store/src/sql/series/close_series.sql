@@ -1,4 +1,5 @@
-UPDATE batch
+UPDATE
+	batch
 SET
 	open = 0,
 	closure_reason = ?2,

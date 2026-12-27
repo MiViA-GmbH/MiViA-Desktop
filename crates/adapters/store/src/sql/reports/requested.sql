@@ -1,4 +1,5 @@
-UPDATE report_part
+UPDATE
+	report_part
 SET
 	server_report_id = ?2,
 	attempts = 0,

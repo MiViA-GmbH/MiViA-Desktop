@@ -1,4 +1,5 @@
-UPDATE report_part
+UPDATE
+	report_part
 SET
 	saved_path = COALESCE(saved_path, file_path),
 	file_path = ?2,

@@ -1,4 +1,5 @@
-UPDATE computation
+UPDATE
+	computation
 SET
 	recovery_due = ?2
 WHERE

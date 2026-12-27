@@ -1,4 +1,5 @@
-UPDATE report
+UPDATE
+	report
 SET
 	attention_cleared_at = ?3
 WHERE

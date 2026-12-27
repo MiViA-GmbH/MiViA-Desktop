@@ -1,4 +1,5 @@
-UPDATE source_file
+UPDATE
+	source_file
 SET
 	server_image_id = ?2,
 	attempts = 0,

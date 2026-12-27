@@ -4,7 +4,7 @@ SELECT
 	s.size,
 	s.mtime,
 	lower(hex(s.fingerprint)),
-	s.state || ifnull('/' || s.reason, ''),
+	s.state || ifnull ('/' || s.reason, ''),
 	s.server_image_id,
 	c.id,
 	c.server_job_id,
@@ -35,7 +35,7 @@ SELECT
 	c.server_version,
 	(
 		SELECT
-			group_concat(rm.report_id, ' ')
+			group_concat (rm.report_id, ' ')
 		FROM
 			report_member rm
 		WHERE

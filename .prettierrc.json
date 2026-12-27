@@ -1,5 +1,0 @@
-{
-	"plugins": ["prettier-plugin-sql"],
-	"language": "sqlite",
-	"keywordCase": "preserve"
-}

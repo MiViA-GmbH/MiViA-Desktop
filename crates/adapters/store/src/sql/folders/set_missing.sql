@@ -1,4 +1,5 @@
-UPDATE watched_folder
+UPDATE
+	watched_folder
 SET
 	missing_since = ?3,
 	waiting_network_since = CASE

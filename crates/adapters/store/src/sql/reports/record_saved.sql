@@ -1,4 +1,5 @@
-UPDATE report_part
+UPDATE
+	report_part
 SET
 	file_path = ?2,
 	saved_path = ?2,

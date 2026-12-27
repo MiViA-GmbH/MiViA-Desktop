@@ -1,4 +1,5 @@
-UPDATE watched_folder
+UPDATE
+	watched_folder
 SET
 	marker_conflict = NULL,
 	marker_dismissed = ?3

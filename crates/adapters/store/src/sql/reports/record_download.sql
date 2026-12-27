@@ -1,4 +1,5 @@
-UPDATE report_part
+UPDATE
+	report_part
 SET
 	staging_path = ?2,
 	size = ?3,

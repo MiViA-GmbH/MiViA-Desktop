@@ -65,7 +65,7 @@ SELECT
 	p.file_path,
 	lower(hex(p.sha256)),
 	p.size,
-	p.state || ifnull('/' || p.error, ''),
+	p.state || ifnull ('/' || p.error, ''),
 	r.stale,
 	p.moved_to_replaced_at,
 	p.app_version,

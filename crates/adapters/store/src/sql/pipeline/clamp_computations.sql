@@ -1,4 +1,5 @@
-UPDATE computation
+UPDATE
+	computation
 SET
 	next_attempt_at = ?2
 WHERE

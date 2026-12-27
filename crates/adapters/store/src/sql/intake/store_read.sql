@@ -1,4 +1,5 @@
-UPDATE source_file
+UPDATE
+	source_file
 SET
 	fingerprint = ?2,
 	size = ?3,

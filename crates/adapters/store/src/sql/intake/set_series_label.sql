@@ -1,4 +1,5 @@
-UPDATE batch
+UPDATE
+	batch
 SET
 	label = ?3,
 	label_sort = ?4

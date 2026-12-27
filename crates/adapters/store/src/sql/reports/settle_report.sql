@@ -1,4 +1,5 @@
-UPDATE report
+UPDATE
+	report
 SET
 	formats = ?2,
 	language = ?3,

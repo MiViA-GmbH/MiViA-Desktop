@@ -1,4 +1,5 @@
-UPDATE model_catalogue
+UPDATE
+	model_catalogue
 SET
 	available = 0
 WHERE

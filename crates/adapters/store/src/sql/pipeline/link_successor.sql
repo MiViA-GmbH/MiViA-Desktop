@@ -1,4 +1,5 @@
-UPDATE computation
+UPDATE
+	computation
 SET
 	superseded_by = ?1
 WHERE

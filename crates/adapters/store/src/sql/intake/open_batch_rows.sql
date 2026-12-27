@@ -3,7 +3,7 @@ SELECT
 	series.folder_id AS folder,
 	series.batch_key AS key,
 	series.opened_at AS opened_at,
-	ifnull(series.last_member_at, series.opened_at) AS last_member_at,
+	ifnull (series.last_member_at, series.opened_at) AS last_member_at,
 	series.files AS files,
 	(
 		SELECT

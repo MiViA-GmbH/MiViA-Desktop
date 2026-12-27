@@ -1,4 +1,5 @@
-UPDATE report
+UPDATE
+	report
 SET
 	deleted_at = ?2
 WHERE

@@ -1,5 +1,5 @@
-INSERT OR IGNORE INTO
-	server_cleanup (account_id, kind, server_id)
+INSERT
+	OR IGNORE INTO server_cleanup (account_id, kind, server_id)
 SELECT
 	?1,
 	?2,

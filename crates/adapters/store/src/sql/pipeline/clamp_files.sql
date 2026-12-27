@@ -1,4 +1,5 @@
-UPDATE source_file
+UPDATE
+	source_file
 SET
 	next_attempt_at = ?2
 WHERE

@@ -1,4 +1,5 @@
-UPDATE computation
+UPDATE
+	computation
 SET
 	next_poll_at = ?2
 WHERE

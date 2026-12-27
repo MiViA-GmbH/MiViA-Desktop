@@ -8,7 +8,7 @@ pre-commit:
       stage_fixed: true
     - name: sql
       glob: "crates/adapters/store/src/**/*.sql"
-      run: pnpm exec prettier --write {staged_files}
+      run: cargo xtask sql --write
       stage_fixed: true
     - name: rustfmt
       glob: "*.rs"

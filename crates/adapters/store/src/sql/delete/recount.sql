@@ -1,4 +1,5 @@
-UPDATE batch
+UPDATE
+	batch
 SET
 	files = (
 		SELECT

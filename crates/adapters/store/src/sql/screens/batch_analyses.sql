@@ -11,7 +11,7 @@ SELECT
 			WHERE
 				model.account_id = choice.account_id
 				AND model.model_id = choice.model_id
-				AND model.customization_id = ifnull(choice.customization_id, '')
+				AND model.customization_id = ifnull (choice.customization_id, '')
 		),
 		choice.names
 	) AS names

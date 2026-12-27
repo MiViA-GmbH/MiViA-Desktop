@@ -1,4 +1,5 @@
-UPDATE telemetry_event
+UPDATE
+	telemetry_event
 SET
 	batch_id = NULL
 WHERE

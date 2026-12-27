@@ -1,4 +1,5 @@
-UPDATE batch
+UPDATE
+	batch
 SET
 	files = files + ?2,
 	done = done + ?3,

@@ -1,4 +1,5 @@
-UPDATE watched_folder
+UPDATE
+	watched_folder
 SET
 	removed_at = ?3,
 	active = 0

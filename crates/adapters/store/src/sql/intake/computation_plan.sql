@@ -3,7 +3,7 @@ SELECT
 	choice.model_choice_key AS choice_key,
 	series.app_version AS app_version,
 	known.computation_id AS known_computation,
-	ifnull(computation.state = 'done', 0) AS known_is_done
+	ifnull (computation.state = 'done', 0) AS known_is_done
 FROM
 	source_file image
 	JOIN batch series ON series.id = image.batch_id

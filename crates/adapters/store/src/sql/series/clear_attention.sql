@@ -1,4 +1,5 @@
-UPDATE batch
+UPDATE
+	batch
 SET
 	needs_attention = 0,
 	attention_cleared_at = ?3,
