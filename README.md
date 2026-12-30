@@ -34,7 +34,7 @@ Updates are signed and verified before installation. [SECURITY.md](SECURITY.md) 
 
 ## Building
 
-Toolchains are pinned in `.prototools` and installed with [proto](https://moonrepo.dev/proto).
+Toolchains are pinned in `.prototools` and installed with [proto](https://titon.dev/proto).
 
 ```sh
 proto use
