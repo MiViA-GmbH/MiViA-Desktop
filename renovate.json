@@ -53,7 +53,7 @@
 			"customType": "regex",
 			"managerFilePatterns": ["/^\\.github/(workflows|actions)/.+\\.ya?ml$/"],
 			"matchStrings": ["proto-version: \"(?<currentValue>[0-9.]+)\""],
-			"depNameTemplate": "moonrepo/proto",
+			"depNameTemplate": "titon/proto",
 			"datasourceTemplate": "github-releases",
 			"extractVersionTemplate": "^v(?<version>.*)$"
 		},
