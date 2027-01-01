@@ -53,11 +53,11 @@
 		border-color: var(--mantine-color-jade-6);
 	}
 
-	[data-panel] :is(th, td):first-child {
+	[data-panel] table:not([data-with-table-border]) :is(th, td):first-child {
 		padding-inline-start: 0;
 	}
 
-	[data-panel] :is(th, td):last-child {
+	[data-panel] table:not([data-with-table-border]) :is(th, td):last-child {
 		padding-inline-end: 0;
 	}
 
